@@ -1,0 +1,73 @@
+fs_case_insensitive_alias: True
+backend_dir: /Users/yangjing/Desktop/ai-workspace/.worktrees/fiona-tech-debt-20261220/backend
+
+=== DEV_MODE=0 ===
+control canonical_gen   owner=200(no-store=True) other=404 anon=401
+control canonical_ref   owner=200(no-store=True) other=404
+control plain_upload    other=200 anon=401(expect=401)
+  case_GENERATED_other         status=404 len= 22 cc=private, no-store
+  case_GENERATED_anon          status=401 len= 37 cc=-
+  case_GENERATED_owner         status=404 len= 22 cc=private, no-store
+  case_Reference_other         status=404 len= 22 cc=private, no-store
+  case_Reference_anon          status=401 len= 37 cc=-
+  case_gen_UPPER_hex_other     status=404 len= 22 cc=private, no-store
+  case_gen_UPPER_hex_anon      status=401 len= 37 cc=-
+  case_gen_UPPER_ext_other     status=404 len= 22 cc=private, no-store
+  case_gen_UPPER_ext_anon      status=401 len= 37 cc=-
+  qmark_gen_other              status=404 len= 22 cc=private, no-store
+  qmark_gen_anon               status=401 len= 37 cc=-
+  qmark_gen_owner              status=404 len= 22 cc=private, no-store
+  hash_gen_other               status=404 len= 22 cc=private, no-store
+  hash_gen_anon                status=401 len= 37 cc=-
+  qmark_ref_other              status=404 len= 22 cc=private, no-store
+  qmark_ref_anon               status=401 len= 37 cc=-
+  qmark_hidden_other           status=404 len= 22 cc=private, no-store
+  qmark_hidden_anon            status=401 len= 37 cc=-
+  hash_hidden_gen_other        status=404 len= 22 cc=private, no-store
+  double_slash_qmark_other     status=404 len= 22 cc=private, no-store
+  unused_dotdot_gen_other      status=404 len= 22 cc=private, no-store
+  unused_dotdot_gen_anon       status=401 len= 37 cc=-
+  dot_slash_gen_other          status=404 len= 22 cc=private, no-store
+  trailing_slash_gen_other     status=404 len= 22 cc=private, no-store
+  backslash_dotdot_other       status=404 len= 22 cc=private, no-store
+  double_slash_gen_other       status=404 len= 22 cc=private, no-store
+  hidden_direct_other          status=404 len= 22 cc=private, no-store
+  hidden_direct_anon           status=401 len= 37 cc=-
+  hidden_gen_other             status=404 len= 22 cc=private, no-store
+
+=== DEV_MODE=1 ===
+control canonical_gen   owner=200(no-store=True) other=404 anon=401
+control canonical_ref   owner=200(no-store=True) other=404
+control plain_upload    other=200 anon=200(expect=200)
+  case_GENERATED_other         status=404 len= 22 cc=private, no-store
+  case_GENERATED_anon          status=401 len= 37 cc=-
+  case_GENERATED_owner         status=404 len= 22 cc=private, no-store
+  case_Reference_other         status=404 len= 22 cc=private, no-store
+  case_Reference_anon          status=401 len= 37 cc=-
+  case_gen_UPPER_hex_other     status=404 len= 22 cc=private, no-store
+  case_gen_UPPER_hex_anon      status=401 len= 37 cc=-
+  case_gen_UPPER_ext_other     status=404 len= 22 cc=private, no-store
+  case_gen_UPPER_ext_anon      status=401 len= 37 cc=-
+  qmark_gen_other              status=404 len= 22 cc=private, no-store
+  qmark_gen_anon               status=401 len= 37 cc=-
+  qmark_gen_owner              status=404 len= 22 cc=private, no-store
+  hash_gen_other               status=404 len= 22 cc=private, no-store
+  hash_gen_anon                status=401 len= 37 cc=-
+  qmark_ref_other              status=404 len= 22 cc=private, no-store
+  qmark_ref_anon               status=401 len= 37 cc=-
+  qmark_hidden_other           status=404 len= 22 cc=private, no-store
+  qmark_hidden_anon            status=401 len= 37 cc=-
+  hash_hidden_gen_other        status=404 len= 22 cc=private, no-store
+  double_slash_qmark_other     status=404 len= 22 cc=private, no-store
+  unused_dotdot_gen_other      status=404 len= 22 cc=private, no-store
+  unused_dotdot_gen_anon       status=401 len= 37 cc=-
+  dot_slash_gen_other          status=404 len= 22 cc=private, no-store
+  trailing_slash_gen_other     status=404 len= 22 cc=private, no-store
+  backslash_dotdot_other       status=404 len= 22 cc=private, no-store
+  double_slash_gen_other       status=404 len= 22 cc=private, no-store
+  hidden_direct_other          status=404 len= 22 cc=private, no-store
+  hidden_direct_anon           status=401 len= 37 cc=-
+  hidden_gen_other             status=404 len= 22 cc=private, no-store
+
+SUMMARY: {"non_owner_leaks": 0, "hidden_leaks": 0, "owner_non_canonical_200": 0, "canonical_ok": true}
+VERDICT: ALL_BLOCKED
