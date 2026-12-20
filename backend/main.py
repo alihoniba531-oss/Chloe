@@ -6,6 +6,7 @@ if sys.platform == "win32":
 
 import os
 import posixpath
+import re
 import time
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -30,6 +31,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.routing import get_route_path
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from auth_dep import is_loopback_client
@@ -178,7 +180,7 @@ app.state.limiter = limiter
 
 
 def _handle_rate_limit_exceeded(request: Request, exc: RateLimitExceeded):
-    if request.url.path.rstrip("/") == "/chat-model/test":
+    if _request_route_path(request).rstrip("/") == "/chat-model/test":
         return JSONResponse(
             {"ok": False, "message": "操作太频繁，请稍后再试"},
             status_code=200, headers={"Cache-Control": "private, no-store"},
@@ -187,8 +189,6 @@ def _handle_rate_limit_exceeded(request: Request, exc: RateLimitExceeded):
 
 
 app.add_exception_handler(RateLimitExceeded, _handle_rate_limit_exceeded)
-
-app.mount("/uploads", StaticFiles(directory=media.UPLOADS_DIR), name="uploads")
 
 app.include_router(voice.router)
 app.include_router(hot.router)
@@ -241,6 +241,67 @@ _AUTH_REQUIRED_PATHS = {"/hot/expand"}
 # 交互式 API 文档只在 DEV_MODE=1 开放；生产环境一律 404，不对公网暴露接口清单。
 _API_DOCS_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 
+# A private chat image is only ever written under this exact lowercase name
+# (tools/image_generation.py, utils/reference_images.py, database.py, frontend
+# lib/generatedImages.ts). Anything that merely resembles it is refused below.
+_PRIVATE_CHAT_IMAGE_NAME = re.compile(r"(?:generated|reference)_[0-9a-f]{32}\.png")
+_PRIVATE_CHAT_PREFIXES = ("generated_", "reference_", ".generated_", ".reference_")
+_UPLOADS_AUTH_SCOPE_KEY = "_fiona_uploads_authorized_path"
+
+
+def _request_route_path(request: Request) -> str:
+    """Return the exact ASGI route path used by Starlette Router/Mount/StaticFiles."""
+    return get_route_path(request.scope)
+
+
+def _classify_upload_route_path(path: str) -> tuple[str, str | None]:
+    """Classify /uploads requests using a positive flat-filename contract."""
+    if path != "/uploads" and not path.startswith("/uploads/"):
+        return ("not_upload", None)
+    rel = path[len("/uploads"):]
+    if not rel.startswith("/"):
+        return ("rejected", None)
+    name = rel[1:]
+    if (
+        not name
+        or "/" in name
+        or "\\" in name
+        or "?" in name
+        or "#" in name
+        or any(ord(ch) < 0x20 or ord(ch) == 0x7f for ch in name)
+        or name in (".", "..")
+        or name.startswith(".")
+        or name.endswith((".", " "))
+    ):
+        return ("rejected", None)
+    canonical = f"/uploads/{name}"
+    if _PRIVATE_CHAT_IMAGE_NAME.fullmatch(name) is not None:
+        return ("private", canonical)
+    if name.casefold().startswith(_PRIVATE_CHAT_PREFIXES):
+        return ("rejected", None)
+    return ("ordinary", canonical)
+
+
+class _GuardedUploadsStaticFiles(StaticFiles):
+    """Defense-in-depth static handler that refuses unverified or non-canonical upload paths."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope.get("type") == "http":
+            full_path = "/uploads" + get_route_path(scope)
+            kind, canonical = _classify_upload_route_path(full_path)
+            if kind not in ("private", "ordinary") or scope.get(_UPLOADS_AUTH_SCOPE_KEY) != canonical:
+                response = JSONResponse(
+                    {"detail": "Not Found"},
+                    status_code=404,
+                    headers={"Cache-Control": "private, no-store"},
+                )
+                await response(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
+
+
+app.mount("/uploads", _GuardedUploadsStaticFiles(directory=media.UPLOADS_DIR), name="uploads")
+
 
 async def _can_view_generated_image(username: str, image_path: str) -> bool:
     """Generated results and uploaded references inherit message ownership.
@@ -259,7 +320,8 @@ async def _can_view_generated_image(username: str, image_path: str) -> bool:
 
 @app.middleware("http")
 async def require_auth(request: Request, call_next):
-    path = request.url.path
+    request.scope.pop(_UPLOADS_AUTH_SCOPE_KEY, None)
+    path = _request_route_path(request)
     studio_path = path == "/studio" or path.startswith("/studio/")
     if studio_path:
         from studio.config import get_settings
@@ -271,16 +333,14 @@ async def require_auth(request: Request, call_next):
         # Device tokens are scoped and authenticated by the local-watch router;
         # they are never accepted as account JWTs for user-side endpoints.
         return await call_next(request)
-    # Match StaticFiles' path normalization when identifying private/hidden uploads.
-    upload_path = posixpath.normpath("/" + path.lstrip("/"))
-    hidden_upload = upload_path.startswith("/uploads/") and any(
-        part.startswith(".") for part in upload_path.split("/")[2:]
-    )
+    upload_kind, upload_path = _classify_upload_route_path(path)
     if request.method == "OPTIONS" and not studio_path:  # CORS 预检
         return await call_next(request)
-    private_chat_image = upload_path.startswith("/uploads/") and posixpath.basename(upload_path).startswith(("generated_", "reference_", ".generated_", ".reference_"))
-    if (path.startswith("/uploads/") and not private_chat_image and not hidden_upload
+    private_chat_image = upload_kind == "private"
+    rejected_upload = upload_kind == "rejected"
+    if (upload_kind == "ordinary"
             and os.getenv("DEV_MODE", "0") == "1" and is_loopback_client(request)):
+        request.scope[_UPLOADS_AUTH_SCOPE_KEY] = upload_path
         return await call_next(request)
     if path.startswith(_API_DOCS_PREFIXES):
         if os.getenv("DEV_MODE", "0") != "1":
@@ -325,10 +385,16 @@ async def require_auth(request: Request, call_next):
         return response
     # 把鉴权结果挂到 request.state，路由里 Depends(get_current_user) 直接读，避免重复解码。
     request.state.user = user
-    if hidden_upload:
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
+    if rejected_upload:
+        return JSONResponse(
+            {"detail": "Not Found"},
+            status_code=404,
+            headers={"Cache-Control": "private, no-store"},
+        )
     if private_chat_image and not await _can_view_generated_image(user, upload_path):
         return JSONResponse({"detail": "图片不存在或无权访问"}, status_code=404, headers={"Cache-Control": "private, no-store"})
+    if upload_kind in ("private", "ordinary"):
+        request.scope[_UPLOADS_AUTH_SCOPE_KEY] = upload_path
     response = await call_next(request)
     if studio_path or path.rstrip("/") in {"/chat-model", "/chat-model/test"}:
         response.headers["Cache-Control"] = "private, no-store"
@@ -346,7 +412,8 @@ async def require_auth(request: Request, call_next):
 @app.middleware("http")
 async def private_song_responses(request: Request, call_next):
     """写歌接口一律私有缓存；覆盖 404/422/429 等路由层之外生成的响应。"""
-    is_song = request.url.path == "/songs" or request.url.path.startswith("/songs/")
+    route_path = _request_route_path(request)
+    is_song = route_path == "/songs" or route_path.startswith("/songs/")
     response = await call_next(request)
     if is_song:
         response.headers["Cache-Control"] = "private, no-store"
@@ -355,7 +422,8 @@ async def private_song_responses(request: Request, call_next):
 
 @app.middleware("http")
 async def private_local_watch(request: Request, call_next):
-    if request.url.path == "/local-watch" or request.url.path.startswith("/local-watch/"):
+    route_path = _request_route_path(request)
+    if route_path == "/local-watch" or route_path.startswith("/local-watch/"):
         headers = {"Cache-Control": "private, no-store"}
         if os.getenv("FIONA_LOCAL_WATCH", "1") == "0":
             return JSONResponse({"detail": "Not Found"}, status_code=404, headers=headers)

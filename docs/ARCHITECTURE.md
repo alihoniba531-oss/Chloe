@@ -313,6 +313,8 @@ HTTP 默认经过 `backend/main.py` 的鉴权中间件，身份来源优先级�
 
 当前公开范围包括根进程响应和 `/health`、认证入口、`/hot/*` 中的只读榜单，以及 Plaza 的标签、Feed 和社群兴趣三个只读端点。`/health` 接受 GET/HEAD，3 秒总超时，以只读方式检查现有数据库及其可写权限、五道迁移和上传目录可写性；写歌四表与 `messages.song_project_id` 由 `init_db` 幂等创建/补列，不增加迁移项，因此仍是五道迁移；工作室未关闭时还检查 `FIONA_STUDIO_DIR` 可写性，不建库、不调用外部服务，正常为 200 `{"status":"ok"}`，失败为 503 且仅列 `database/schema/uploads/studio_storage` 检查项（工作室关闭时省略最后一项），不泄露路径或异常。`/hot/expand` 会触发联网模型调用，中间件和路由依赖都要求登录。API 文档（`/docs`、`/redoc`、`/openapi.json`）只在 `DEV_MODE=1` 时开放，生产环境返回 404。WebSocket 不经过 HTTP 中间件，由具体端点单独认证。
 
+`backend/main.py` 的路由与鉴权判定统一使用 ASGI 路由路径（`starlette.routing.get_route_path(request.scope)`），不再依赖 `request.url.path`，消除 `%3F`/`%23` 造成的截断差异。`/uploads/` 仅放行单段扁平合法文件名，私有聊天图仅匹配精确小写规范名 `generated_<32位hex>.png` / `reference_<32位hex>.png`，大小写形似名、隐藏名、含分隔符/穿越/尾点尾空格的路径均返回 404（带 `Cache-Control: private, no-store`）。静态服务入口再由 `_GuardedUploadsStaticFiles` 二次复核授权标记。
+
 按 IP 限流只在 ASGI `client.host` 属于调用时读取的 `FIONA_TRUSTED_PROXIES`（默认回环，支持 IP/CIDR）时采信 X-Real-IP/XFF；uvicorn 可能已把 `client.host` 改写为真实客户端 IP。每个 Nginx 入口必须覆盖 X-Real-IP 并追加 XFF，避免只设一个头时由 uvicorn 采信客户端伪造的 XFF；开发鉴权的 `is_loopback_client` 保持只看 ASGI 对端。
 
 生产 JWT 使用 HS256，默认有效期 30 天，浏览器端只存于 `HttpOnly`、`SameSite=Lax` Cookie。JWT 带账号会话版本，每次 HTTP 请求和 WebSocket 握手都会与数据库核对；新账号的初始版本是随机正整数，既有账号版本不变，退出登录、撤销或轮换邀请码会使旧会话立即失效。邀请码仍绑定用户名并允许重复登录，但兑换会原子记录用量。删号事务向 `retired_usernames` 写入用户名；`backend/seed_invites.py` 在单个写事务中按用户表、邀请码表和退役表的最大 `testerNN` 编号分配新用户名，编号永不回收。`backend/manage_invites.py` 可查看、撤销和轮换。管理脚本先加载服务环境配置，并拒绝在未明确 `--init-db` 时创建不存在的数据库。
