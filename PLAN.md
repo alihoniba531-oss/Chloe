@@ -565,3 +565,11 @@ CI「Quality」的两个依赖审计步骤在 0c80323 上变红，因此把两�
 前端生产依赖升级：`next` 与 `eslint-config-next` 精确升至 `16.5.3`，`cross-spawn` 与 `semver` 定向更新，`npm audit --omit=dev` 归零；具体验证数字以最终门禁验收结果为准。
 
 CI 后端时限：`.github/workflows/quality.yml` 中 `backend` 作业的 `timeout-minutes` 由 `15` 放宽到 `25`，其余 CI 配置不变。
+
+## 2026-12-20：CI 止血提速、后端依赖锁定与废弃 3D 依赖清理
+
+Starlette 1.11.2 兼容与双版本断言强化：适配 Starlette 1.11.2 并强化对双版本的断言覆盖，保持既有接口行为一致；具体验证数字以最终门禁验收结果为准。
+
+后端依赖锁定与 CI 提速：新增跨平台锁文件 `backend/requirements.lock`，`backend/requirements-dev.txt` 固定为 `pytest==9.2.0`、`pytest-xdist==3.9.0`、`httpx==0.29.0`、`pip-audit==2.10.1`；后端测试改用 `python -m pytest -n auto -q` 并行执行，`.github/workflows/quality.yml` 的 backend 作业在测试前补装 frontend 的 `node_modules`；具体验证数字以最终门禁验收结果为准。
+
+废弃 3D 依赖清理：删除 `SolarSystem3D.tsx` 及 6 个废弃的 3D 依赖包，清理相关引用；具体验证数字以最终门禁验收结果为准。

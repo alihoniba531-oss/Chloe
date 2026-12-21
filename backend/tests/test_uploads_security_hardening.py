@@ -118,18 +118,25 @@ def _invoke_asgi(client, app, scope):
     async def invoke():
         messages = []
         delivered = False
+        disconnect_event = asyncio.Event()
 
         async def receive():
             nonlocal delivered
             if not delivered:
                 delivered = True
                 return {"type": "http.request", "body": b"", "more_body": False}
+            await disconnect_event.wait()
             return {"type": "http.disconnect"}
 
         async def send(message):
             messages.append(message)
 
-        await app(scope, receive, send)
+        try:
+            await app(scope, receive, send)
+        finally:
+            # FileResponse listens for http.disconnect concurrently while streaming
+            # (spec_version < 2.4); release the wait only after the app returns.
+            disconnect_event.set()
         return messages
 
     return _RawResponse(client.portal.call(invoke))
@@ -1023,7 +1030,64 @@ def test_require_auth_pops_injected_scope_key_and_blocks_forged_scope(
     assert static_spy and static_spy[-1]["auth"] is None
 
 
+def test_uploads_root_path_isolation(client, accounts, uploads_env, static_spy):
+    import main
+
+    uploads, _static = uploads_env
+    _seed_owned_images()
+    (uploads / GEN_NAME).write_bytes(PRIVATE_BYTES)
+
+    static_spy.clear()
+    other_response = _invoke_asgi(
+        client,
+        main.app,
+        _make_http_scope(
+            "GET",
+            f"/subapp{GEN_URL}",
+            headers=accounts[OTHER],
+            root_path="/subapp",
+        ),
+    )
+    assert other_response.status_code == 404
+    assert other_response.json() == {"detail": "图片不存在或无权访问"}
+    assert other_response.headers.get("cache-control") == "private, no-store"
+    assert static_spy == []
+
+    owner_response = _invoke_asgi(
+        client,
+        main.app,
+        _make_http_scope(
+            "GET",
+            f"/subapp{GEN_URL}",
+            headers=accounts[OWNER],
+            root_path="/subapp",
+        ),
+    )
+    assert owner_response.status_code == 200
+    assert owner_response.content == PRIVATE_BYTES
+    assert static_spy and static_spy[-1]["auth"] == GEN_URL
+    hits_after_owner = len(static_spy)
+
+    rejected_response = _invoke_asgi(
+        client,
+        main.app,
+        _make_http_scope(
+            "GET",
+            f"/subapp/uploads/GENERATED_{GEN_HEX}.png",
+            headers=accounts[OTHER],
+            root_path="/subapp",
+        ),
+    )
+    assert rejected_response.status_code == 404
+    assert rejected_response.json() == {"detail": "Not Found"}
+    assert rejected_response.headers.get("cache-control") == "private, no-store"
+    assert PRIVATE_BYTES not in rejected_response.content
+    assert len(static_spy) == hits_after_owner
+
+
 def test_route_path_consistency_for_songs_and_local_watch(client, monkeypatch):
+    import main
+
     songs_response = _raw_asgi_request(client, "GET", "/songs/%3F/status")
     assert songs_response.status_code == 401
     assert songs_response.headers.get("cache-control") == "private, no-store"
@@ -1032,6 +1096,14 @@ def test_route_path_consistency_for_songs_and_local_watch(client, monkeypatch):
     songs_truncated = _raw_asgi_request(client, "GET", "/songs%3F/status")
     assert songs_truncated.status_code == 401
     assert songs_truncated.headers.get("cache-control") is None
+
+    songs_sub = _invoke_asgi(
+        client,
+        main.app,
+        _make_http_scope("GET", "/subapp/songs/status", root_path="/subapp"),
+    )
+    assert songs_sub.status_code == 401
+    assert songs_sub.headers.get("cache-control") == "private, no-store"
 
     monkeypatch.setenv("FIONA_LOCAL_WATCH", "0")
     watch_response = _raw_asgi_request(client, "GET", "/local-watch/%3F/heartbeat")
@@ -1043,6 +1115,16 @@ def test_route_path_consistency_for_songs_and_local_watch(client, monkeypatch):
     watch_truncated = _raw_asgi_request(client, "GET", "/local-watch%3F/heartbeat")
     assert watch_truncated.status_code == 401
     assert watch_truncated.headers.get("cache-control") is None
+
+    monkeypatch.setenv("FIONA_LOCAL_WATCH", "0")
+    watch_sub = _invoke_asgi(
+        client,
+        main.app,
+        _make_http_scope("GET", "/subapp/local-watch/heartbeat", root_path="/subapp"),
+    )
+    assert watch_sub.status_code == 404
+    assert watch_sub.json() == {"detail": "Not Found"}
+    assert watch_sub.headers.get("cache-control") == "private, no-store"
 
 
 def test_rate_limit_exceeded_handler_uses_route_path(monkeypatch):
@@ -1059,10 +1141,21 @@ def test_rate_limit_exceeded_handler_uses_route_path(monkeypatch):
         }
         assert response.headers.get("cache-control") == "private, no-store"
 
+    for path in ("/subapp/chat-model/test", "/subapp/chat-model/test/"):
+        request = Request(_make_http_scope("POST", path, root_path="/subapp"))
+        assert request.url.path == path
+        assert main._request_route_path(request) == path[len("/subapp"):]
+        response = main._handle_rate_limit_exceeded(request, object())
+        assert response.status_code == 200
+        assert json.loads(response.body) == {
+            "ok": False,
+            "message": "操作太频繁，请稍后再试",
+        }
+        assert response.headers.get("cache-control") == "private, no-store"
+
     truncated_target = "/chat-model/test%3F/anything"
     decoded = unquote(truncated_target)
     request = Request(_raw_target_scope("POST", truncated_target))
-    assert request.url.path == "/chat-model/test"
     assert main._request_route_path(request) == decoded
 
     sentinel = JSONResponse({"error": "rate limited"}, status_code=429)

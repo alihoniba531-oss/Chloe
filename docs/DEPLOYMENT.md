@@ -136,9 +136,9 @@ git clone <Fiona 仓库地址> /opt/fiona
 cd /opt/fiona/backend
 python3 -m venv .venv
 .venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements.lock -r requirements-dev.txt
 .venv/bin/python -m pytest -q
-.venv/bin/python -m pip_audit -r requirements.txt --progress-spinner off
+.venv/bin/python -m pip_audit -r requirements.lock --progress-spinner off
 install -o root -g root -m 0600 .env.example /etc/fiona/fiona.env
 ```
 
@@ -575,7 +575,7 @@ cd /opt/fiona
 git pull --ff-only
 
 cd backend
-.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements.lock -r requirements-dev.txt
 .venv/bin/python -m pytest -q
 .venv/bin/python -m pip check
 

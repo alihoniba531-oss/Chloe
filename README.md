@@ -76,9 +76,11 @@ Windows PowerShell 激活环境：
 安装依赖并准备环境变量：
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-dev.txt
+python -m pip install -r requirements.lock -r requirements-dev.txt
 cp .env.example .env
 ```
+
+`requirements.txt` 只声明直接依赖，`requirements.lock` 是 `uv pip compile --universal --python-version 3.14` 生成的跨平台锁文件；升级直接依赖后，在仓库根目录运行 `uv pip compile --universal --python-version 3.14 backend/requirements.txt -o backend/requirements.lock` 更新锁文件。
 
 在 `backend/.env` 中至少配置：
 
@@ -268,10 +270,10 @@ python manage_strawberries.py set tester01 200 --env-file /etc/fiona/fiona.env
 
 ```bash
 cd backend
-python -m pytest -q
+python -m pytest -n auto -q
 python -m compileall -q .
 python -m pip check
-python -m pip_audit -r requirements.txt --progress-spinner off
+python -m pip_audit -r requirements.lock --progress-spinner off
 ```
 
 测试收集阶段会把数据库、上传目录和工作室目录固定到会话临时目录；写歌测试另行把 `FIONA_SONG_DIR` 指到临时目录；单独运行任一后端测试文件也使用隔离路径。

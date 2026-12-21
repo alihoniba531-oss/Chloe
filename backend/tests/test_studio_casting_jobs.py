@@ -538,8 +538,8 @@ def test_execute_never_posts_twice_and_dispatch_is_idempotent(casting_db, paid):
             job = (await create_image_jobs(project, item_id))[0]
             await casting_jobs.dispatch_queued()
             await casting_jobs.dispatch_queued()
-            for _ in range(50):
-                if paid["calls"]["image"]:
+            for _ in range(200):
+                if (await job_row(job["id"]))["status"] == "succeeded":
                     break
                 await asyncio.sleep(0.01)
             assert len(paid["calls"]["image"]) == 1

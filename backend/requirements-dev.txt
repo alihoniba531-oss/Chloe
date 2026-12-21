@@ -1,3 +1,4 @@
-pytest
-httpx
+pytest==9.2.0
+pytest-xdist==3.9.0
+httpx==0.29.0
 pip-audit==2.10.1
