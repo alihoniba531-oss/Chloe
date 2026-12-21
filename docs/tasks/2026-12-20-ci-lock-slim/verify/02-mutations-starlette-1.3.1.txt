@@ -1,0 +1,19 @@
+BASELINE rc=0 counts={'passed': 18, 'failed': 0, 'error': 0, 'skipped': 0}
+  M1_revert_request_url_path                 KILLED_BY_ASSERTION failed=5 passed=13
+  M2_drop_casefold_lookalike_reject          KILLED_BY_ASSERTION failed=6 passed=12
+  M3_allow_rejected_in_dev_loopback          KILLED_BY_ASSERTION failed=6 passed=12
+  M4_allow_private_in_dev_loopback           KILLED_BY_ASSERTION failed=4 passed=14
+  M5_drop_qmark_hash_check                   KILLED_BY_ASSERTION failed=3 passed=15
+  M6_drop_slash_check                        KILLED_BY_ASSERTION failed=4 passed=14
+  M7_drop_backslash_check                    KILLED_BY_ASSERTION failed=3 passed=15
+  M8_drop_trailing_dot_space_check           KILLED_BY_ASSERTION failed=4 passed=14
+  M9_drop_control_char_check                 KILLED_BY_ASSERTION failed=2 passed=16
+  M10_drop_guard_scope_key_check             KILLED_BY_ASSERTION failed=2 passed=16
+  M11_drop_entry_pop_scope_key               KILLED_BY_ASSERTION failed=1 passed=17
+  M12_drop_rejected_no_store_header          KILLED_BY_ASSERTION failed=8 passed=10
+  M13_revert_song_middleware_url_path        KILLED_BY_ASSERTION failed=1 passed=17
+  M14_revert_local_watch_middleware_url_path KILLED_BY_ASSERTION failed=1 passed=17
+  M15_revert_rate_limit_handler_url_path     KILLED_BY_ASSERTION failed=1 passed=17
+
+SUMMARY: total=15 killed_by_assertion=15 survived=0 non_assert=0 anchor_missing=0
+VERDICT: ALL_MUTATIONS_KILLED_BY_ASSERTION
