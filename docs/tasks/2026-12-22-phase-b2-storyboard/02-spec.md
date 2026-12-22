@@ -44,7 +44,10 @@
 3. **禁止自动 `frame_qc`**：任何生图路径（定妆或关键帧）不得自动触发 `frame_qc`。
 4. **前端零加粗**：所有新增/修改 `.tsx` 严禁出现 `font-bold`、`font-semibold`、`font-medium`、`font-weight` ≥ 600、`<b>`、`<strong>`；视觉层次仅靠字号与灰度区分。
 5. **中文界面 & 账号隔离 & 轮询纪律**：全部中文文案；加载图片统一走 `StudioAssetImage`；请求与异步回写统一走 `useAccountRequest(owner)` 防串号；仅在 `inflight === true` 时开启 5 秒可见性感知轮询。
-6. **基线测试一字不许改**：严禁修改任何既有测试文件的输入、断言与夹具；新测试统一放入 `backend/tests/test_phase_b2_storyboard.py`，且测试源码不得硬编码 Node 22 专属参数 `--no-experimental-strip-types`。
+6. **基线测试保护（含 B1 路由子集演进唯一授权例外）**：除 `backend/tests/test_phase_b1_studio_prep.py` 的 `test_t1_studio_router_package_exports_and_complete_route_set`（L234–235）外，严禁修改任何既有测试文件的输入、断言与夹具。该处唯一授权改为：
+   - 保留 `assert len(OLD_STUDIO_ROUTES) == 75`、`assert OLD_STUDIO_ROUTES <= mounted`、`assert NEW_STUDIO_ROUTES <= mounted`、`assert mounted <= app_routes`；
+   - 将精确相等断言 `mounted - OLD_STUDIO_ROUTES == NEW_STUDIO_ROUTES` 与 `len(mounted) == 78` 替换为：① 验证原 B1 五个子路由模块（`projects`、`breakdown`、`casting`、`kb`、`clips`，加上 `/studio` 前缀）的路由集合仍精确等于 `OLD_STUDIO_ROUTES | NEW_STUDIO_ROUTES`（78 条，防 B1 子包回归）；② `assert len(mounted) >= 78`（兼容 B2 新增 15 条及后续 B3 新增路由）。
+   新测试统一放入 `backend/tests/test_phase_b2_storyboard.py`（其中 T7 负责精确断言 `len(mounted) == 93` 与全部 15 条新分镜路由），且测试源码不得硬编码 Node 22 专属参数 `--no-experimental-strip-types`。
 7. **受保护文件严禁修改**：
    - `backend/tools/image_generation.py`
    - `backend/routers/chat.py`
@@ -54,7 +57,7 @@
    - `frontend/components/studio/CastingStage.tsx`
    - `frontend/components/studio/CastingQuoteDialog.tsx`
    - `frontend/components/studio/QuoteDialog.tsx`
-   - 所有既有测试文件（`backend/tests/test_*.py`）
+   - 所有其他既有测试文件（`backend/tests/test_*.py`，唯一例外见 §3.1.6 的 `test_phase_b1_studio_prep.py` L234–235）
 8. **安全红线**：不读取/打印/写入 `.env`、`.env.local` 或任何真实密钥；不引入新 npm/pip 依赖；不运行 `npm install`（工作树已 APFS 克隆 `frontend/node_modules`）。
 
 ### 3.2 允许改动/新增的文件白名单
@@ -74,6 +77,7 @@
 - 修改：`backend/studio/spend.py`
 - 修改：`backend/studio/recovery.py`
 - 修改：`backend/studio/casting.py`
+- 修改（仅限 L234–235 路由子集演进例外，见 §3.1.6）：`backend/tests/test_phase_b1_studio_prep.py`
 
 **Agent C（前端 `③分镜`）**：
 - 新增：`frontend/lib/studio-storyboard.ts`
