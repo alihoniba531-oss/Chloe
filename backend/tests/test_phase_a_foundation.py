@@ -301,13 +301,13 @@ def test_local_watch_r4_effect_is_plain_js_without_ts_generics():
         "const body = " + json.dumps(effect) + ";\n"
         "new Function('return function(){\\n' + body + '\\n};');\n"
     )
-    result = subprocess.run(
-        [node, "--no-experimental-strip-types", "-e", script],
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
+    ver = subprocess.run(
+        [node, "-p", "process.versions.node.split('.')[0]"],
+        capture_output=True, text=True, timeout=15, check=True,
     )
+    node_major = int(ver.stdout.strip())
+    cmd = [node, "--no-experimental-strip-types", "-e", script] if node_major >= 22 else [node, "-e", script]
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=False)
     assert result.returncode == 0, result.stderr
 
 

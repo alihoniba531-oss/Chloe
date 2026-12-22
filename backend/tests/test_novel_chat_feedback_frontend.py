@@ -1506,9 +1506,13 @@ function unmount() {
 }
 
 const observations = [];
+async function settle(ms = 20) {
+  let rounds = 0;
+  do { await sleep(ms); rounds += 1; } while (scheduled && rounds < 20);
+}
 async function main() {
   flush();
-  await sleep(10);
+  await settle(20);
   if (cfg.scenario === 'note-inflight') {
     observations.push(snapshot('initial'));
     buttons('交给编辑部')[0].props.onClick();
@@ -1541,7 +1545,7 @@ async function main() {
     const retry = buttons('重新读取')[0];
     if (retry) {
       retry.props.onClick();
-      await sleep(30);
+      await settle(30);
       observations.push(snapshot('second'));
     }
   } else if (cfg.scenario === 'confirm') {

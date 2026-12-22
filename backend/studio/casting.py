@@ -357,6 +357,162 @@ async def state(pid: str, owner: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 按集 G1 判定（只读投影；不改动全项目 state()["g1"] 口径）
+# ---------------------------------------------------------------------------
+
+def _episode_g1(items: list[dict], episode_no: int, bible_episodes_map: dict[str, list[int]], *,
+                g0_approved: bool, setup_confirmed: bool, style_chosen: bool, aspect: str,
+                episode: dict | None = None) -> dict:
+    """只统计本集出场条目（总表 episodes_json 含该集号）的 G1 就绪度。"""
+    selected = [
+        item for item in items
+        if not item["orphaned"]
+        and episode_no in (bible_episodes_map.get(item["bible_id"]) or [])
+    ]
+    approved = sum(1 for item in selected if item["status"] == "approved")
+    skipped = sum(1 for item in selected if item["status"] == "skipped")
+    pending = sum(1 for item in selected if item["status"] == "pending")
+    pending_items = [
+        {"id": item["id"], "name": item["name"], "kind": item["kind"]}
+        for item in selected if item["status"] == "pending"
+    ]
+    missing_voices = []
+    for item in selected:
+        if item["kind"] != "character" or item["status"] == "skipped":
+            continue
+        voice = item.get("voice")
+        approved_voice = voice.get("approved_asset_id") if isinstance(voice, dict) else None
+        if not approved_voice:
+            missing_voices.append({"id": item["id"], "name": item["name"]})
+    summary = [
+        {
+            "id": item["id"],
+            "bible_id": item["bible_id"],
+            "kind": item["kind"],
+            "name": item["name"],
+            "status": item["status"],
+            "approved_asset_id": item.get("approved_asset_id"),
+            "voice_asset_id": item.get("voice_asset_id") or (
+                item.get("voice", {}).get("approved_asset_id")
+                if isinstance(item.get("voice"), dict) else None
+            ),
+        }
+        for item in selected
+    ]
+    episode_info = episode if isinstance(episode, dict) else {}
+    total = len(selected)
+    return {
+        "episode_no": episode_no,
+        "episode_id": episode_info.get("id"),
+        "episode_title": episode_info.get("title") or "",
+        "g0_approved": bool(g0_approved),
+        "setup_confirmed": bool(setup_confirmed),
+        "style_chosen": bool(style_chosen),
+        "keyframe_size": "1440x2560" if aspect == "9:16" else "2560x1440",
+        "ready": bool(g0_approved and setup_confirmed and style_chosen and pending == 0
+                      and (total == 0 or approved >= 1)),
+        "total": total,
+        "approved": approved,
+        "skipped": skipped,
+        "pending": pending,
+        "pending_items": pending_items,
+        "missing_voices": missing_voices,
+        "items": summary,
+    }
+
+
+def _bible_episodes_map(rows: list[dict]) -> dict[str, list[int]]:
+    result: dict[str, list[int]] = {}
+    for row in rows:
+        raw = row.get("episodes_json")
+        if isinstance(raw, list):
+            episodes = raw
+        elif isinstance(raw, str) and raw.strip():
+            try:
+                episodes = json.loads(raw)
+            except (TypeError, ValueError):
+                episodes = []
+        else:
+            episodes = []
+        if not isinstance(episodes, list):
+            episodes = []
+        result[row["id"]] = [
+            no for no in episodes if isinstance(no, int) and not isinstance(no, bool)
+        ]
+    return result
+
+
+def _style_chosen(project: dict) -> bool:
+    try:
+        return bool(_load(project.get("style_json"), None))
+    except (TypeError, ValueError):
+        return False
+
+
+async def _episode_g1_inputs(owner: str, project: dict, episodes: dict) -> tuple[list[dict], dict[str, list[int]]]:
+    async with store.connection(transaction=True) as db:
+        await _sync_items(db, project, owner, episodes.get("breakdown_id"))
+    async with store.connection() as db:
+        items = await _load_items(db, project, owner, episodes.get("breakdown_id"))
+        rows = await store._many(
+            db, "SELECT id,episodes_json FROM studio_bible WHERE project_id=? AND owner=?",
+            (project["id"], owner),
+        )
+    return items, _bible_episodes_map(rows)
+
+
+async def episode_g1_readiness(pid: str, owner: str, episode_no: int) -> dict:
+    if isinstance(episode_no, bool) or not isinstance(episode_no, int) or episode_no < 1:
+        raise HTTPException(422, "分集编号必须为正整数")
+    project = await store.get_project(pid, owner)
+    episodes = await breakdown_plan.get_episodes(pid, owner)
+    episode = next(
+        (entry for entry in episodes.get("episodes") or []
+         if isinstance(entry, dict) and entry.get("no") == episode_no),
+        None,
+    )
+    if episode is None:
+        raise HTTPException(404, "分集不存在")
+    items, bible_episodes = await _episode_g1_inputs(owner, project, episodes)
+    return _episode_g1(
+        items, episode_no, bible_episodes,
+        g0_approved=bool(episodes.get("g0_approved")),
+        setup_confirmed=bool(project.get("setup_confirmed_at")),
+        style_chosen=_style_chosen(project),
+        aspect=project.get("aspect") or "16:9",
+        episode=episode,
+    )
+
+
+async def all_episodes_g1_readiness(pid: str, owner: str) -> dict:
+    project = await store.get_project(pid, owner)
+    episodes = await breakdown_plan.get_episodes(pid, owner)
+    items, bible_episodes = await _episode_g1_inputs(owner, project, episodes)
+    g0_approved = bool(episodes.get("g0_approved"))
+    setup_confirmed = bool(project.get("setup_confirmed_at"))
+    style_chosen = _style_chosen(project)
+    aspect = project.get("aspect") or "16:9"
+    results = []
+    for episode in episodes.get("episodes") or []:
+        if not isinstance(episode, dict):
+            continue
+        results.append(_episode_g1(
+            items, episode.get("no"), bible_episodes,
+            g0_approved=g0_approved,
+            setup_confirmed=setup_confirmed,
+            style_chosen=style_chosen,
+            aspect=aspect,
+            episode=episode,
+        ))
+    return {
+        "g0_approved": g0_approved,
+        "setup_confirmed": setup_confirmed,
+        "style_chosen": style_chosen,
+        "episodes": results,
+    }
+
+
+# ---------------------------------------------------------------------------
 # §4 开工确认与风格
 # ---------------------------------------------------------------------------
 

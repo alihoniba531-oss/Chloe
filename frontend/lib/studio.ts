@@ -58,6 +58,7 @@ export interface StudioNotice {
 }
 const root = `${API_BASE}/studio`;
 const projectPath = (id: string) => `${root}/projects/${encodeURIComponent(id)}`;
+export const deleteStudioProject = (id: string, signal?: AbortSignal) => apiJson<{ deleted: boolean; project_id: string; files_cleaned: boolean }>(projectPath(id), { method: "DELETE", signal });
 const jobPath = (id: string) => `${root}/jobs/${encodeURIComponent(id)}`;
 const json = (body: unknown, signal?: AbortSignal): RequestInit => ({ method: "POST", signal, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 export const getStudioAccess = (signal?: AbortSignal) => apiJson<StudioAccess>(`${root}/access`, { signal, cache: "no-store" });

@@ -190,6 +190,62 @@ STUDIO_TABLES_DDL = (
     "CREATE TABLE IF NOT EXISTS studio_notice_historical (job_id TEXT PRIMARY KEY)",
     """CREATE INDEX IF NOT EXISTS idx_studio_jobs_notice_terminal ON studio_jobs(COALESCE(finished_at,updated_at),id)
        WHERE kind='i2v' AND status IN ('downloaded','failed','rejected','filtered','expired','uncertain')""",
+    # WO4/WO5 独立实体：分镜、镜头与成片渲染任务。
+    """CREATE TABLE IF NOT EXISTS studio_storyboards (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL, owner TEXT NOT NULL,
+        breakdown_id TEXT NOT NULL, episode_id TEXT NOT NULL,
+        episode_no INTEGER NOT NULL CHECK(episode_no >= 1),
+        status TEXT NOT NULL DEFAULT 'draft'
+            CHECK(status IN ('draft','generating','ready','approved','failed')),
+        template_id TEXT, deviations TEXT NOT NULL DEFAULT '',
+        video_model TEXT NOT NULL DEFAULT 'wan' CHECK(video_model IN ('wan','seedance')),
+        aspect TEXT NOT NULL DEFAULT '16:9' CHECK(aspect IN ('16:9','9:16')),
+        tags_json TEXT NOT NULL DEFAULT '{}', lint_json TEXT NOT NULL DEFAULT '[]',
+        review_json TEXT, brain_job_id TEXT, revision INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        UNIQUE(project_id, breakdown_id, episode_no),
+        FOREIGN KEY(project_id, owner) REFERENCES studio_projects(id, owner)
+    )""",
+    """CREATE TABLE IF NOT EXISTS studio_shots (
+        id TEXT PRIMARY KEY, storyboard_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        owner TEXT NOT NULL, shot_no INTEGER NOT NULL CHECK(shot_no >= 1),
+        beat TEXT NOT NULL DEFAULT '', shot_size TEXT NOT NULL DEFAULT '',
+        angle TEXT NOT NULL DEFAULT '', camera TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL DEFAULT '', first_frame_prompt TEXT NOT NULL DEFAULT '',
+        video_prompt TEXT NOT NULL DEFAULT '', sound_intent TEXT NOT NULL DEFAULT '',
+        edit_duration_s REAL NOT NULL CHECK(edit_duration_s > 0),
+        gen_duration_s INTEGER NOT NULL CHECK(gen_duration_s >= 2),
+        asset_ids_json TEXT NOT NULL DEFAULT '[]',
+        dialogue_lines_json TEXT NOT NULL DEFAULT '[]',
+        sensitive_json TEXT NOT NULL DEFAULT '[]',
+        basis_json TEXT NOT NULL DEFAULT '[]',
+        keyframe_asset_id TEXT, keyframe_job_id TEXT, video_asset_id TEXT, video_job_id TEXT,
+        status TEXT NOT NULL DEFAULT 'draft'
+            CHECK(status IN ('draft','keyframe_ready','video_ready','approved')),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+        UNIQUE(storyboard_id, shot_no),
+        FOREIGN KEY(storyboard_id) REFERENCES studio_storyboards(id),
+        FOREIGN KEY(project_id, owner) REFERENCES studio_projects(id, owner)
+    )""",
+    """CREATE TABLE IF NOT EXISTS studio_renders (
+        id TEXT PRIMARY KEY, storyboard_id TEXT NOT NULL, project_id TEXT NOT NULL,
+        owner TEXT NOT NULL, episode_no INTEGER NOT NULL CHECK(episode_no >= 1),
+        status TEXT NOT NULL DEFAULT 'queued'
+            CHECK(status IN ('queued','running','succeeded','failed','cancelled')),
+        bgm_source TEXT NOT NULL DEFAULT 'none' CHECK(bgm_source IN ('none','song','upload')),
+        bgm_ref_id TEXT, bgm_volume REAL NOT NULL DEFAULT 0.18,
+        subtitle_style TEXT NOT NULL DEFAULT 'default', subtitle_asset_id TEXT,
+        video_asset_id TEXT, duration_s REAL, error_code TEXT, error_message TEXT,
+        params_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, finished_at TEXT,
+        FOREIGN KEY(storyboard_id) REFERENCES studio_storyboards(id),
+        FOREIGN KEY(project_id, owner) REFERENCES studio_projects(id, owner)
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_studio_storyboards_project ON studio_storyboards(owner,project_id,episode_no)",
+    "CREATE INDEX IF NOT EXISTS idx_studio_shots_storyboard ON studio_shots(storyboard_id,shot_no)",
+    "CREATE INDEX IF NOT EXISTS idx_studio_shots_project ON studio_shots(owner,project_id)",
+    "CREATE INDEX IF NOT EXISTS idx_studio_renders_storyboard ON studio_renders(storyboard_id,created_at)",
+    "CREATE INDEX IF NOT EXISTS idx_studio_renders_project ON studio_renders(owner,project_id)",
 )
 
 _JSON_FIELDS = {"params_json": "params", "items_json": "items", "usage_json": "usage", "meta_json": "meta",
@@ -407,6 +463,84 @@ async def create_project(owner: str, title: str, aspect: str) -> dict:
 async def get_project(project_id: str, owner: str) -> dict:
     async with connection() as db:
         return await _project(db, project_id, owner)
+
+
+async def delete_project(project_id: str, owner: str) -> dict:
+    """软删项目与素材、硬删运营子表；保留任务/报价账本与作者案例库。"""
+    cleanup_path = f"studio:{project_id}"
+    async with connection(transaction=True) as db:
+        await _project(db, project_id, owner)
+        # 有在途/待核对任务或排队中的渲染时拒绝删除，避免后台任务回写已删项目。
+        active = await _one(
+            db,
+            """SELECT 1 AS hit FROM studio_jobs WHERE project_id=? AND owner=?
+               AND (status IN ('queued','submitting','submitted','running','uncertain')
+                    OR (kind='i2v' AND status='succeeded' AND result_asset_id IS NULL))
+               LIMIT 1""",
+            (project_id, owner),
+        )
+        active_render = await _one(
+            db,
+            """SELECT 1 AS hit FROM studio_renders WHERE project_id=? AND owner=?
+               AND status IN ('queued','running') LIMIT 1""",
+            (project_id, owner),
+        )
+        if active is not None or active_render is not None:
+            raise HTTPException(409, "项目仍有在途或待核对任务，请先等待完成、取消或释放后再删除")
+        # 外键安全顺序：成片/镜头先于分镜，分镜与分集/设定先于拆解，最后项目软删。
+        await db.execute("DELETE FROM studio_renders WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_shots WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_storyboards WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_plan_revisions WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_episodes WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_bible WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute(
+            """DELETE FROM studio_units WHERE breakdown_id IN
+               (SELECT id FROM studio_breakdowns WHERE project_id=? AND owner=?)""",
+            (project_id, owner),
+        )
+        await db.execute("DELETE FROM studio_chunks WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_breakdowns WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_snapshots WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_items WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        await db.execute("DELETE FROM studio_notice_pending WHERE project_id=? AND username=?",
+                         (project_id, owner))
+        await db.execute("UPDATE studio_assets SET archived=1 WHERE project_id=? AND owner=?",
+                         (project_id, owner))
+        stamp = utcnow()
+        await db.execute(
+            """UPDATE studio_projects SET archived=1, breakdown_id=NULL, style_group_id=NULL,
+               updated_at=? WHERE id=? AND owner=?""",
+            (stamp, project_id, owner),
+        )
+        has_cleanup_queue = await _one(
+            db, "SELECT 1 AS hit FROM sqlite_master WHERE type='table' AND name='upload_cleanup_queue'")
+        if has_cleanup_queue is not None:
+            await db.execute("INSERT OR IGNORE INTO upload_cleanup_queue (path) VALUES (?)",
+                             (cleanup_path,))
+    from utils.media import delete_uploaded_files
+    try:
+        deleted, _failed = await asyncio.to_thread(delete_uploaded_files, [cleanup_path])
+        files_cleaned = cleanup_path in deleted
+    except Exception:
+        files_cleaned = False
+    if files_cleaned:
+        async with connection(transaction=True) as db:
+            has_cleanup_queue = await _one(
+                db, "SELECT 1 AS hit FROM sqlite_master WHERE type='table' AND name='upload_cleanup_queue'")
+            if has_cleanup_queue is not None:
+                await db.execute("DELETE FROM upload_cleanup_queue WHERE path=?", (cleanup_path,))
+    return {"deleted": True, "project_id": project_id, "files_cleaned": files_cleaned}
 
 
 async def list_projects(owner: str) -> list[dict]:

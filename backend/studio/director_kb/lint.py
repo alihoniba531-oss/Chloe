@@ -1,4 +1,4 @@
-"""知识库检查（WO3e §6）：6 条内置规则 + model/negative 卡的数据驱动规则。
+"""知识库检查（WO3e §6）：7 条内置规则 + model/negative 卡的数据驱动规则。
 
 ``lint_shots`` 只返回 ``warn`` / ``info``，不阻断生成；规则顺序固定，便于
 试拆结果并排展示。
@@ -100,8 +100,7 @@ def _sensitive(shot: Mapping, tags: Mapping) -> set[str]:
     return values
 
 
-def _duration(shot: Mapping) -> float | None:
-    value = shot.get("duration_s")
+def _duration_number(value) -> float | None:
     if type(value) is bool:
         return None
     if isinstance(value, (int, float)):
@@ -112,6 +111,25 @@ def _duration(shot: Mapping) -> float | None:
         except ValueError:
             return None
     return None
+
+
+def _gen_duration(shot: Mapping) -> float | None:
+    value = _duration_number(shot.get("gen_duration_s"))
+    if value is None:
+        value = _duration_number(shot.get("duration_s"))
+    return value
+
+
+def _edit_duration(shot: Mapping) -> float | None:
+    value = _duration_number(shot.get("edit_duration_s"))
+    if value is None:
+        value = _duration_number(shot.get("duration_s"))
+    return value
+
+
+def _duration(shot: Mapping) -> float | None:
+    """兼容旧调用：剪辑时长优先，缺失时回退到旧 duration_s。"""
+    return _edit_duration(shot)
 
 
 def _entry(shot_no, rule_id: str, level: str, message: str) -> dict:
@@ -199,11 +217,20 @@ def _builtin_rules(shot: Mapping, shot_no, *, video_model: str, tags: Mapping) -
         ))
 
     # 6. 生成时长低于 4 秒。
-    duration = _duration(shot)
+    duration = _gen_duration(shot)
     if duration is not None and duration < 4:
         findings.append(_entry(
             shot_no, "short-generation", "info",
             f"生成时长 {duration:g} 秒低于 4 秒下限；请按至少 4 秒生成，再按镜长裁切",
+        ))
+
+    # 7. 生成时长短于剪辑时长（只检查同时显式提供 gen_duration_s 与 edit_duration_s 的镜头）。
+    gen = _duration_number(shot.get("gen_duration_s"))
+    edit = _duration_number(shot.get("edit_duration_s"))
+    if gen is not None and edit is not None and gen < edit:
+        findings.append(_entry(
+            shot_no, "gen-shorter-than-edit", "warn",
+            f"生成时长 {gen:g} 秒小于剪辑时长 {edit:g} 秒，成片裁切时画面长度不足",
         ))
     return findings
 

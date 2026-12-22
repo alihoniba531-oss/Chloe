@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Seedream 5.0 定妆出图：单次付费 POST，绝不自动重试。
+"""Seedream 5.5 定妆出图：单次付费 POST，绝不自动重试。
 
 请求体复刻 ``backend/tools/image_generation.py`` 的 ARK 分支（model / prompt /
 size / response_format / output_format / watermark，参考图字段为 image），
@@ -28,8 +28,9 @@ from .media_errors import MediaCallError
 
 
 GENERATION_URL = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
-DEFAULT_MODEL = "doubao-seedream-5-0-flash-260915"
+DEFAULT_MODEL = "doubao-seedream-5-5-261028"
 MODEL_ENV = "SEEDREAM_IMAGE_MODEL"
+STUDIO_MODEL_ENV = "FIONA_STUDIO_SEEDREAM_MODEL"
 API_KEY_ENV = "ARK_API_KEY"
 
 # POST 单次总超时，与 image_generation.py 的 _TIMEOUT_SECONDS 一致。
@@ -40,7 +41,9 @@ TOTAL_TIMEOUT_S = 240.0
 _MAX_RESPONSE_BYTES = 40 * 1024 * 1024
 _MAX_IMAGE_BYTES = 20 * 1024 * 1024
 _MIN_PIXELS = 921600
-_MAX_PIXELS = 2048 * 2048
+_MAX_PIXELS = 4_624_220
+
+ASPECT_SIZES = {"16:9": "2560x1440", "9:16": "1440x2560"}
 
 _SIZE_PATTERN = re.compile(r"([1-9][0-9]*)[xX]([1-9][0-9]*)")
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -110,8 +113,16 @@ def _parse_size(size: object) -> tuple[int, int]:
     if not 1 / 16 <= width / height <= 16:
         raise MediaCallError("failed", "invalid_size", "定妆图比例超出 Seedream 支持范围（1:16 至 16:1）。")
     if not _MIN_PIXELS <= width * height <= _MAX_PIXELS:
-        raise MediaCallError("failed", "invalid_size", "定妆图像素超出 Seedream 支持范围（92.16 万至 419.43 万）。")
+        raise MediaCallError("failed", "invalid_size", "定妆图像素超出 Seedream 支持范围（92.16 万至 462.42 万）。")
     return width, height
+
+
+def size_for_aspect(aspect: str) -> str:
+    """把画幅映射为 Seedream 出图尺寸；不支持的画幅按 failed/invalid_size 拒绝。"""
+    size = ASPECT_SIZES.get(aspect) if isinstance(aspect, str) else None
+    if size is None:
+        raise MediaCallError("failed", "invalid_size", "不支持的画幅，仅支持 16:9 或 9:16。")
+    return size
 
 
 def _reference_uris(reference_images: object) -> list[str]:
@@ -173,6 +184,11 @@ def _decode_png(data: dict, width: int, height: int) -> bytes:
         raise MediaCallError("uncertain", "invalid_response", UNCERTAIN_MESSAGE)
     if actual != (width, height):
         raise MediaCallError("uncertain", "size_mismatch", UNCERTAIN_MESSAGE)
+    from ..storage import ensure_opaque_png
+    try:
+        png = ensure_opaque_png(png)
+    except Exception:
+        raise MediaCallError("uncertain", "invalid_response", UNCERTAIN_MESSAGE) from None
     return png
 
 
@@ -184,7 +200,12 @@ async def _generate_sheet(
     if not isinstance(prompt, str) or not prompt.strip():
         raise MediaCallError("failed", "invalid_prompt", "定妆提示词为空，没有提交出图请求。")
     width, height = _parse_size(size)
-    resolved_model = (model.strip() if isinstance(model, str) else "") or os.getenv(MODEL_ENV, "").strip() or DEFAULT_MODEL
+    resolved_model = (
+        (model.strip() if isinstance(model, str) else "")
+        or os.getenv(STUDIO_MODEL_ENV, "").strip()
+        or os.getenv(MODEL_ENV, "").strip()
+        or DEFAULT_MODEL
+    )
     api_key = os.getenv(API_KEY_ENV, "").strip()
     if not api_key:
         raise MediaCallError("failed", "missing_configuration", f"未设置 {API_KEY_ENV}，没有提交出图请求。")
@@ -254,3 +275,14 @@ async def generate_sheet(
         )
     except (TimeoutError, asyncio.TimeoutError):
         raise MediaCallError("uncertain", "timeout", UNCERTAIN_MESSAGE) from None
+
+
+async def generate_keyframe(
+    prompt: str, *, aspect: str, reference_images: list[bytes],
+    model: str | None = None, transport: httpx.AsyncBaseTransport | None = None,
+) -> SeedreamResult:
+    """按画幅生成关键帧：复用 ``generate_sheet`` 的超时与错误分类。"""
+    return await generate_sheet(
+        prompt, size=size_for_aspect(aspect), reference_images=reference_images,
+        model=model, transport=transport,
+    )

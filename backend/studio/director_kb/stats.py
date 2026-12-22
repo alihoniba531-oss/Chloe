@@ -27,8 +27,7 @@ def _distribution(shots: list, key: str) -> dict[str, int]:
     return counts
 
 
-def _duration(shot: Mapping) -> float | None:
-    value = shot.get("duration_s")
+def _duration_number(value) -> float | None:
     if type(value) is bool:
         return None
     if isinstance(value, str):
@@ -41,6 +40,13 @@ def _duration(shot: Mapping) -> float | None:
     value = float(value)
     if value <= 0:
         return None
+    return value
+
+
+def _duration(shot: Mapping) -> float | None:
+    value = _duration_number(shot.get("edit_duration_s"))
+    if value is None:
+        value = _duration_number(shot.get("duration_s"))
     return value
 
 

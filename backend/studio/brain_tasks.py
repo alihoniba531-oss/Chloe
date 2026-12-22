@@ -1,6 +1,7 @@
 """导演任务定义；硬约束用于本地校验，创作偏好只产生警告。"""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -19,6 +20,33 @@ def _string(*, empty: bool = False) -> dict:
 
 def _array(items: dict, **constraints) -> dict:
     return {"type": "array", "items": items, **constraints}
+
+
+def _tolerant_number(value):
+    """读取数值时长；bool 与非数值视为缺失，数值字符串按数字处理。"""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return None
+        if not math.isfinite(number):
+            return None
+        return int(number) if number.is_integer() else number
+    return None
+
+
+def _shot_duration(shot: dict) -> float:
+    for key in ("edit_duration_s", "duration_s"):
+        value = _tolerant_number(shot.get(key))
+        if value is not None:
+            return float(value)
+    return 0.0
 
 
 def _no_warnings(output: dict, inputs: dict) -> list[str]:
@@ -41,7 +69,7 @@ def _look_warnings(output: dict, inputs: dict) -> list[str]:
 def _shot_plan_warnings(output: dict, inputs: dict) -> list[str]:
     warnings = []
     target = inputs.get("target_seconds")
-    total = sum(float(shot.get("duration_s") or 0) for shot in output.get("shots") or [])
+    total = sum(_shot_duration(shot) for shot in output.get("shots") or [] if isinstance(shot, dict))
     if isinstance(target, (int, float)) and target > 0 and (
             total < target * .8 or total > target * 1.2):
         warnings.append(f"分镜时长合计约 {total:.1f} 秒，与目标 {target} 秒偏差超过 20%。")
@@ -89,6 +117,13 @@ BIBLE_EXTRACT_SCHEMA = _object({
 })
 FRAME_QC_SCHEMA = _object({name: _object({"passed": {"type": "boolean"}, "notes": _string()})
                            for name in ("structure", "materials", "physics", "realistic_frontal_face")})
+_DIALOGUE_LINE_SCHEMA = _object({
+    "speaker": _string(),
+    "speaker_item_id": {"type": ["string", "null"]},
+    "text": _string(),
+    "role": {"type": "string", "enum": ["dialogue", "narration"]},
+    "direction": _string(empty=True),
+})
 SHOT_PLAN_SCHEMA = _object({
     "template_id": {"type": ["string", "null"]},
     "deviations": _string(empty=True),
@@ -104,6 +139,38 @@ SHOT_PLAN_SCHEMA = _object({
         "dialogue": _string(empty=True),
         "sound_intent": _string(empty=True),
         "duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 120},
+        "sensitive": _array({"type": "string", "enum": [
+            "face_closeup", "structure", "material", "giant_offscreen", "ip_risk"]}),
+        "basis": _array(_string()),
+        # 新增时长拆分与结构化台词字段仅作为可选补充，旧 shot_plan / kb_trial 输出保持合法。
+        "edit_duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+        "gen_duration_s": {"type": "integer", "minimum": 4, "maximum": 30},
+        "asset_ids": _array(_string()),
+        "dialogue_lines": _array(_DIALOGUE_LINE_SCHEMA),
+    }), minItems=1, maxItems=60),
+})
+SHOT_PLAN_SCHEMA["properties"]["shots"]["items"]["required"] = [
+    "no", "beat", "shot_size", "angle", "camera", "action", "first_frame_prompt",
+    "video_prompt", "dialogue", "sound_intent", "duration_s", "sensitive", "basis",
+]
+EPISODE_SHOT_PLAN_SCHEMA = _object({
+    "template_id": {"type": ["string", "null"]},
+    "deviations": _string(empty=True),
+    "shots": _array(_object({
+        "no": {"type": "integer", "minimum": 1},
+        "beat": _string(),
+        "shot_size": _string(),
+        "angle": _string(),
+        "camera": _string(),
+        "action": _string(),
+        "first_frame_prompt": _string(),
+        "video_prompt": _string(),
+        "dialogue": _string(empty=True),
+        "dialogue_lines": _array(_DIALOGUE_LINE_SCHEMA),
+        "sound_intent": _string(empty=True),
+        "edit_duration_s": {"type": "number", "exclusiveMinimum": 0, "maximum": 60},
+        "gen_duration_s": {"type": "integer", "minimum": 4, "maximum": 30},
+        "asset_ids": _array(_string()),
         "sensitive": _array({"type": "string", "enum": [
             "face_closeup", "structure", "material", "giant_offscreen", "ip_risk"]}),
         "basis": _array(_string()),
@@ -128,6 +195,8 @@ TASKS = {
     "bible_extract": BrainTask("人物、场景、道具表", "bible_extract.md", BIBLE_EXTRACT_SCHEMA, _no_warnings, 12000),
     "frame_qc": BrainTask("看图质检", "frame_qc.md", FRAME_QC_SCHEMA, _no_warnings, 4096),
     "shot_plan": BrainTask("导演拆镜", "shot_plan.md", SHOT_PLAN_SCHEMA, _shot_plan_warnings, 8192),
+    "episode_shot_plan": BrainTask("单集分镜", "episode_shot_plan.md", EPISODE_SHOT_PLAN_SCHEMA,
+                                   _shot_plan_warnings, 12000),
     "cross_review": BrainTask("交叉审核", "cross_review.md", CROSS_REVIEW_SCHEMA, _cross_review_warnings, 4096),
 }
 TEXT_TASKS = ("read_through", "style_proposals", "bible_extract")
@@ -175,6 +244,30 @@ def task_hard_errors(task: str, output: dict, inputs: dict) -> list[str]:
         for index, shot in enumerate(output['shots']):
             if not shot['basis']:
                 errors.append(f'$.shots[{index}].basis 带知识库时每镜必须至少引用一张卡片 id')
+    elif task == 'episode_shot_plan':
+        available = inputs.get('available_asset_ids')
+        allowed = set(available) if isinstance(available, (list, set, tuple)) and available else None
+        need_basis = bool(inputs.get('kb_text'))
+        for index, shot in enumerate(output.get('shots') or []):
+            path = f'$.shots[{index}]'
+            number = shot.get('no')
+            if type(number) is not int or number != index + 1:
+                errors.append(f'{path}.no 必须从 1 开始连续编号，应为 {index + 1}')
+            gen = _tolerant_number(shot.get('gen_duration_s'))
+            edit = _tolerant_number(shot.get('edit_duration_s'))
+            if gen is not None and edit is not None and gen < edit:
+                errors.append(f'{path}.gen_duration_s 必须大于等于 edit_duration_s')
+            if need_basis and not shot.get('basis'):
+                errors.append(f'{path}.basis 带知识库时每镜必须至少引用一张卡片 id')
+            if allowed is not None:
+                for asset_index, asset_id in enumerate(shot.get('asset_ids') or []):
+                    if asset_id not in allowed:
+                        errors.append(f'{path}.asset_ids[{asset_index}] 必须引用给定的 G1 条目 id')
+                for line_index, line in enumerate(shot.get('dialogue_lines') or []):
+                    speaker_id = line.get('speaker_item_id') if isinstance(line, dict) else None
+                    if speaker_id is not None and speaker_id not in allowed:
+                        errors.append(
+                            f'{path}.dialogue_lines[{line_index}].speaker_item_id 必须引用给定的 G1 条目 id')
     elif task == 'cross_review':
         seen_should = False
         for index, issue in enumerate(output['issues']):
@@ -183,6 +276,44 @@ def task_hard_errors(task: str, output: dict, inputs: dict) -> list[str]:
             elif seen_should:
                 errors.append(f'$.issues[{index}] must 问题必须排在 should 之前')
     return errors
+
+
+def normalize_shot(shot: dict) -> dict:
+    """规范化单镜的剪辑/生成时长、引用条目与结构化台词；不修改入参。"""
+    result = dict(shot)
+    edit = _tolerant_number(shot.get("edit_duration_s"))
+    if edit is None:
+        edit = _tolerant_number(shot.get("duration_s"))
+    if edit is None:
+        edit = 0
+    result["edit_duration_s"] = edit
+    gen = _tolerant_number(shot.get("gen_duration_s"))
+    if gen is None:
+        gen = max(4, math.ceil(edit))
+    elif isinstance(gen, float) and gen.is_integer():
+        gen = int(gen)
+    result["gen_duration_s"] = gen
+    assets = shot.get("asset_ids")
+    result["asset_ids"] = list(assets) if isinstance(assets, (list, tuple)) else []
+    lines = shot.get("dialogue_lines")
+    if isinstance(lines, (list, tuple)):
+        result["dialogue_lines"] = [dict(line) if isinstance(line, dict) else line for line in lines]
+    elif lines is None:
+        dialogue = shot.get("dialogue")
+        if isinstance(dialogue, str) and dialogue.strip():
+            result["dialogue_lines"] = [{
+                "speaker": "",
+                "speaker_item_id": None,
+                "text": dialogue.strip(),
+                "role": "dialogue",
+                "direction": "",
+            }]
+        else:
+            result["dialogue_lines"] = []
+    else:
+        result["dialogue_lines"] = []
+    return result
+
 
 # WO3c: the four tasks share scene units; timing is a computed soft constraint.
 _SCENE = _object({

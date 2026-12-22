@@ -4,8 +4,9 @@
 
 * dashscope 只在真正合成时延迟导入，模块顶层不 import。
 * ``dashscope.api_key`` 是进程级共享状态，SDK 在**构造** SpeechSynthesizer 时读取它，
-  不支持按调用传 key；因此用模块级锁包住「保存旧值 → 设置 → 构造并调用 → 恢复旧值」，
-  try/finally 保证恢复。锁内的调用会串行化，这是共享全局 key 的代价。
+  不支持按调用传 key；因此用模块级锁只包住「保存旧值 → 设置 → 构造 → 恢复旧值」，
+  try/finally 保证恢复。构造完成后实例已持有自己的 key，``call()`` 与等待音频
+  都在锁外执行，多个合成请求可以真正并发。
   已核实 dashscope 1.25.18 的 SpeechSynthesizer 只有这两个参数名。
 * CosyVoice v2 当前 SDK 不返回逐字时间戳（WO0 探针实测 words 恒为空），所以 ``words`` 恒为 None。
 * 错误分类只看结构化状态码（异常 / 响应对象上的数值属性），绝不扫异常文本：
@@ -32,7 +33,7 @@ COSYVOICE_CONTAINER = "wav"
 COSYVOICE_SAMPLE_RATE = 48000
 SYNTHESIS_TIMEOUT_S = 120.0
 
-# 全局 api_key 的串行保护；只在 _synthesize_blocking 里使用。
+# 全局 api_key 的串行保护；只在构造 SpeechSynthesizer 期间持有。
 _API_KEY_LOCK = threading.Lock()
 
 # 内容审核类错误码。命中即判 failed（按 0 结算，见 media_errors 的 status 定义），
@@ -190,21 +191,27 @@ def _synthesize_blocking(*, text: str, voice: str, rate: float, pitch: float, ap
         dashscope.api_key = api_key
         try:
             synthesizer = factory(**params)
-            started = time.monotonic()
-            synthesizer.call(text, timeout_millis=int(SYNTHESIS_TIMEOUT_S * 1000))
-            remaining = max(0.0, SYNTHESIS_TIMEOUT_S - (time.monotonic() - started))
-            if not collector.finished.wait(remaining):
-                raise TimeoutError("等待 CosyVoice 完整音频超时")
-            if collector.failure is not None:
-                raise _failure_from_message(collector.failure)
-            audio = bytes(collector.chunks)
-            if not audio:
-                raise MediaCallError("uncertain", "empty_audio", UNCERTAIN_MESSAGE)
-            return audio
         finally:
-            # 先恢复全局 key，再做可能失败的收尾。
+            # 构造阶段结束即可恢复全局 key；工厂抛异常时也会走到这里。
             dashscope.api_key = previous
-            _close_quietly(synthesizer)
+
+    try:
+        # 构造前后调用方可能已经超时：不再调用 call()，但仍要关闭合成器。
+        if cancelled is not None and cancelled.is_set():
+            return b""
+        started = time.monotonic()
+        synthesizer.call(text, timeout_millis=int(SYNTHESIS_TIMEOUT_S * 1000))
+        remaining = max(0.0, SYNTHESIS_TIMEOUT_S - (time.monotonic() - started))
+        if not collector.finished.wait(remaining):
+            raise TimeoutError("等待 CosyVoice 完整音频超时")
+        if collector.failure is not None:
+            raise _failure_from_message(collector.failure)
+        audio = bytes(collector.chunks)
+        if not audio:
+            raise MediaCallError("uncertain", "empty_audio", UNCERTAIN_MESSAGE)
+        return audio
+    finally:
+        _close_quietly(synthesizer)
 
 
 async def synthesize_cosy(text: str, *, voice: str, rate: float, pitch: float,

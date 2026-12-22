@@ -101,6 +101,33 @@ def inspect_image(data: bytes) -> dict:
             "meta": {"format": image_type, "mime_type": mime_type, "has_alpha": has_alpha}}
 
 
+def ensure_opaque_png(data: bytes) -> bytes:
+    """把 PNG 转为不透明：RGB 原样返回，含透明通道时合成到纯白底并重新编码。"""
+    with io.BytesIO(data) as source:
+        with Image.open(source) as image:
+            has_alpha = "A" in image.getbands() or "transparency" in image.info
+            if not has_alpha:
+                # 不透明 PNG（含 RGB）不重新编码，保证逐字节一致。
+                return data
+            image.load()
+            rgba = image.convert("RGBA")
+            background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            try:
+                composed = Image.alpha_composite(background, rgba).convert("RGB")
+                try:
+                    output = io.BytesIO()
+                    try:
+                        composed.save(output, format="PNG")
+                        return output.getvalue()
+                    finally:
+                        output.close()
+                finally:
+                    composed.close()
+            finally:
+                background.close()
+                rgba.close()
+
+
 def validate_wan_image(asset: dict) -> None:
     path = resolve_asset_path(asset)
     try:
