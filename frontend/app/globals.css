@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 @import "./shadcn-tailwind.css";
 @import "./fonts/noto-serif-sc.css";
 
@@ -305,6 +304,7 @@
 .dark { --fill: rgba(231,227,218,.04); --scrim: rgba(0,0,0,.45); }
 @layer base {
   * { @apply border-[color:var(--rule)] outline-[color:var(--ink)]/50; }
+  b, strong { font-weight: 400; }
   ::placeholder { color: var(--ink2); }
   :where(a[href], button, summary, [role="button"], [role="tab"], [role="option"], [role="radio"], [role="switch"], [role="menuitem"], [tabindex]:not([tabindex="-1"])):focus-visible { outline:1px solid var(--ink); outline-offset:2px; }
   body {

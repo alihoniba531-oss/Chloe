@@ -219,13 +219,17 @@ async def _process_upload_off_loop(source: str, destination: str, ext: str, medi
     try:
         await asyncio.shield(worker)
     except asyncio.CancelledError:
-        # Anyio cancellation keeps firing at every await unless shielded. A
-        # second explicit asyncio cancellation falls back to deferred cleanup.
-        try:
-            with anyio.CancelScope(shield=True):
-                await asyncio.shield(worker)
-        except (asyncio.CancelledError, Exception):
-            pass
+        # Anyio cancellation keeps firing at every await unless shielded.
+        # Keep waiting until the worker thread exits so callers never unlink
+        # or close the event loop while the worker is still writing.
+        while not worker.done():
+            try:
+                with anyio.CancelScope(shield=True):
+                    await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
         worker.add_done_callback(lambda _: (_unlink_upload(source), _unlink_upload(destination)))
         raise
 
@@ -349,7 +353,7 @@ def _save_uploaded_image(image_base64: str) -> tuple[str, str]:
     img_data = _strip_image_metadata(io.BytesIO(img_data), ext, slot_timeout=_CHAT_REENCODE_TIMEOUT)
 
     import uuid as _uuid
-    fname = f"{_uuid.uuid4().hex}.{ext}"
+    fname = f"chat_{_uuid.uuid4().hex}.{ext}"
     fpath = os.path.join(UPLOADS_DIR, fname)
     temporary = None
     saved = False

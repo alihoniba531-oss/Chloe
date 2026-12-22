@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Glaze from "@/components/Glaze";
 import InkLandscape from "@/components/InkLandscape";
 import Seal from "@/components/Seal";
@@ -101,6 +101,7 @@ interface ImageReferenceSelection {
   owner: string;
   conversationId: string;
 }
+const EMPTY_REFERENCE_IMAGES: ImageReferenceSelection["images"] = [];
 
 const IMAGE_MODEL_STORAGE_KEY = "fiona_image_model";
 
@@ -755,7 +756,8 @@ export default function ChatPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const referenceFileInputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
-  const handleSendRef = useRef<(text?: string) => Promise<void>>(async () => {});
+  const handleSendRef = useRef<(text?: string, imageRetry?: ImageGenerationRetry) => Promise<void>>(async () => {});
+  const handleSelectReferenceImageRef = useRef<(imageUrl: string) => void>(() => {});
   const handsFreeRef = useRef(false);
   const handsFreeRecRef = useRef<{ recorder: MediaRecorder | null; discard: boolean } | null>(null);
   const asrSessionRef = useRef(0);
@@ -921,55 +923,9 @@ export default function ChatPage() {
     loadPeerRooms();
   }, [loadPeerRooms, hydrated, username]);
 
-  // Poll pending matches
-  useEffect(() => {
-    if (!hydrated || !username) return;
-    let mounted = true;
-    const lastIds = new Set<number>();
-    async function poll() {
-      try {
-        const r = await apiFetch(`${API}/match/pending`);
-        const data = await r.json();
-        if (!mounted) return;
-        const incoming: PendingMatch[] = data.pending || [];
-        setPendingMatches((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const fresh = incoming.filter(
-            (p) => !existingIds.has(p.id) && !lastIds.has(p.id),
-          );
-          const canAdd = Math.max(0, 3 - prev.length);
-          const toAdd = fresh.slice(0, canAdd);
-          toAdd.forEach((p) => {
-            lastIds.add(p.id);
-            setCardPositions((pos) => ({
-              ...pos,
-              [p.id]: {
-                x: 2 + Math.random() * 20,
-                y: 5 + Math.random() * 55,
-              },
-            }));
-          });
-          return [...prev, ...toAdd];
-        });
-      } catch {
-        // ignore polling errors
-      }
-    }
-    poll();
-    const timer = setInterval(poll, 8000);
-    return () => {
-      mounted = false;
-      clearInterval(timer);
-    };
-  }, [username, hydrated]);
-
-  // Init TTS + pre-request mic permission so it doesn't interrupt press-and-hold
+  // Init TTS
   useEffect(() => {
     synthRef.current = window.speechSynthesis;
-    // Pre-warm mic permission on first visit
-    navigator.mediaDevices.getUserMedia({ audio: true })
-      .then((stream) => { stream.getTracks().forEach(t => t.stop()); })
-      .catch(() => {}); // user denied — handle gracefully
   }, []);
 
   // Global mouseup: stop recording if mouse released outside the button
@@ -1855,9 +1811,11 @@ export default function ChatPage() {
     });
     return () => { cancelled = true; };
   }, [studioInbox, currentConversation?.id, conversationLocked, conversationLoading, username, getSelectionVersion, setMessages]);
-  const selectedReferenceImages = referenceImages?.owner === username && referenceImages.conversationId === currentConversation?.id
-    ? referenceImages.images : [];
-  const selectedReferenceImagePaths = selectedReferenceImages.map(image => image.source.image_path ?? `local:${image.id}`);
+  const selectedReferenceImages = useMemo(() => (
+    referenceImages?.owner === username && referenceImages.conversationId === currentConversation?.id
+      ? referenceImages.images : EMPTY_REFERENCE_IMAGES
+  ), [referenceImages, username, currentConversation?.id]);
+  const selectedReferenceImagePaths = useMemo(() => selectedReferenceImages.map(image => image.source.image_path ?? `local:${image.id}`), [selectedReferenceImages]);
   const hasReferenceImages = selectedReferenceImages.length > 0;
 
   const resetConversationPresentation = () => {
@@ -1914,7 +1872,7 @@ export default function ChatPage() {
     await deleteConversation(id);
   };
 
-  const handleSelectReferenceImage = (imageUrl: string) => {
+  const handleSelectReferenceImageNative = useCallback((imageUrl: string) => {
     if (conversationLocked || chatAbortRef.current || conversationLoading || !currentConversation || pendingImage || isReadingImage || referenceReadControllerRef.current) return;
     const imagePath = generatedImagePath(imageUrl);
     if (!imagePath || !messages.some(message => message.role === "assistant" && generatedImagePath(message.imageUrl) === imagePath)) return;
@@ -1927,7 +1885,13 @@ export default function ChatPage() {
     setImageMode(false);
     // The image preview may have just closed its native modal dialog.
     requestAnimationFrame(focusChatInput);
-  };
+  }, [conversationLocked, conversationLoading, currentConversation, pendingImage, isReadingImage, messages, username, focusChatInput]);
+  const handleSelectReferenceImage = useCallback((imageUrl: string) => {
+    handleSelectReferenceImageRef.current(imageUrl);
+  }, []);
+  useEffect(() => {
+    handleSelectReferenceImageRef.current = handleSelectReferenceImageNative;
+  }, [handleSelectReferenceImageNative]);
 
   const clearReferenceImages = () => {
     if (conversationLocked || conversationLoading || isReadingReferences) return;
@@ -2341,6 +2305,7 @@ export default function ChatPage() {
       }
     }
   };
+  const handleRetryImage = useCallback((request: ImageGenerationRetry) => { void handleSendRef.current(request.prompt, request); }, []);
   useEffect(() => {
     handleSendRef.current = handleSend;
   }, [handleSend]);
@@ -2745,7 +2710,7 @@ export default function ChatPage() {
                     {(index === 0 || beijingDateKey(msg.timestamp) !== beijingDateKey(messages[index - 1].timestamp)) && <div className="mb-7 flex items-center gap-[18px] text-fs-12 tracking-[.32em] text-[color:var(--ink2)]"><span className="h-px flex-1 bg-[color:var(--rule)]" />{formatChineseDate(msg.timestamp)}<span className="h-px flex-1 bg-[color:var(--rule)]" /></div>}
                     <ChatBubble key={`${username}-${currentConversation?.id}-${msg.id}`} message={msg} agentName={agent?.display_name} onDelete={isLoading ? undefined : handleDeleteMessage} onConfirmTts={handleConfirmTts} onDeclineTts={handleDeclineTts}
                       onSpeak={handleSpeakMessage} onStopSpeak={stopTtsByUser} speaking={speakingMessageId === msg.id} speakDisabled={isLoading}
-                      onRetryImage={request => { void handleSend(request.prompt, request); }} onEditImage={handleSelectReferenceImage}
+                      onRetryImage={handleRetryImage} onEditImage={handleSelectReferenceImage}
                       selectedReferenceImagePaths={selectedReferenceImagePaths}
                       onCompose={composeSongSection}
                       onOpenNovel={openNovelAt}

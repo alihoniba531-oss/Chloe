@@ -302,6 +302,64 @@ interface ChatBubbleProps {
   songCardCompact?: (projectId: string) => boolean;
 }
 
+function collectSongProjectIds(message: Message): string[] {
+  const ids = new Set<string>();
+  for (const card of [message.cardData, ...(message.cards ?? [])]) {
+    if (card?.subtype === "song_project" && card.project_id) {
+      ids.add(card.project_id);
+    }
+  }
+  return [...ids];
+}
+
+function hasCardSubtype(message: Message, subtypes: readonly string[]): boolean {
+  return [message.cardData, ...(message.cards ?? [])].some(
+    card => typeof card?.subtype === "string" && subtypes.includes(card.subtype),
+  );
+}
+
+function areChatBubblePropsEqual(prev: ChatBubbleProps, next: ChatBubbleProps): boolean {
+  if (
+    !Object.is(prev.message, next.message)
+    || !Object.is(prev.agentName, next.agentName)
+    || !Object.is(prev.speaking, next.speaking)
+    || !Object.is(prev.speakDisabled, next.speakDisabled)
+    || !Object.is(prev.imageRetryDisabled, next.imageRetryDisabled)
+    || !Object.is(prev.onDelete, next.onDelete)
+    || !Object.is(prev.onSpeak, next.onSpeak)
+    || !Object.is(prev.onStopSpeak, next.onStopSpeak)
+    || !Object.is(prev.onConfirmTts, next.onConfirmTts)
+    || !Object.is(prev.onDeclineTts, next.onDeclineTts)
+    || !Object.is(prev.onRetryImage, next.onRetryImage)
+    || !Object.is(prev.onEditImage, next.onEditImage)
+    || !Object.is(prev.onCompose, next.onCompose)
+    || !Object.is(prev.selectedReferenceImagePaths, next.selectedReferenceImagePaths)
+  ) {
+    return false;
+  }
+  if (
+    (hasCardSubtype(prev.message, ["novel_draft", "novel_feedback"])
+      || hasCardSubtype(next.message, ["novel_draft", "novel_feedback"]))
+    && !Object.is(prev.onOpenNovel, next.onOpenNovel)
+  ) {
+    return false;
+  }
+  if (
+    (hasCardSubtype(prev.message, ["discuss_task", "discuss_note"])
+      || hasCardSubtype(next.message, ["discuss_task", "discuss_note"]))
+    && !Object.is(prev.onOpenDiscuss, next.onOpenDiscuss)
+  ) {
+    return false;
+  }
+  const prevIds = collectSongProjectIds(prev.message);
+  const nextIds = collectSongProjectIds(next.message);
+  if (prevIds.length !== nextIds.length || prevIds.some((id, index) => id !== nextIds[index])) {
+    return false;
+  }
+  if (prevIds.length === 0) return true;
+  return prevIds.every((id) => Boolean(prev.songCardCompact?.(id)) === Boolean(next.songCardCompact?.(id)));
+}
+
 function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpeak, speaking = false, speakDisabled = false, onConfirmTts, onDeclineTts, onRetryImage, imageRetryDisabled, onEditImage, selectedReferenceImagePaths = [], onOpenDiscuss, onCompose, onOpenNovel, songCardCompact }: ChatBubbleProps) {
   const isUser = message.role === "user";
   const referenceUrls = useMemo(() => {
@@ -488,4 +546,4 @@ function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpe
   );
 }
 
-export default memo(ChatBubble);
+export default memo(ChatBubble, areChatBubblePropsEqual);

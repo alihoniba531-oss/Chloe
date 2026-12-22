@@ -243,7 +243,7 @@ export default function LoginPage() {
               </>
             )}
 
-            <p className="-mt-1 text-fs-13 leading-[1.9] tracking-normal text-[color:var(--ink2)]">内测阶段凭邀请码进入。登录即同意用户协议，新用户赠送 <b className="readout">200</b> 颗草莓。</p>
+            <p className="-mt-1 text-fs-13 leading-[1.9] tracking-normal text-[color:var(--ink2)]">内测阶段凭邀请码进入。登录即同意用户协议，新用户赠送 <span className="readout">200</span> 颗草莓。</p>
           </div>
         </Glaze>
 

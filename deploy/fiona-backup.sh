@@ -6,6 +6,7 @@ umask 077
 db_path=${FIONA_DB_PATH:-/var/lib/fiona/fiona.db}
 uploads_dir=${FIONA_UPLOADS_DIR:-/var/lib/fiona/uploads}
 studio_dir=${FIONA_STUDIO_DIR:-/var/lib/fiona/studio}
+song_dir=${FIONA_SONG_DIR:-/var/lib/fiona/songs}
 backup_dir=${FIONA_BACKUP_DIR:-/var/backups/fiona}
 retention_days=${FIONA_BACKUP_RETENTION_DAYS:-14}
 
@@ -38,24 +39,26 @@ stamp=$(date -u '+%Y%m%dT%H%M%SZ')-$$
 db_backup=$backup_dir/fiona-db-$stamp.sqlite3
 uploads_backup=$backup_dir/fiona-uploads-$stamp.tar.gz
 studio_backup=$backup_dir/fiona-studio-$stamp.tar.gz
+song_backup=$backup_dir/fiona-songs-$stamp.tar.gz
 db_temp=$backup_dir/.fiona-db-$stamp.tmp
 uploads_temp=$backup_dir/.fiona-uploads-$stamp.tmp
 studio_temp=$backup_dir/.fiona-studio-$stamp.tmp
+song_temp=$backup_dir/.fiona-songs-$stamp.tmp
 published=0
 cleanup() {
-    rm -f "$db_temp" "$db_temp-wal" "$db_temp-shm" "$uploads_temp" "$studio_temp"
+    rm -f "$db_temp" "$db_temp-wal" "$db_temp-shm" "$uploads_temp" "$studio_temp" "$song_temp"
     if [ "$published" -eq 0 ]; then
-        rm -f "$db_backup" "$uploads_backup" "$studio_backup"
+        rm -f "$db_backup" "$uploads_backup" "$studio_backup" "$song_backup"
     fi
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 # .backup 目标只用生成的安全文件名；路径中的空格/引号由 shell 的 cd 处理。
-(cd "$backup_dir" && sqlite3 "$db_path" ".backup '.fiona-db-$stamp.tmp'")
+(cd "$backup_dir" && sqlite3 -cmd '.timeout 30000' "$db_path" ".backup '.fiona-db-$stamp.tmp'")
 # 快照转为独立的非 WAL 文件，避免移动主文件后遗漏快照自己的侧文件。
-sqlite3 "$db_temp" 'PRAGMA journal_mode=DELETE;' >/dev/null
-if [ "$(sqlite3 "$db_temp" 'PRAGMA integrity_check;')" != 'ok' ]; then
+sqlite3 -cmd '.timeout 30000' "$db_temp" 'PRAGMA journal_mode=DELETE;' >/dev/null
+if [ "$(sqlite3 -cmd '.timeout 30000' "$db_temp" 'PRAGMA integrity_check;')" != 'ok' ]; then
     echo '备份数据库完整性检查失败' >&2
     exit 1
 fi
@@ -81,6 +84,20 @@ if [ -d "$studio_dir" ]; then
         echo '警告：工作室打包失败，保留旧工作室备份；继续发布数据库快照和 uploads 包' >&2
     fi
 fi
+song_tar_status=0
+if [ -d "$song_dir" ]; then
+    if (
+        song_dir=$(cd "$song_dir" && pwd -P) &&
+        ln -s "$song_dir" "$media_stage/songs" &&
+        COPYFILE_DISABLE=1 tar -czhf "$song_temp" --exclude='.*' --exclude='*.part' -C "$media_stage" songs
+    ); then
+        :
+    else
+        song_tar_status=$?
+        rm -f "$song_temp"
+        echo '警告：写歌目录打包失败，保留旧写歌备份；继续发布数据库快照和 uploads 包' >&2
+    fi
+fi
 case "$tar_status" in
     0)
         chmod 600 "$db_temp" "$uploads_temp"
@@ -89,6 +106,10 @@ case "$tar_status" in
         if [ -f "$studio_temp" ]; then
             chmod 600 "$studio_temp"
             mv "$studio_temp" "$studio_backup"
+        fi
+        if [ -f "$song_temp" ]; then
+            chmod 600 "$song_temp"
+            mv "$song_temp" "$song_backup"
         fi
         published=1
         ;;
@@ -106,6 +127,10 @@ case "$tar_status" in
             chmod 600 "$studio_temp"
             mv "$studio_temp" "$studio_backup"
         fi
+        if [ -f "$song_temp" ]; then
+            chmod 600 "$song_temp"
+            mv "$song_temp" "$song_backup"
+        fi
         ;;
     *)
         echo '媒体打包失败，本次备份未发布' >&2
@@ -121,7 +146,11 @@ if [ "$studio_tar_status" -eq 0 ]; then
     find "$backup_dir" -maxdepth 1 -type f -name 'fiona-studio-*.tar.gz' \
         -mtime +"$older_than" -exec rm -f {} +
 fi
-if [ "$tar_status" -eq 1 ] || [ "$studio_tar_status" -ne 0 ]; then
+if [ "$song_tar_status" -eq 0 ]; then
+    find "$backup_dir" -maxdepth 1 -type f -name 'fiona-songs-*.tar.gz' \
+        -mtime +"$older_than" -exec rm -f {} +
+fi
+if [ "$tar_status" -eq 1 ] || [ "$studio_tar_status" -ne 0 ] || [ "$song_tar_status" -ne 0 ]; then
     echo '备份以失败状态结束：请核对媒体备份并重新执行' >&2
     exit 1
 fi

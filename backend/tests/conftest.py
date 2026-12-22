@@ -26,8 +26,10 @@ _isolated_root = Path(_test_paths.name).resolve()
 os.environ["FIONA_DB_PATH"] = str(_isolated_root / "test.db")
 os.environ["FIONA_UPLOADS_DIR"] = str(_isolated_root / "uploads")
 os.environ["FIONA_STUDIO_DIR"] = str(_isolated_root / "studio")
+os.environ["FIONA_SONG_DIR"] = str(_isolated_root / "songs")
 os.environ.setdefault("FIONA_STUDIO_OWNERS", "")
 (_isolated_root / "studio").mkdir()
+(_isolated_root / "songs").mkdir()
 
 import pytest
 

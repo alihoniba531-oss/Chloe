@@ -244,8 +244,15 @@ _API_DOCS_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 # A private chat image is only ever written under this exact lowercase name
 # (tools/image_generation.py, utils/reference_images.py, database.py, frontend
 # lib/generatedImages.ts). Anything that merely resembles it is refused below.
-_PRIVATE_CHAT_IMAGE_NAME = re.compile(r"(?:generated|reference)_[0-9a-f]{32}\.png")
-_PRIVATE_CHAT_PREFIXES = ("generated_", "reference_", ".generated_", ".reference_")
+_PRIVATE_CHAT_IMAGE_NAME = re.compile(
+    r"(?:(?:generated|reference)_[0-9a-f]{32}\.png|chat_[0-9a-f]{32}\.(?:png|jpg|gif|webp))"
+)
+_PRIVATE_CHAT_PREFIXES = (
+    "generated_", "reference_", "chat_", ".generated_", ".reference_", ".chat_",
+)
+_LEGACY_BARE_CHAT_IMAGE_NAME = re.compile(
+    r"[0-9a-f]{32}\.(?:png|jpg|gif|webp)", re.IGNORECASE
+)
 _UPLOADS_AUTH_SCOPE_KEY = "_fiona_uploads_authorized_path"
 
 
@@ -318,6 +325,13 @@ async def _can_view_generated_image(username: str, image_path: str) -> bool:
         return await database.message_references_image(db, image_path, username=username)
 
 
+async def _is_referenced_in_any_message(image_path: str) -> bool:
+    import database
+
+    async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
+        return await database.message_references_image(db, image_path)
+
+
 @app.middleware("http")
 async def require_auth(request: Request, call_next):
     request.scope.pop(_UPLOADS_AUTH_SCOPE_KEY, None)
@@ -338,7 +352,21 @@ async def require_auth(request: Request, call_next):
         return await call_next(request)
     private_chat_image = upload_kind == "private"
     rejected_upload = upload_kind == "rejected"
-    if (upload_kind == "ordinary"
+    if (
+        not private_chat_image
+        and not rejected_upload
+        and upload_kind == "ordinary"
+        and upload_path is not None
+    ):
+        basename = posixpath.basename(upload_path)
+        if _LEGACY_BARE_CHAT_IMAGE_NAME.fullmatch(basename) is not None:
+            canonical_lower = f"/uploads/{basename.lower()}"
+            if await _is_referenced_in_any_message(canonical_lower):
+                if basename != basename.lower():
+                    rejected_upload = True
+                else:
+                    private_chat_image = True
+    if (upload_kind == "ordinary" and not private_chat_image and not rejected_upload
             and os.getenv("DEV_MODE", "0") == "1" and is_loopback_client(request)):
         request.scope[_UPLOADS_AUTH_SCOPE_KEY] = upload_path
         return await call_next(request)

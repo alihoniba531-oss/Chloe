@@ -1,4 +1,4 @@
-import { Fragment, type JSX } from "react";
+import { Fragment, useMemo, type JSX } from "react";
 import { parseMessageMarkdown, type MdBlock, type MdInline } from "@/lib/messageMarkdown";
 
 const CARET = (
@@ -179,7 +179,7 @@ export default function MessageText({
   caret?: boolean;
   highlight?: string;
 }): JSX.Element {
-  const blocks = parseMessageMarkdown(text, { typing });
+  const blocks = useMemo(() => parseMessageMarkdown(text, { typing }), [text, typing]);
   if (blocks.length === 0) {
     return <>{caret ? CARET : null}</>;
   }

@@ -56,6 +56,7 @@ def settings_runner(scenario):
     refresh = body_at(source, "const refresh = useCallback(async () => {")
     # Strip only the annotations occurring in these source-extracted paths.
     effect = effect.replace("let active: AbortController | null", "let active")
+    effect = re.sub(r"localWatchRequest<[^>]+>", "localWatchRequest", effect)
     refresh = re.sub(r"localWatchRequest<[^>]+>", "localWatchRequest", refresh)
     setup = r"""
       let owner='alice', available=true;

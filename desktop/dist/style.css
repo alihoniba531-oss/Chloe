@@ -19,7 +19,7 @@ html, body {
   box-shadow: 0 4px 24px rgba(0, 0, 0, .4);
 }
 [hidden] { display: none !important; }
-#err h2 { color: #f87171; margin: 0 0 12px; font-size: 16px; font-weight: 600; }
+#err h2 { color: #f87171; margin: 0 0 12px; font-size: 16px; font-weight: 400; }
 #err p.reason { margin: 0 0 14px; color: #d4d4d8; font-size: 13px; line-height: 1.6; }
 #err pre {
   background: #18181b;

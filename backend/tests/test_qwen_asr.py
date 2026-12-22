@@ -151,6 +151,7 @@ def test_qwen_asr_defensively_extracts_text(monkeypatch, response, expected):
         (b"\x00" * (_MAX_BASE64_WAV_BYTES + 1), "unit-test-key", "base64"),
         (b"\x00" * (_MAX_AUDIO_BYTES + 1), "unit-test-key", "10"),
     ],
+    ids=["empty", "missing-key", "over-base64-limit", "over-10mb-limit"],
 )
 def test_qwen_asr_rejects_invalid_input_without_calling_sdk(
     monkeypatch, audio, api_key, error_fragment
