@@ -212,7 +212,7 @@ def _casting_job(row: dict) -> dict:
     return result
 
 
-_JOBS_FILTER = "(kind IN ('image','tts') OR (kind='brain' AND task IN (?,?)))"
+_JOBS_FILTER = "((kind IN ('image','tts') AND item_id IS NOT NULL) OR (kind='brain' AND task IN (?,?)))"
 _INFLIGHT = ("queued", "submitting", "submitted", "running", "uncertain")
 
 

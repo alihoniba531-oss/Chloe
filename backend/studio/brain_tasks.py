@@ -246,7 +246,7 @@ def task_hard_errors(task: str, output: dict, inputs: dict) -> list[str]:
                 errors.append(f'$.shots[{index}].basis 带知识库时每镜必须至少引用一张卡片 id')
     elif task == 'episode_shot_plan':
         available = inputs.get('available_asset_ids')
-        allowed = set(available) if isinstance(available, (list, set, tuple)) and available else None
+        allowed = set(available) if isinstance(available, (list, set, tuple)) else None
         need_basis = bool(inputs.get('kb_text'))
         for index, shot in enumerate(output.get('shots') or []):
             path = f'$.shots[{index}]'
@@ -268,6 +268,8 @@ def task_hard_errors(task: str, output: dict, inputs: dict) -> list[str]:
                     if speaker_id is not None and speaker_id not in allowed:
                         errors.append(
                             f'{path}.dialogue_lines[{line_index}].speaker_item_id 必须引用给定的 G1 条目 id')
+        if inputs.get('single_shot') is True and len(output.get('shots') or []) != 1:
+            errors.append('$.shots 单镜重拆时必须只输出 1 个镜头')
     elif task == 'cross_review':
         seen_should = False
         for index, issue in enumerate(output['issues']):

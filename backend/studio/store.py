@@ -1113,6 +1113,12 @@ async def finish_download(job_id: str, asset_metadata: dict, *, run_token=None) 
         if not changed:
             # 写锁下仍保留检查，避免未来修改意外留下孤立结果。
             raise RuntimeError("工作室下载提交状态冲突")
+        await db.execute("""UPDATE studio_shots
+            SET video_asset_id=?,
+                status=CASE WHEN status='approved' THEN 'approved' ELSE 'video_ready' END,
+                updated_at=?
+            WHERE video_job_id=? AND project_id=? AND owner=?""",
+                         (asset["id"], utcnow(), job_id, job["project_id"], job["owner"]))
         return True
 
 

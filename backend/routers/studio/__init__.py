@@ -2,7 +2,7 @@
 from fastapi import APIRouter
 
 from ._common import _guarded, _public_asset, _public_job
-from . import projects, breakdown, casting, kb, clips
+from . import projects, breakdown, casting, kb, clips, storyboard
 
 router = APIRouter(prefix="/studio", tags=["studio"])
 router.include_router(projects.router)
@@ -10,5 +10,6 @@ router.include_router(breakdown.router)
 router.include_router(casting.router)
 router.include_router(kb.router)
 router.include_router(clips.router)
+router.include_router(storyboard.router)
 
 __all__ = ["router", "_public_asset", "_public_job", "_guarded"]

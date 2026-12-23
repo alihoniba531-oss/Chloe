@@ -231,8 +231,16 @@ def test_t1_studio_router_package_exports_and_complete_route_set():
     assert len(OLD_STUDIO_ROUTES) == 75
     assert OLD_STUDIO_ROUTES <= mounted, OLD_STUDIO_ROUTES - mounted
     assert NEW_STUDIO_ROUTES <= mounted
-    assert mounted - OLD_STUDIO_ROUTES == NEW_STUDIO_ROUTES
-    assert len(mounted) == 78
+    from routers.studio import breakdown as _b1_breakdown, casting as _b1_casting, clips as _b1_clips, kb as _b1_kb, projects as _b1_projects
+
+    b1_mounted = {
+        (method, route.path if route.path.startswith("/studio") else f"/studio{route.path}")
+        for module in (_b1_projects, _b1_breakdown, _b1_casting, _b1_kb, _b1_clips)
+        for route in module.router.routes
+        for method in route.methods
+    }
+    assert b1_mounted == OLD_STUDIO_ROUTES | NEW_STUDIO_ROUTES
+    assert len(mounted) >= 78
 
     import main
     app_routes = {

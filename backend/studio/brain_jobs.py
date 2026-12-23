@@ -227,10 +227,32 @@ async def _background(jid):
     from .breakdown import prepare_job, refresh_for_job
     job = await store.get_job(jid)
     token = _BOUND_JOB.set(jid)
+    result = None
     try:
-        inputs = (await prepare_job(jid, job['owner']) if job.get('params', {}).get('breakdown_chunk')
+        params = job.get("params") or {}
+        inputs = (await prepare_job(jid, job['owner']) if params.get('breakdown_chunk')
                   else job['params']['inputs'])
-        await run_brain(job["task"], inputs, provider=job["provider"], username=job["owner"])
+        images = None
+        raw_images = params.get("image_asset_ids")
+        if isinstance(raw_images, list) and raw_images:
+            from . import storage
+            images = []
+            for asset_id in raw_images:
+                if not isinstance(asset_id, str) or not asset_id:
+                    raise HTTPException(422, "看图质检图片素材无效")
+                asset = await store.get_asset(asset_id, job["owner"])
+                if asset.get("project_id") != job["project_id"] or asset.get("kind") != "image":
+                    raise HTTPException(404, "Not Found")
+                images.append(storage.resolve_asset_path(asset))
+        if images:
+            result = await run_brain(job["task"], inputs, provider=job["provider"],
+                                     username=job["owner"], images=images)
+        else:
+            result = await run_brain(job["task"], inputs, provider=job["provider"],
+                                     username=job["owner"])
+        keyframe_asset_id = params.get("keyframe_asset_id")
+        if job.get("task") == "frame_qc" and isinstance(keyframe_asset_id, str) and keyframe_asset_id:
+            await _write_frame_qc_meta(jid, job, keyframe_asset_id, result)
     except (BrainProviderError, HTTPException):
         # Preparation failures occur before a request and can release their hold.
         # A submitted/running job has already been settled by run_brain.
@@ -242,6 +264,70 @@ async def _background(jid):
     finally:
         _BOUND_JOB.reset(token)
         await refresh_for_job(jid)
+
+
+async def _final_attempt_id(db, jid: str, owner: str) -> str:
+    """沿 parent_job_id 找最新一次尝试的 job id（包含单独计费的修正）。"""
+    job = await store._get_job(db, jid, owner)
+    if job is None:
+        return jid
+    best, current, seen = job, job, {job["id"]}
+    while True:
+        children = await store._many(db, """SELECT * FROM studio_jobs
+            WHERE parent_job_id=? AND owner=?
+            ORDER BY attempt DESC,created_at DESC,id DESC""", (current["id"], owner))
+        child = next((item for item in children if item.get("id") not in seen), None)
+        if child is None:
+            return best.get("id") or jid
+        seen.add(child["id"])
+        best, current = child, child
+
+
+async def _write_frame_qc_meta(jid: str, job: dict, keyframe_asset_id: str, result) -> None:
+    """看图质检成功后把结论合并写回关键帧资产 meta_json["frame_qc"]；失败不影响任务。"""
+    owner, project_id = job["owner"], job["project_id"]
+    try:
+        async with store.connection(transaction=True) as db:
+            final_job_id = await _final_attempt_id(db, jid, owner)
+            asset = await store._one(db, """SELECT * FROM studio_assets
+                WHERE id=? AND owner=? AND project_id=? AND kind='image' AND archived=0""",
+                                     (keyframe_asset_id, owner, project_id))
+            if asset is None:
+                return
+            meta = asset.get("meta")
+            if not isinstance(meta, dict):
+                raw_meta = asset.get("meta_json") or "{}"
+                try:
+                    meta = json.loads(raw_meta) if isinstance(raw_meta, str) else {}
+                except (TypeError, ValueError):
+                    meta = {}
+                if not isinstance(meta, dict):
+                    meta = {}
+            else:
+                meta = dict(meta)
+            output = getattr(result, "output", None) if result is not None else None
+            if not isinstance(output, dict):
+                output = {}
+            warnings = getattr(result, "warnings", None) if result is not None else None
+            if not isinstance(warnings, (list, tuple)):
+                warnings = []
+            final_job = await store._get_job(db, final_job_id, owner) if final_job_id else None
+            actual_model = getattr(result, "model", None) if result is not None else None
+            actual_model = actual_model or job.get("model") or (final_job or {}).get("model")
+            meta["frame_qc"] = {
+                "job_id": final_job_id,
+                "model": actual_model,
+                "output": {name: output.get(name) for name in (
+                    "structure", "materials", "physics", "realistic_frontal_face")},
+                "warnings": list(warnings),
+                "checked_at": store.utcnow(),
+            }
+            await db.execute(
+                """UPDATE studio_assets SET meta_json=?
+                   WHERE id=? AND owner=? AND project_id=? AND kind='image' AND archived=0""",
+                (store._json(meta), keyframe_asset_id, owner, project_id))
+    except Exception:
+        return
 
 
 async def run_brain(task, inputs, *, provider, username, images=None):

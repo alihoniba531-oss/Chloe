@@ -48,3 +48,12 @@
 - deviations：偏离模板的理由；没有偏离时为空字符串。
 - shots：按顺序排列的镜头数组。每镜包含 no、beat、shot_size、angle、camera、action、first_frame_prompt、video_prompt、dialogue、dialogue_lines、sound_intent、edit_duration_s、gen_duration_s、asset_ids、sensitive、basis。
 - first_frame_prompt 只描述首帧的构图、人物位置、光线、材质和固定特征；video_prompt 描述这一镜内发生的动作与摄影机行为。两者都不写模型参数、时间戳格式或没核实过的厂商语法。
+
+## 单镜重拆模式
+
+当输入包含 `single_shot: true`、`target_shot`（原镜）、可选的 `prev_shot` / `next_shot` 以及 `author_instruction`（修改意见）时：
+
+- 只输出 1 个替换镜头，其 `no` 必须为 `1`；`shots` 数组只能包含这一个镜头。
+- 在 `target_shot` 的基础上按 `author_instruction` 修改，保持与 `prev_shot`、`next_shot` 在空间、光线、视线与动作上的衔接。
+- 仍然遵守全部基础规则（人物不直视镜头、单镜动作不超过 3 个、敏感镜头固定机位等）以及 `available_asset_ids` 白名单，不要引用给定的可用条目之外的 id。
+- `template_id` 与 `deviations` 仍按基础规则填写；没有使用知识库时 `template_id` 为 null、`deviations` 为空字符串。

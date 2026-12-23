@@ -72,6 +72,11 @@ async def _generate_sheet(prompt: str, *, size: str, reference_images: list):
     return await generate_sheet(prompt, size=size, reference_images=reference_images)
 
 
+async def _generate_keyframe(prompt: str, *, aspect: str, reference_images: list):
+    from .providers.image_seedream import generate_keyframe
+    return await generate_keyframe(prompt, aspect=aspect, reference_images=reference_images)
+
+
 async def _synthesize_cosy(text: str, *, voice: str, rate: float, pitch: float):
     from .providers.tts_cosy import synthesize_cosy
     return await synthesize_cosy(text, voice=voice, rate=rate, pitch=pitch)
@@ -410,6 +415,8 @@ async def _fail(job_id: str, token: str, status: str, code: str, message: str) -
 
 async def _run_image(job: dict, token: str) -> bool:
     params = job.get("params") or {}
+    if params.get("purpose") == "keyframe":
+        return await _run_keyframe_image(job, token)
     item_id = params.get("item_id")
     if not item_id:
         raise PreflightError("missing_item", "定妆任务缺少条目")
@@ -459,6 +466,218 @@ async def _run_image(job: dict, token: str) -> bool:
     await store.cas_job(job["id"], "running", {"status": "succeeded", "result_asset_id": asset["id"]},
                         run_token=token)
     return True
+
+
+_KEYFRAME_SIZES = {"16:9": "2560x1440", "9:16": "1440x2560"}
+_KEYFRAME_KIND_LABELS = {"character": "人物", "location": "场景", "prop": "道具"}
+
+
+def _build_keyframe_prompt(*, shot: dict, items: list[tuple[dict, dict]], style: dict,
+                           extra_prompt: str, reference_ids: list[str], aspect: str) -> str:
+    lines = ["单幅电影首帧画面（关键帧）：只呈现一个连续镜头，不拼三视图、不分格，画面内不出现任何文字、标签或水印。"]
+    lines.append(f"画幅：{aspect}")
+    shot_size = shot.get("shot_size") or ""
+    angle = shot.get("angle") or ""
+    camera = shot.get("camera") or ""
+    if shot_size:
+        lines.append(f"景别：{shot_size}")
+    if angle:
+        lines.append(f"角度：{angle}")
+    if camera:
+        lines.append(f"机位：{camera}")
+    action = shot.get("action") or ""
+    if action:
+        lines.append(f"动作：{action}")
+    first_frame_prompt = shot.get("first_frame_prompt") or ""
+    if first_frame_prompt:
+        lines.append(f"首帧构图：{first_frame_prompt}")
+    if items:
+        lines.append("本镜关联条目的定妆设定：")
+        for item, bible in items:
+            name = (bible or {}).get("name") or item.get("name") or ""
+            kind = (bible or {}).get("kind") or item.get("kind") or ""
+            label = _KEYFRAME_KIND_LABELS.get(kind, "条目")
+            spec = item.get("spec_json") or {}
+            if isinstance(spec, str):
+                try:
+                    spec = json.loads(spec or "{}")
+                except (TypeError, ValueError):
+                    spec = {}
+            if not isinstance(spec, dict):
+                spec = {}
+            parts = [f"{label}「{name}」"]
+            appearance = (bible or {}).get("appearance") or ""
+            description = (bible or {}).get("description") or ""
+            locked = spec.get("locked_features") or ""
+            if appearance:
+                parts.append(f"外形：{appearance}")
+            if description:
+                parts.append(f"说明：{description}")
+            if locked:
+                parts.append(f"锁定特征（必须保持）：{locked}")
+            lines.append("- " + "；".join(parts))
+    if isinstance(style, dict) and style:
+        style_parts = []
+        for key, label in (("name", "风格名称"), ("visual_style", "视觉风格"),
+                           ("palette", "色彩"), ("lighting", "光线"),
+                           ("camera", "运镜"), ("realism", "写实度")):
+            value = style.get(key)
+            if isinstance(value, str) and value.strip():
+                style_parts.append(f"{label}：{value.strip()}")
+        if style_parts:
+            lines.append("风格：" + "；".join(style_parts))
+    if reference_ids:
+        lines.append(f"参考图（共 {len(reference_ids)} 张，按顺序逐张取用）：")
+        for index in range(1, len(reference_ids) + 1):
+            lines.append(f"{index}. 只参考对应人物、场景或道具的身份、外形与锁定特征，"
+                         "不照搬姿势、构图、背景、文字或水印。")
+    if extra_prompt:
+        lines.append(f"补充要求：{extra_prompt}")
+    lines.append("人物视线落在对手、关键物件或出口上，不直视镜头；保持空间、光线与材质一致；画面无文字、无水印。")
+    return "\n".join(lines)
+
+
+async def _run_keyframe_image(job: dict, token: str) -> bool:
+    params = job.get("params") or {}
+    shot_id = params.get("shot_id")
+    storyboard_id = params.get("storyboard_id")
+    if not isinstance(shot_id, str) or not shot_id or not isinstance(storyboard_id, str) or not storyboard_id:
+        raise PreflightError("missing_shot", "关键帧任务缺少镜头或分镜")
+    async with store.connection() as db:
+        shot = await store._one(db, "SELECT * FROM studio_shots WHERE id=? AND owner=?",
+                                (shot_id, job["owner"]))
+        storyboard = await store._one(db, "SELECT * FROM studio_storyboards WHERE id=? AND owner=?",
+                                      (storyboard_id, job["owner"]))
+        project = await store._one(db, "SELECT * FROM studio_projects WHERE id=? AND owner=? AND archived=0",
+                                   (job["project_id"], job["owner"]))
+        if shot is None or shot.get("project_id") != job["project_id"] \
+                or shot.get("storyboard_id") != storyboard_id:
+            raise PreflightError("shot_unavailable", "镜头不存在或不属于该项目")
+        if storyboard is None or storyboard.get("project_id") != job["project_id"] \
+                or storyboard.get("owner") != job["owner"]:
+            raise PreflightError("storyboard_unavailable", "分镜不存在或不属于该项目")
+        if project is None:
+            raise PreflightError("project_unavailable", "项目不存在或已归档")
+        aspect = params.get("aspect") or storyboard.get("aspect") or project.get("aspect") or "16:9"
+        if aspect not in _KEYFRAME_SIZES:
+            raise PreflightError("invalid_aspect", "画幅仅支持 16:9 或 9:16")
+        raw_reference_ids = params.get("reference_asset_ids") or []
+        if not isinstance(raw_reference_ids, (list, tuple)) or any(
+                not isinstance(asset_id, str) or not asset_id for asset_id in raw_reference_ids):
+            raise PreflightError("invalid_references", "参考图列表无效")
+        reference_ids = list(dict.fromkeys(raw_reference_ids))
+        if len(reference_ids) > 4:
+            raise PreflightError("too_many_references", "参考图最多 4 张")
+        raw_asset_ids = shot.get("asset_ids_json") or "[]"
+        if isinstance(raw_asset_ids, str):
+            try:
+                raw_asset_ids = json.loads(raw_asset_ids or "[]")
+            except (TypeError, ValueError):
+                raw_asset_ids = []
+        asset_ids = raw_asset_ids if isinstance(raw_asset_ids, list) else []
+        items = []
+        for item_id in asset_ids:
+            if not isinstance(item_id, str) or not item_id:
+                continue
+            item = await store._one(
+                db, "SELECT * FROM studio_items WHERE id=? AND owner=? AND project_id=?",
+                (item_id, job["owner"], job["project_id"]))
+            if item is None:
+                continue
+            bible = await store._one(
+                db, "SELECT * FROM studio_bible WHERE id=? AND owner=? AND project_id=?",
+                (item["bible_id"], job["owner"], job["project_id"]))
+            items.append((item, bible or {}))
+        shot_row = dict(shot)
+        style = project.get("style_json") or {}
+    style_parsed = {}
+    if isinstance(style, str):
+        try:
+            style_parsed = json.loads(style or "{}")
+        except (TypeError, ValueError):
+            style_parsed = {}
+    elif isinstance(style, dict):
+        style_parsed = style
+    if not isinstance(style_parsed, dict):
+        style_parsed = {}
+    images = []
+    for asset_id in reference_ids:
+        try:
+            asset = await store.get_asset(asset_id, job["owner"])
+        except _reference_errors() as exc:
+            raise PreflightError("reference_unavailable", "参考图不可用") from exc
+        if asset["project_id"] != job["project_id"] or asset["kind"] != "image":
+            raise PreflightError("reference_unavailable", "参考图不可用")
+        try:
+            images.append(await _reference_bytes(asset))
+        except _reference_errors() as exc:
+            raise PreflightError("reference_unreadable", "参考图文件缺失或无法解码") from exc
+    prompt = _build_keyframe_prompt(
+        shot=shot_row, items=items, style=style_parsed,
+        extra_prompt=params.get("extra_prompt") or "",
+        reference_ids=reference_ids, aspect=aspect,
+    )
+    result = await _generate_keyframe(prompt, aspect=aspect, reference_images=images)
+    metadata = await _inspect_image(result.png)
+    meta = {
+        "shot_id": shot_id,
+        "storyboard_id": storyboard_id,
+        "prompt": prompt,
+        "reference_asset_ids": reference_ids,
+        "size": _KEYFRAME_SIZES[aspect],
+        "aspect": aspect,
+        "provider": job.get("media_provider"),
+        "model": getattr(result, "model", None),
+    }
+    await _commit_keyframe(job, result, meta, metadata, shot_id, storyboard_id, token)
+    return True
+
+
+async def _commit_keyframe(job: dict, result, meta: dict, metadata: dict, shot_id: str,
+                           storyboard_id: str, token: str) -> dict:
+    saved = None
+    async with store.connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        committed = False
+        try:
+            active = await store._one(
+                db, "SELECT id FROM studio_projects WHERE id=? AND owner=? AND archived=0",
+                (job["project_id"], job["owner"]))
+            if active is None:
+                raise PreflightError("project_unavailable", "项目不存在或已归档")
+            current_job = await store._get_job(db, job["id"], job["owner"])
+            if current_job is None or current_job.get("status") != "running" \
+                    or current_job.get("run_token") != token:
+                raise PreflightError("job_unavailable", "关键帧任务已不在运行中")
+            maximum = await store._one(db, """SELECT MAX(version_no) AS value FROM studio_assets
+                WHERE owner=? AND item_id=? AND role=?""", (job["owner"], shot_id, "keyframe"))
+            version_no = int((maximum or {}).get("value") or 0) + 1
+            saved = await _save_image(job["project_id"], result.png, metadata)
+            asset = await store._create_asset(db, job["owner"], job["project_id"], {
+                **saved, "kind": "image", "source": "generated", "item_id": shot_id,
+                "version_no": version_no, "role": "keyframe", "meta": meta,
+                "width": metadata["width"], "height": metadata["height"],
+            })
+            changed = await transition(db, current_job, "running", {
+                "status": "succeeded", "result_asset_id": asset["id"]}, run_token=token)
+            if not changed:
+                raise PreflightError("job_unavailable", "关键帧任务状态已变更")
+            stamp = store.utcnow()
+            await db.execute(
+                """UPDATE studio_shots SET keyframe_asset_id=?,
+                   status=CASE WHEN status='draft' THEN 'keyframe_ready' ELSE status END,
+                   updated_at=? WHERE id=? AND storyboard_id=? AND project_id=? AND owner=?""",
+                (asset["id"], stamp, shot_id, storyboard_id, job["project_id"], job["owner"]))
+            await db.commit()
+            committed = True
+            return asset
+        except BaseException:
+            if not committed:
+                await db.rollback()
+                if saved is not None and saved.get("rel_path") \
+                        and not await _asset_path_referenced(saved["rel_path"]):
+                    await _discard_file(saved["rel_path"])
+            raise
 
 
 async def _reference_plan(job: dict, item: dict, params: dict) -> tuple[list[str], list[str]]:
@@ -527,18 +746,20 @@ async def _commit_audio(job: dict, data: bytes, meta: dict) -> dict:
                                save=lambda project_id, payload, _m: _save_audio(project_id, payload))
 
 
-async def _commit_asset(job: dict, data: bytes, meta: dict, *, kind: str, role: str, metadata: dict, save) -> dict:
+async def _commit_asset(job: dict, data: bytes, meta: dict, *, kind: str, role: str, metadata: dict, save,
+                        item_id: str | None = None) -> dict:
+    target_item_id = job["item_id"] if item_id is None else item_id
     saved = None
     async with store.connection() as db:
         await db.execute("BEGIN IMMEDIATE")
         committed = False
         try:
             maximum = await store._one(db, """SELECT MAX(version_no) AS value FROM studio_assets
-                WHERE owner=? AND item_id=? AND role=?""", (job["owner"], job["item_id"], role))
+                WHERE owner=? AND item_id=? AND role=?""", (job["owner"], target_item_id, role))
             version_no = int((maximum or {}).get("value") or 0) + 1
             saved = await save(job["project_id"], data, metadata)
             asset = await store._create_asset(db, job["owner"], job["project_id"], {
-                **saved, "kind": kind, "source": "generated", "item_id": job["item_id"],
+                **saved, "kind": kind, "source": "generated", "item_id": target_item_id,
                 "version_no": version_no, "role": role, "meta": meta,
                 **({"width": metadata["width"], "height": metadata["height"]} if kind == "image" else {}),
                 **({"duration_s": metadata.get("duration_s"), "has_audio": 1} if kind == "audio" else {}),

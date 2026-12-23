@@ -352,6 +352,84 @@ class AuditionBody(BaseModel):
         return value.strip()
 
 
+class StoryboardStartBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    quote_id: str = Field(min_length=1, max_length=100)
+
+
+class StoryboardPlanQuoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tags: SceneTagsBody
+    target_seconds: StrictInt | None = Field(default=None, ge=10, le=600)
+    video_model: Literal["wan", "seedance"] | None = None
+    use_kb: StrictBool = True
+    use_review: StrictBool = True
+
+
+class StoryboardShotRegenQuoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    instruction: str = Field(min_length=1, max_length=1000)
+    use_kb: StrictBool = True
+
+    @field_validator("instruction")
+    @classmethod
+    def nonempty_instruction(cls, value):
+        if not value.strip():
+            raise ValueError("修改意见不能为空")
+        return value.strip()
+
+
+class StoryboardShotPatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    beat: str | None = Field(default=None, max_length=2000)
+    shot_size: str | None = Field(default=None, max_length=2000)
+    angle: str | None = Field(default=None, max_length=2000)
+    camera: str | None = Field(default=None, max_length=2000)
+    action: str | None = Field(default=None, max_length=2000)
+    first_frame_prompt: str | None = Field(default=None, max_length=8000)
+    video_prompt: str | None = Field(default=None, max_length=8000)
+    sound_intent: str | None = Field(default=None, max_length=2000)
+    edit_duration_s: float | None = Field(default=None, gt=0)
+    gen_duration_s: StrictInt | None = Field(default=None, ge=2)
+    asset_ids: list[str] | None = None
+    dialogue_lines: list[dict] | None = None
+    sensitive: list[str] | None = None
+    basis: list[str] | None = None
+    status: Literal["draft", "keyframe_ready", "video_ready", "approved"] | None = None
+
+
+class StoryboardKeyframeEntryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shot_id: str = Field(min_length=1, max_length=100)
+    versions: StrictInt = Field(ge=1, le=4)
+    extra_prompt: str | None = Field(default=None, max_length=500)
+    reference_asset_ids: list[str] | None = Field(default=None, max_length=4)
+    use_prev_keyframe: StrictBool = False
+
+
+class StoryboardKeyframesQuoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[StoryboardKeyframeEntryBody] = Field(min_length=1, max_length=30)
+
+
+class StoryboardFrameQcQuoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shot_ids: list[str] = Field(min_length=1, max_length=30)
+
+
+class StoryboardVideosQuoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shot_ids: list[str] = Field(min_length=1, max_length=30)
+    provider: Literal["wan", "seedance"] | None = None
+    resolution: Literal["480P", "720P", "1080P"] | None = None
+    audio: StrictBool = True
+
+
+class StoryboardSelectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    asset_id: str = Field(min_length=1, max_length=100)
+
+
 async def _guarded(call, *args, **kwargs):
     """定妆接口的错误一律带私密缓存头，避免代理缓存作者数据。"""
     try:
