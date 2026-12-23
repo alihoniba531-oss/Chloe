@@ -43,57 +43,70 @@ def policy_char_count() -> int:
     return len(DOMESTIC_TOOL_INSTRUCTIONS) + sum(len(value) for value in TOOL_DESCRIPTIONS.values())
 
 
-_EXPLICIT_REQUEST = re.compile(
-    r"(?:帮我|帮忙|请你|麻烦你?|替我|给我|能不能|可不可以|可以帮|可以给|能否)"
-    r"[^。！？!?]{0,16}"
-    r"(?:查|搜|搜索|看看|看一下|查看|打开|关闭|画|绘制|生成|做|写|读|念|列出|列|找|规划|安排|推荐|设置|播放|放)"
-    r"|^(?:请|麻烦)?(?:查|搜|搜索|画|绘制|生成|打开|关闭|列出|读|念|写|规划|安排|播放|放|做|来|出|帮|给)"
-    r"|(?:查一下|查一查|查查|搜一下|搜一搜|搜搜|搜索一下|画一张|画一幅|画个|生成一张|生成图片|"
-    r"写一首|写一篇|写个|读一下|读一读|列一下|列出来|打开设置|重新查|重新搜|再查|再搜)"
+# Phase C2 精修预筛规则层（r3-polished）：子句级分寸判定 + 组合式轻量动词×工具域 + 批评回指门控
+_CLAUSE_SPLIT = re.compile(r"([，,。！？!?\n]+)")
+
+_RHETORICAL = re.compile(
+    r"还([查搜看画写找]|规划)[什啥]"
+    r"|谁(不[会懂]|稀罕|爱[看干])"
+    r"|((规划|努力|折腾|[写画忙])|[查搜看]了).{0,6}有[什啥]么?(用|意[思义])"
+    r"|哪有.{0,9}[那这]么|[搜找翻]遍.{0,6}(找?不|没)"
+    r"|画大?饼|浪费时间|净[瞎胡]|忽悠|什么[破鬼烂]|凭什么"
 )
 
-_WEATHER_TOPIC = re.compile(
-    r"(?:天气|气温|温度|下雨|下雪|下冰雹|降温|升温|刮风|风力|几度|多少度|"
-    r"冷吗|热吗|冷不冷|热不热|空气质量|紫外线|台风|预报)"
+_META_CRITIQUE = re.compile(
+    r"你(怎么([又这回]|[老总]是|能这)|.{0,3}(为什么[这那][么样]|想[干怎][嘛啥样]|擅自)|这话|什么意思)"
+    r"|为什么(你|刚[才刚])"
+    r"|(?<!要)(别再?|不用|不要)你?(这样|[帮给替]我|[查搜看画写列])|谁让你|答非所|敷衍"
 )
-_QUESTION_WORD = re.compile(
-    r"(?:吗|呢|怎么样|怎样|如何|多少|几度|会不会|下不下|冷不冷|热不热|"
-    r"好不好|什么|啥|为什么|哪|几号|几点|多大)"
-)
-_LOCATION_WEATHER = re.compile(r"^[\u4e00-\u9fff]{2,12}(?:的)?(?:天气|气温|温度|天气预报)$")
 
-_META_COMMENT = re.compile(
-    r"(?:你又这样|你怎么又|你又是这样|你总是这样|你老是这样|你每次都这样|"
-    r"为什么刚才|为什么刚刚|为什么你刚才|为什么你刚刚|刚才你|刚刚你|你刚才|你刚刚|"
-    r"你之前|上一条|上一轮|刚才那样|刚才为什么|你为什么(?:这样|这么|要这样|总是|老是)|"
-    r"为什么你|"
-    r"你怎么这么|你怎么能这样|你凭什么|你这话|你什么意思|你想干嘛|你到底想干嘛|"
-    r"为什么这么说|为什么那么说|你为什么那样|别再这样|你怎么回事|"
-    r"你怎么老是|你怎么总是|你怎么每次都|别这样|"
-    r"刚才(?:那个|这|的)?(?:回答|回复|话))"
+_BACKREF_CUE = re.compile(
+    r"你(刚[才刚]|之前|上次|又|[老总]是|每次)|刚[才刚].{0,2}[你那回话]|上一[条轮]"
 )
-_META_HISTORY = re.compile(r"你(?:刚才|刚刚|之前|上次|上一条|上一轮|又|总是|老是|每次都)")
+
+_BACKREF_NEG = re.compile(
+    r"[这那]样|也[是老总]|不(对|靠谱|是这)|错了|废话|瞎|胡说|没听懂|什么意思"
+)
+
+_ACTION_FRAME = re.compile(
+    r"([帮替给]我|可以[帮替给]|顺便).{0,16}"
+    r"([查搜看画读列找写建排规]|[打点]开|做[一个])(?!了)"
+    r"|([查搜看读念列找改排索询划化理开]|总结)(一?下|出来)"
+    r"|[打点]开[看全设]|(画|生成)[一图张个只短]|写[一首篇个]|(重新|再)[查搜画排]|推荐[一下个些几]|[查搜]一?[查搜]|http"
+)
+
+_LIGHT_VERB = re.compile(
+    r"(看[看一个]|查|读|列(?!车)|找|翻|拉(?!肚)|(?<!空)调|排(?![队挤])|(?<!热)搜)(?![了过半得不])"
+    r"|[出来]一?[张份个本]|[建开加提]一?[个群书卡]|[转改]成|转短"
+)
+
+_WEATHER_OR_DOMAIN = re.compile(
+    r"[天空]气|[气降升]温|温度|[下暴阵][雨雪]|[刮台]风|[几少]度|[冷热][吗不]|(明天|后天|周末).{0,9}[冷热]|带伞|穿[什啥]"
+    r"|热[榜搜]|微博|知乎|抖音|[Bb]站|头条|[报新][道闻]|链接|网页|最新"
+    r"|路线|[地高]铁|公交|[打坐开骑]车|号线|从.{2,6}[到去]"
+    r"|行程|攻略|旅游|景点|[去怎][哪么]玩|[\d两三四五]天[^到]晚|[日天]游"
+    r"|书斋|小说|[几哪]章|[见务]卡|讨论群|短片|工作室|分镜|[插配][画图]"
+)
+
+_QUERY_CUE = re.compile(
+    r"[吗呢]|怎么[样走去坐安玩]|如何|多[少大久远]|几[度号点章天]|([会下冷热好])不\1"
+    r"|(?<!为)[什啥]|哪(?![有来])|进[度展]|有没有"
+)
+
+_LOCATION_WEATHER = re.compile(r"^\w{2,9}的?(天气(预报)?|气温|温度)$")
 
 _COMPLAINT = re.compile(
-    r"(?:凭什么|为什么总是|为什么又|为什么老是|为什么是我|怎么总是|怎么又是|怎么又|怎么老是|有完没完|"
-    r"烦死了|烦死|好烦|太烦|真烦|很烦|烦躁|心烦|受够了|受不了|真服了|服了|无语|"
-    r"气死了|气死|气人|好气|真气|生气|破防|心态崩|崩溃|郁闷|郁闷死|"
-    r"倒霉|真倒霉|太倒霉|讨厌|烦人|离谱|过分|太过分|什么玩意|搞什么|有毛病|神经病|烦不烦|"
-    r"真差|太差|好差|破天气|鬼天气|破事|烂事|我容易吗|我图什么|有什么(?:意思|意义)|谁懂啊|"
-    r"有没有搞错|我招谁惹谁了|我做错了什么|到底做错了什么|怎么就我不行|你到底想怎样|我讨厌|"
-    r"好热|热死了|太热|好冷|冷死了|太冷|心情(?:不好|很差|差|糟)|"
-    r"好困|困死了|好无聊)"
+    r"[什怎]么([老总]是|又|是我)|谁懂啊|没完|(?<!麻)烦(?!请)|[气热冷困]死|生气|受[够不]了|[真我]服了"
+    r"|无[语聊]|破防|[心快]态?崩|崩溃|郁闷|倒霉|讨厌|离谱|[搞做]错"
+    r"|[好太真很][气热冷困差惨糟]|[破烂]事|心情不好|白费"
 )
 
 _EMOTIONAL_VENTING = re.compile(
-    r"(?:好难过|难过|想哭|要哭|哭了|泪目|委屈|伤心|心碎|心痛|失望|好失望|"
-    r"好累|太累|累死|心累|好疲惫|疲惫|压力好大|压力太大|压力大|焦虑|好焦虑|"
-    r"孤独|寂寞|没人懂|没人理解|没人陪我|没人在乎|你不懂我|你不理解我|根本不懂|根本不理解|"
-    r"我太难了|不想上班|不想工作|不想学习|不想上学|不想干活|不想动|不想说话|不想理你|不想理人|"
-    r"不理你|再也不理|"
-    r"没意思|没希望|好丧|丧气|消沉|失眠|睡不着|好郁闷|难受|不开心|不高兴|不爽|低落|"
-    r"被骂|骂了|吵了一架|吵架|失恋|分手|失业|被裁|搞砸|真没用|我好没用|好失败|真失败|"
-    r"失败|一无是处|什么都做不好|唉|哎|呜呜|emo)"
+    r"难[过受]|[想要]哭|哭了|被骂|骂了|疲惫|呜呜|唉|[委憋]屈|伤心|心[碎痛寒凉堵累]|失[恋业眠望落败]"
+    r"|[好太真很]([累丧]|没用)|累死|压力.?大|焦虑|孤[独单]|没人[懂理陪在]|[你本]不[懂理]|不理你"
+    r"|不想[上工学干动说理]|没[意希精][思望神力]|[睡吃]不[着好下]|不[开高][心兴]|不爽"
+    r"|吵了?一?架|挫败|自卑|懒得"
+    r"|[撑扛]不住|迷茫|无助|压抑|内耗|空虚|绝望|煎熬|喘不过|团糟|不起劲|抱抱|安慰|陪[我陪]|emo"
 )
 
 
@@ -112,21 +125,71 @@ def should_forbid_tools(
     text = message.strip() if isinstance(message, str) else ""
     if not text:
         return False, ""
-    if _EXPLICIT_REQUEST.search(text):
+
+    parts = _CLAUSE_SPLIT.split(text)
+    raw_clauses: list[tuple[str, bool]] = []
+    for idx in range(0, len(parts), 2):
+        seg = parts[idx].strip()
+        if not seg:
+            continue
+        delim = parts[idx + 1] if idx + 1 < len(parts) else ""
+        raw_clauses.append((seg, ("？" in delim) or ("?" in delim)))
+    if not raw_clauses:
         return False, ""
-    if _META_COMMENT.search(text):
+    clauses = raw_clauses[:20] + raw_clauses[-20:] if len(raw_clauses) > 40 else raw_clauses
+
+    has_meta_critique = False
+    has_rhetorical = False
+    has_complaint = False
+    has_venting = False
+
+    for clause, ends_q in clauses:
+        is_critique = bool(_META_CRITIQUE.search(clause))
+        if is_critique:
+            has_meta_critique = True
+            continue
+
+        if _ACTION_FRAME.search(clause):
+            return False, ""
+
+        is_rhetorical = any(
+            not (m.group(0).startswith("还") and "除了" in clause[: m.start()])
+            for m in _RHETORICAL.finditer(clause)
+        )
+        if is_rhetorical:
+            has_rhetorical = True
+            continue
+
+        bad_weather = "破天气" in clause or "鬼天气" in clause or "烂天气" in clause
+        clause_comp = bad_weather or bool(_COMPLAINT.search(clause))
+        clause_vent = bool(_EMOTIONAL_VENTING.search(clause))
+        if clause_comp:
+            has_complaint = True
+        if clause_vent:
+            has_venting = True
+        if bad_weather:
+            continue
+
+        has_domain = bool(_WEATHER_OR_DOMAIN.search(clause))
+        has_q = bool(_QUERY_CUE.search(clause)) or (ends_q and not clause_comp and not clause_vent)
+        if has_q and has_domain:
+            return False, ""
+        if not clause_comp and not clause_vent:
+            if has_domain and _LIGHT_VERB.search(clause):
+                return False, ""
+            if _LOCATION_WEATHER.search(clause):
+                return False, ""
+
+    if has_meta_critique:
         return True, "meta_comment"
-    if isinstance(history, list) and any(
-        isinstance(row, dict) and row.get("role") == "assistant" for row in history
-    ):
-        if _META_HISTORY.search(text):
+
+    has_complaint = has_complaint or has_rhetorical
+    if any(_BACKREF_CUE.search(c) for c, _ in clauses):
+        if has_complaint or has_venting or any(_BACKREF_NEG.search(c) for c, _ in clauses):
             return True, "meta_comment"
-    if _WEATHER_TOPIC.search(text) and _QUESTION_WORD.search(text):
-        return False, ""
-    if _COMPLAINT.search(text):
+
+    if has_complaint:
         return True, "complaint"
-    if _EMOTIONAL_VENTING.search(text):
+    if has_venting:
         return True, "emotional_venting"
-    if _LOCATION_WEATHER.search(text):
-        return False, ""
     return False, ""
