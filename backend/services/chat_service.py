@@ -80,6 +80,7 @@ _IMAGE_MODEL_LABELS = {"seedream-5.0-flash": "Seedream 5.0 Flash", "qwen-image-3
 _IMAGE_TOOL_ENV_WARNED = False
 _CHAT_VISION_ENV_WARNED = False
 _CLAUDE_AGENT_ENV_WARNED = False
+_DOMESTIC_AGENT_ENV_WARNED = False
 _IMAGE_HEARTBEAT_SECONDS = 10
 IMAGE_PENDING_CANCEL_PATTERN = r"^(?:算了|取消|不用了|不画了|不要了|停止|别画了)[吧了。！!\s]*$"
 IMAGE_PLANNER_FOLLOWUP_PATTERN = "使用的描述|想生成什么画面|画|提示词|prompt"
@@ -316,6 +317,35 @@ def _claude_agent_enabled(ctx: "ChatContext", state: "ChatState") -> bool:
 async def stream_claude_agent(ctx: "ChatContext", state: "ChatState"):
     """Load the isolated agent path without changing legacy module startup."""
     from services.claude_agent import stream_claude_agent as agent_reply
+    async with aclosing(agent_reply(ctx, state)) as reply:
+        async for event in reply:
+            yield event
+
+
+def _domestic_agent_enabled(ctx: "ChatContext", state: "ChatState") -> bool:
+    """Read the domestic agent switch once, after the Claude route is excluded."""
+    global _DOMESTIC_AGENT_ENV_WARNED
+    value = os.getenv("FIONA_DOMESTIC_AGENT", "1")
+    if value == "0":
+        return False
+    if value != "1" and not _DOMESTIC_AGENT_ENV_WARNED:
+        logging.getLogger(__name__).warning("FIONA_DOMESTIC_AGENT 非法值，按 1 处理")
+        _DOMESTIC_AGENT_ENV_WARNED = True
+    if ctx.request_mode != "chat" or ctx.has_image or state.crisis_level is not None:
+        return False
+    if _claude_agent_enabled(ctx, state):
+        return False
+    config = ctx.byok_config if isinstance(ctx.byok_config, dict) else None
+    if config and config.get("enabled") and config.get("provider") == "anthropic":
+        return False
+    if ctx.byok_error is not None or ctx.byok_unreserved:
+        return False
+    return True
+
+
+async def stream_domestic_agent(ctx: "ChatContext", state: "ChatState"):
+    """Load the domestic multi-step agent without changing legacy module startup."""
+    from services.domestic_agent import stream_domestic_agent as agent_reply
     async with aclosing(agent_reply(ctx, state)) as reply:
         async for event in reply:
             yield event
@@ -1954,6 +1984,11 @@ async def run_chat(
                 return
         if _claude_agent_enabled(ctx, state):
             async with aclosing(stream_claude_agent(ctx, state)) as reply:
+                async for event in reply:
+                    yield event
+            return
+        if _domestic_agent_enabled(ctx, state):
+            async with aclosing(stream_domestic_agent(ctx, state)) as reply:
                 async for event in reply:
                     yield event
             return

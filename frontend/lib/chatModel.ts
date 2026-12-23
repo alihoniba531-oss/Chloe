@@ -19,6 +19,8 @@ export function modelDisplayName(id: string): string {
   }
   if (id === "deepseek-v4-pro") return "DeepSeek V4 Pro";
   if (id === "deepseek-flash") return "DeepSeek Flash";
+  if (id === "qwen4-max") return "Qwen4 Max";
+  if (id === "doubao-seed-2-1-pro-260915") return "豆包 Seed 2.1 Pro";
   return id;
 }
 
@@ -37,6 +39,8 @@ export interface ChatModelProvider {
   default_model: string | null;
   efforts: ChatModelEffort[] | null;
   default_effort: ChatModelEffort | null;
+  builtin?: boolean;
+  overseas?: boolean;
 }
 
 export interface ChatModelConfig {
@@ -112,6 +116,8 @@ function parseProvider(value: unknown): ChatModelProvider {
     default_model: value.default_model,
     efforts: value.efforts === null ? null : [...value.efforts],
     default_effort: value.default_effort,
+    builtin: typeof value.builtin === "boolean" ? value.builtin : undefined,
+    overseas: typeof value.overseas === "boolean" ? value.overseas : undefined,
   };
 }
 

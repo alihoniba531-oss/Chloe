@@ -9,12 +9,20 @@ import { brainStatusLabel, brainTaskLabel, getBrainGroup, hasBrainInflightJobs, 
 const tasks: BrainTask[] = ["read_through", "style_proposals", "bible_extract"];
 const providerLabels = { claude: "Claude", qwen: "千问", deepseek: "DeepSeek" };
 const dialogClass = "m-auto max-h-[85dvh] w-[min(620px,calc(100vw-32px))] max-w-full overflow-y-auto rounded-2xl border border-[color:var(--carve)] bg-[color:var(--paper)] p-6 text-[color:var(--ink)] scrim-dialog mobile:p-4";
+type BrainProviderView = BrainProvider & { builtin?: boolean; overseas?: boolean };
+const providerOrder: Record<string, number> = { deepseek: 0, qwen: 1 };
+function providerButtonLabel(provider: BrainProviderView): string {
+  const base = providerLabels[provider.id];
+  if (provider.id === "claude") return provider.model ? `${base}（${provider.model}）` : base;
+  return provider.builtin === true && provider.model ? `${base}（${provider.model}）` : base;
+}
 
-export function BrainProviderPicker({ providers, current, busy, onChange }: { providers: BrainProvider[]; current: BrainProviderId; busy: boolean; onChange: (id: BrainProviderId) => Promise<void> }) {
+export function BrainProviderPicker({ providers, current, busy, onChange }: { providers: BrainProviderView[]; current: BrainProviderId; busy: boolean; onChange: (id: BrainProviderId) => Promise<void> }) {
+  const visible = providers.filter(item => item.builtin !== false || item.id === current).sort((left, right) => (providerOrder[left.id] ?? 2) - (providerOrder[right.id] ?? 2));
   return <fieldset disabled={busy} className="mt-4 min-w-0"><legend className="mb-2 text-fs-13">导演模型</legend>
-    <div className="flex min-w-0 flex-wrap gap-2">{providers.map(provider => <div key={provider.id} className="min-w-0 max-w-full">
+    <div className="flex min-w-0 flex-wrap gap-2">{visible.map(provider => <div key={provider.id} className="min-w-0 max-w-full">
       <button type="button" aria-pressed={current === provider.id} disabled={busy || !provider.available} aria-describedby={!provider.available ? `brain-unavailable-${provider.id}` : undefined} title={provider.reason} onClick={() => { void onChange(provider.id); }} className={`chip min-h-10 max-w-full whitespace-normal break-words px-3 py-2 text-left ${current === provider.id ? "chip-on" : ""} disabled:opacity-50`}>
-        {providerLabels[provider.id]}{provider.id === "claude" && provider.model ? `（${provider.model}）` : ""}
+        {providerButtonLabel(provider)}
       </button>
       {!provider.available && <p id={`brain-unavailable-${provider.id}`} className="mt-1 max-w-[280px] text-fs-12 leading-relaxed text-[color:var(--ink2)]">{provider.reason || "暂不可用"}</p>}
     </div>)}</div>

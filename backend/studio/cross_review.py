@@ -7,13 +7,29 @@ from .brain import BrainProviderError, InvalidBrainOutput, run_brain
 from .config import get_settings
 
 ADAPTATION_SCALES = ("忠实", "适度", "自由")
-DEFAULT_MODEL = {"qwen": "qwen3.8-max"}
+
+
+class _DefaultModel(dict):
+    def __getitem__(self, key):
+        if key == "qwen":
+            return get_settings().qwen_model
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        if key == "qwen":
+            return get_settings().qwen_model
+        return super().get(key, default)
+
+
+DEFAULT_MODEL = _DefaultModel({"qwen": "qwen4-max"})
 
 
 def _default_model(provider: str) -> str | None:
     if provider == "deepseek":
         return get_settings().deepseek_model
-    return DEFAULT_MODEL.get(provider)
+    if provider == "qwen":
+        return get_settings().qwen_model
+    return None
 
 _FAILED_SUMMARY = {
     "queued": "审核尚未发出。",

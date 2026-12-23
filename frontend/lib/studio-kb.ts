@@ -275,10 +275,11 @@ export const kbVideoModelOptions: { id: KbVideoModel; label: string }[] = [
 ];
 
 export const kbReviewProviderOptions: { id: KbReviewProvider; label: string }[] = [
-  { id: "claude", label: "Claude" }, { id: "qwen", label: "千问 3.8 Max" },
-  { id: "deepseek", label: "DeepSeek" }, { id: "off", label: "关闭" },
+  { id: "deepseek", label: "DeepSeek" }, { id: "qwen", label: "千问（qwen4-max）" },
+  { id: "off", label: "关闭" },
 ];
-export const kbReviewProviderLabel = (value: string) => kbReviewProviderOptions.find(option => option.id === value)?.label ?? value;
+export const kbReviewProviderLabel = (value: string) => value === "claude"
+  ? "Claude" : kbReviewProviderOptions.find(option => option.id === value)?.label ?? value;
 export const kbReviewStatusLabel = (value: string | undefined) => ({
   queued: "审核排队中", running: "审核中", succeeded: "审核已完成", failed: "审核失败",
   uncertain: "审核结果不确定", rejected: "审核被拒绝", invalid_output: "审核输出不合格",

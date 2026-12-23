@@ -35,13 +35,29 @@ SENSITIVE = ("face_closeup", "structure", "material", "giant_offscreen", "ip_ris
 CARD_TYPES = ("grammar", "scene", "model", "negative")
 EXEMPLAR_KINDS = ("good", "bad")
 DEFAULT_REVIEW_PROVIDER = "qwen"
-DEFAULT_MODEL = {"qwen": "qwen3.8-max"}
+
+
+class _DefaultModel(dict):
+    def __getitem__(self, key):
+        if key == "qwen":
+            return get_settings().qwen_model
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        if key == "qwen":
+            return get_settings().qwen_model
+        return super().get(key, default)
+
+
+DEFAULT_MODEL = _DefaultModel({"qwen": "qwen4-max"})
 
 
 def _default_model(provider: str) -> str | None:
     if provider == "deepseek":
         return get_settings().deepseek_model
-    return DEFAULT_MODEL.get(provider)
+    if provider == "qwen":
+        return get_settings().qwen_model
+    return None
 ROLE_NAMES = {
     ("with_kb", "shot_plan"): "导演拆镜（带知识库）",
     ("without_kb", "shot_plan"): "导演拆镜（不带知识库）",

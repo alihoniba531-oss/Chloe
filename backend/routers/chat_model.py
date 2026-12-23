@@ -1,5 +1,7 @@
 """Private per-account model settings; credentials never enter public schemas."""
-from fastapi import APIRouter, Depends, Request
+from copy import deepcopy
+
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -76,13 +78,18 @@ def _error(exc):
 
 
 @router.get("")
-async def get_chat_model(user: str = Depends(get_current_user)):
+async def get_chat_model(include_overseas: bool = Query(default=False), user: str = Depends(get_current_user)):
     available, reason = availability()
     try:
         config = await get_public_config(user)
     except Exception as exc:
         return _error(exc)
-    payload = {"available": available, "providers": public_provider_metadata(), "config": config}
+    providers = public_provider_metadata(include_overseas=include_overseas or None)
+    if config and config.get("provider") == "anthropic" and not any(item["id"] == "anthropic" for item in providers):
+        anthropic = next((item for item in public_provider_metadata(include_overseas=True) if item["id"] == "anthropic"), None)
+        if anthropic is not None:
+            providers.append(deepcopy(anthropic))
+    payload = {"available": available, "providers": providers, "config": config}
     if not available:
         payload["unavailable_reason"] = reason or "服务器暂未开启自带模型"
     return _response(payload)

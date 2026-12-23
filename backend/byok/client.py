@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import anthropic
 import httpx
+import llm
 import openai
 
 from persona import BASE_SAFETY_RULES
@@ -67,12 +68,15 @@ def total_seconds() -> float:
     return _setting("FIONA_BYOK_TOTAL_SECONDS", 120.0, 10, 240)
 
 
-def convert_messages(provider: str, messages: list[dict], username: str, *, preserve_blocks: bool = False) -> tuple[str, list[dict]]:
+def convert_messages(provider: str, messages: list[dict], username: str, *, preserve_blocks: bool = False, preserve_tool_messages: bool = False) -> tuple[str, list[dict]]:
     """Copy the caller's messages; only system prompts contain redacted account ids."""
     copied = deepcopy(messages)
     for message in copied:
         if message.get("role") == "system" and isinstance(message.get("content"), str) and len(username) >= 3:
             message["content"] = message["content"].replace(username, "（账号已隐藏）")
+    if preserve_tool_messages:
+        system = "\n\n".join(message["content"] for message in copied if message.get("role") == "system" and isinstance(message.get("content"), str) and message["content"])
+        return system, copied
     if provider == "dashscope":
         return "", copied
     system = "\n\n".join(message["content"] for message in copied if message.get("role") == "system" and isinstance(message.get("content"), str) and message["content"])
@@ -221,18 +225,21 @@ class _Resources:
 
 class ReplyStream:
     """One consumer, compatible chunks, and explicit final stop semantics."""
-    def __init__(self, resources: _Resources, *, anthropic_stream: bool, character_limit: int, image_tool: bool = False, agent_stream: bool = False):
+    def __init__(self, resources: _Resources, *, anthropic_stream: bool, character_limit: int, image_tool: bool = False, agent_stream: bool = False, openai_agent: bool = False):
         self.resources = resources
         self.anthropic_stream = anthropic_stream
         self.character_limit = character_limit
         self.image_tool = image_tool
         self.agent_stream = agent_stream
+        self.openai_agent = openai_agent
         self.final_message = None
         self.stop_reason: str | None = None
         self.refused = False
         self.text_length = 0
         self._tool_call: dict | None = None
         self._tool_call_invalid = False
+        self._agent_tool_calls: list[dict] = []
+        self._agent_tool_invalid = False
         self._iterator = self._consume()
 
     @property
@@ -243,6 +250,14 @@ class ReplyStream:
     def tool_call_invalid(self) -> bool:
         return self._tool_call_invalid
 
+    @property
+    def agent_tool_calls(self) -> list[dict]:
+        return deepcopy(self._agent_tool_calls)
+
+    @property
+    def agent_tool_invalid(self) -> bool:
+        return self._agent_tool_invalid
+
     def __iter__(self):
         return self
 
@@ -252,6 +267,7 @@ class ReplyStream:
     def _consume(self):
         resources = self.resources
         tool_calls = OpenAIToolCallAccumulator() if self.image_tool and not self.anthropic_stream else None
+        agent_calls = OpenAIToolCallAccumulator() if self.openai_agent and not self.anthropic_stream else None
         try:
             source = resources.stream.text_stream if self.anthropic_stream else resources.stream
             for item in source:
@@ -270,6 +286,8 @@ class ReplyStream:
                     text = getattr(choice.delta, "content", None)
                     if tool_calls is not None:
                         tool_calls.add(getattr(choice.delta, "tool_calls", None))
+                    if agent_calls is not None:
+                        agent_calls.add(getattr(choice.delta, "tool_calls", None))
                     finish = getattr(choice, "finish_reason", None)
                     if finish:
                         self.stop_reason = finish
@@ -279,6 +297,8 @@ class ReplyStream:
                         self.stop_reason = "max_tokens"
                         if tool_calls is not None:
                             self._tool_call, self._tool_call_invalid = tool_calls.result(self.stop_reason)
+                        if agent_calls is not None:
+                            self._agent_tool_calls, self._agent_tool_invalid = agent_calls.all_calls(self.stop_reason)
                         self.text_length += remaining
                         # Close immediately, even if the consumer pauses at this yield.
                         resources.close()
@@ -308,6 +328,8 @@ class ReplyStream:
                     yield _chunk(None, "length")
             elif tool_calls is not None:
                 self._tool_call, self._tool_call_invalid = tool_calls.result(self.stop_reason)
+            if agent_calls is not None:
+                self._agent_tool_calls, self._agent_tool_invalid = agent_calls.all_calls(self.stop_reason)
         except ValueError as exc:
             if resources.timed_out:
                 raise ByokTimeoutError from None
@@ -475,6 +497,68 @@ def open_agent_stream(
         manager = endpoint.stream(**kwargs)
         resources.attach_stream(manager.__enter__(), manager)
         return ReplyStream(resources, anthropic_stream=True, character_limit=4000, agent_stream=True)
+    except Exception:
+        resources.close()
+        if resources.timed_out:
+            raise ByokTimeoutError from None
+        raise
+
+
+def open_openai_agent_stream(
+    config: dict, messages: list[dict], *, username: str, tools: list[dict] | None,
+    deadline_seconds: float, control: ReplyStreamControl | None = None,
+    platform_client=None, platform_model: str | None = None,
+) -> ReplyStream:
+    """Open one OpenAI-compatible agent step for platform DashScope or BYOK."""
+    config = config or {}
+    spec = None
+    api_key = None
+    if platform_client is not None:
+        provider = "dashscope"
+        model = platform_model or llm.MAIN_MODEL
+        extra_body = deepcopy(llm.MAIN_EXTRA_BODY)
+    else:
+        provider = validate_provider(config.get("provider"))
+        if provider == "anthropic":
+            raise ValueError("OpenAI agent does not handle Anthropic")
+        ensure_available()
+        model = validate_model(provider, config.get("model"))
+        api_key = config.get("api_key")
+        if not isinstance(api_key, str) or not api_key:
+            raise NeedsReentryError
+        spec = PROVIDERS[provider]
+        extra_body = deepcopy(spec["extra_body"]) if spec.get("extra_body") else None
+    if deadline_seconds <= 0:
+        raise ByokTimeoutError
+    _, prepared = convert_messages(provider, messages, username, preserve_tool_messages=True)
+    resources = _Resources(min(deadline_seconds, total_seconds()))
+    if control is not None:
+        control.bind(resources)
+        if control.aborted:
+            raise ReplyInterruptedError
+    try:
+        if platform_client is not None:
+            client = platform_client
+        else:
+            base_url = normalize_custom_base_url(config.get("base_url")) if provider == "custom" else spec["base_url"]
+            client_kwargs = {"api_key": api_key, "base_url": base_url, "timeout": 60.0, "max_retries": 0}
+            if provider == "custom":
+                resources.transport = PinnedTransport(base_url)
+                resources.http_client = httpx.Client(transport=resources.transport, follow_redirects=False, trust_env=False, timeout=60.0)
+                client_kwargs["http_client"] = resources.http_client
+            resources.attach_client(openai.OpenAI(**client_kwargs))
+            client = resources.client
+        kwargs = {"model": model, "messages": prepared, "stream": True, "max_tokens": 4096}
+        if platform_client is not None or extra_body is not None:
+            kwargs["extra_body"] = extra_body
+        if tools:
+            kwargs["tools"] = deepcopy(tools)
+            kwargs["tool_choice"] = "auto"
+        resources.start()
+        if resources.closed:
+            raise ByokTimeoutError if resources.timed_out else ReplyInterruptedError
+        resources.attach_stream(client.chat.completions.create(**kwargs))
+        return ReplyStream(resources, anthropic_stream=False, character_limit=8000, openai_agent=True)
     except Exception:
         resources.close()
         if resources.timed_out:

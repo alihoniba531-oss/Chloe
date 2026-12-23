@@ -103,11 +103,11 @@ def _provider(brain, args, provider, task, vision_model=None):
     if task == "frame_qc":
         model = vision_model or _vision_model()
         _runtime()[2].brain_price(model)
-        instance = brain.QwenProvider(api_key=os.environ["DASHSCOPE_API_KEY"])
+        instance = brain.QwenProvider(api_key=os.environ["DASHSCOPE_API_KEY"], model=MODELS["qwen"])
         instance.pin_vision_model(model)
         return instance
     if provider == "qwen":
-        return brain.QwenProvider(api_key=os.environ["DASHSCOPE_API_KEY"])
+        return brain.QwenProvider(api_key=os.environ["DASHSCOPE_API_KEY"], model=MODELS["qwen"])
     return brain.DeepSeekProvider(api_key=os.environ["DEEPSEEK_API_KEY"])
 
 

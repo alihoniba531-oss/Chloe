@@ -87,6 +87,7 @@ class Settings:
     brain_monthly_usd: float
     brain_default: str
     deepseek_model: str
+    qwen_model: str
     vision_model: str
 
     def inflight_limit(self, provider: str) -> int:
@@ -112,16 +113,17 @@ def get_settings() -> Settings:
         brain_monthly_usd=_positive("FIONA_STUDIO_BRAIN_MONTHLY_USD", 40),
         brain_default=_brain_default(),
         deepseek_model=_deepseek_model(),
+        qwen_model=_qwen_model(),
         vision_model=_vision_model(),
     )
 
 
 def _brain_default() -> str:
-    value = os.getenv("FIONA_STUDIO_BRAIN_DEFAULT", "claude")
+    value = os.getenv("FIONA_STUDIO_BRAIN_DEFAULT", "deepseek")
     if value in {"claude", "qwen", "deepseek"}:
         return value
     _warn("FIONA_STUDIO_BRAIN_DEFAULT")
-    return "claude"
+    return "deepseek"
 
 
 def _deepseek_model() -> str:
@@ -130,6 +132,14 @@ def _deepseek_model() -> str:
         return value
     _warn("FIONA_STUDIO_DEEPSEEK_MODEL")
     return "deepseek-flash"
+
+
+def _qwen_model() -> str:
+    value = os.getenv("FIONA_STUDIO_QWEN_MODEL", "qwen4-max")
+    if value in {"qwen4-max", "qwen3.8-max"}:
+        return value
+    _warn("FIONA_STUDIO_QWEN_MODEL")
+    return "qwen4-max"
 
 
 def _vision_model() -> str:

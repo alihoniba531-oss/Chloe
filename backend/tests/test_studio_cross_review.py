@@ -171,7 +171,7 @@ def dashscope_trial(client, monkeypatch):
     async def available(username):
         return [{"id": "claude", "label": "Claude", "available": False,
                  "reason": "BYOK 未启用", "model": "claude-sonnet-5-5"},
-                {"id": "qwen", "label": "千问", "available": True, "model": "qwen3.8-max"},
+                {"id": "qwen", "label": "千问", "available": True, "model": "qwen4-max"},
                 {"id": "deepseek", "label": "DeepSeek", "available": True,
                  "model": "deepseek-v4-pro"}]
 
@@ -249,7 +249,7 @@ def test_deepseek_director_qwen_review_goes_to_dashscope(dashscope_trial):
     for request in state["requests"]:
         assert request["host"] == "dashscope.aliyuncs.com"
         assert request["path"] == "/compatible-mode/v1/chat/completions"
-        assert request["body"]["model"] == "qwen3.8-max"
+        assert request["body"]["model"] == "qwen4-max"
         assert request["body"]["stream"] is False
         material = request["body"]["messages"][1]["content"]
         assert "source_text" in material and "shots" in material
@@ -259,7 +259,7 @@ def test_deepseek_director_qwen_review_goes_to_dashscope(dashscope_trial):
     assert detail["without_kb"]["status"] == "succeeded"
     assert detail["review"]["with_kb"]["status"] == "succeeded"
     assert detail["review"]["without_kb"]["status"] == "succeeded"
-    assert detail["review"]["with_kb"]["model"] == "qwen3.8-max"
+    assert detail["review"]["with_kb"]["model"] == "qwen4-max"
 
 
 # ---------------------------------------------------------------------------
@@ -301,12 +301,12 @@ def test_review_qwen_uses_dashscope_with_real_run_brain(dashscope_trial):
                                      username="kb-review-owner"))
     assert result["status"] == "succeeded", result
     assert result["provider"] == "qwen"
-    assert result["model"] == "qwen3.8-max"
+    assert result["model"] == "qwen4-max"
     assert len(state["requests"]) == 1, state["requests"]
     request = state["requests"][0]
     assert request["host"] == "dashscope.aliyuncs.com"
     assert request["path"] == "/compatible-mode/v1/chat/completions"
-    assert request["body"]["model"] == "qwen3.8-max"
+    assert request["body"]["model"] == "qwen4-max"
     # 真实 run_brain 走的是 qwen 适配器；deepseek 的假 Director 一次也不该被调用。
     assert state["director_calls"] == 0
 
@@ -343,14 +343,14 @@ def test_trial_sends_two_shot_plans_to_director_and_two_reviews_to_qwen(
     for request in state["requests"]:
         assert request["host"] == "dashscope.aliyuncs.com"
         assert request["path"] == "/compatible-mode/v1/chat/completions"
-        assert request["body"]["model"] == "qwen3.8-max"
+        assert request["body"]["model"] == "qwen4-max"
         material = request["body"]["messages"][1]["content"]
         assert "source_text" in material and "shots" in material
     detail = _get_trial(client, headers, project, trial_id)
     for mode in ("with_kb", "without_kb"):
         assert detail[mode]["status"] == "succeeded"
         assert detail["review"][mode]["status"] == "succeeded"
-        assert detail["review"][mode]["model"] == "qwen3.8-max"
+        assert detail["review"][mode]["model"] == "qwen4-max"
 
 
 def test_review_unclassified_exception_is_fixed_uncertain(monkeypatch):
@@ -365,7 +365,7 @@ def test_review_unclassified_exception_is_fixed_uncertain(monkeypatch):
     assert result["status"] == "uncertain"
     assert result["verdict"] is None
     assert result["issues"] == []
-    assert result["model"] == "qwen3.8-max"
+    assert result["model"] == "qwen4-max"
     assert leak not in result["summary"]
 
 

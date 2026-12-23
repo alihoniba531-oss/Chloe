@@ -216,6 +216,8 @@ def test_availability_and_quote_endpoints_never_decrypt_or_read_internal_key(cli
     assert response.status_code == 200 and response.json()[0]["available"] is True
     assert "offline-private-key" not in response.text and "key_id" not in response.text
     project = client.post("/studio/projects", headers=headers, json={"title": "零解密报价"}).json()
+    patched = client.patch(f"/studio/projects/{project['id']}", headers=headers, json={"brain_provider": "claude"})
+    assert patched.status_code == 200
     quote = client.post(f"/studio/projects/{project['id']}/brain/quote", headers=headers,
         json={"text": "阿宁归还旧信。", "tasks": ["read_through"], "providers": "current"})
     assert quote.status_code == 200

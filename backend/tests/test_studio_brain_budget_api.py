@@ -53,7 +53,7 @@ def test_quote_does_not_enqueue_and_all_unavailable_is_atomic(client, owner, opt
     import studio.brain as brain
     p = project(client, owner)
     endpoint = f"/studio/projects/{p['id']}/brain"
-    quote = client.post(endpoint + "/quote", headers=owner, json=body())
+    quote = client.post(endpoint + "/quote", headers=owner, json=body(providers="all"))
     assert quote.status_code == 200
     assert quote.json()["totals"]["USD"] > 0
     with sqlite3.connect(database.DB_PATH) as db:
@@ -71,7 +71,7 @@ def test_quote_does_not_enqueue_and_all_unavailable_is_atomic(client, owner, opt
 
 def test_switch_group_owner_and_access(client, owner, options):
     p = project(client, owner)
-    assert p["brain_provider"] == "claude"
+    assert p["brain_provider"] == "deepseek"
     url = f"/studio/projects/{p['id']}"
     changed = client.patch(url, headers=owner, json={"brain_provider": "qwen"})
     assert changed.status_code == 200 and changed.json()["brain_provider"] == "qwen"
@@ -145,6 +145,8 @@ def test_migration_only_adds_columns_and_preserves_old_check(tmp_path):
 def _run_job(client, owner, options, monkeypatch, replies):
     import studio.brain as brain
     p = project(client, owner)
+    patched = client.patch(f"/studio/projects/{p['id']}", headers=owner, json={"brain_provider": "claude"})
+    assert patched.status_code == 200
     result = client.post(f"/studio/projects/{p['id']}/brain/trial", headers=owner, json=body()).json()
     jid = result["jobs"][0]["id"]
     calls = []

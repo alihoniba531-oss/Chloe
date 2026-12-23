@@ -135,9 +135,9 @@ export function AccountStudioWorkbench({ id, owner, embedded, identityPending = 
       <Glaze variant="panel" lens={false} backdrop={!embedded} className="min-w-0 rounded-2xl p-5">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-fs-30 tracking-[.24em]">{project?.title ?? "短片工作室"}</h1>{project && <span className="chip">{project.aspect}</span>}</div>
         {embedded && <a href={`/studio/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" className="btn btn-quiet mt-3 min-h-10">在新页面打开</a>}
-        {access && <StudioBudget access={access} />}
-        {project && <BrainProviderPicker providers={providers} current={project.brain_provider ?? "claude"} busy={busy} onChange={changeProvider} />}
-        {project && <ReviewProviderPicker projectId={id} owner={owner} brainProvider={project.brain_provider ?? "claude"} busy={busy} />}
+        {access && <StudioBudget access={access} showOverseas={project?.brain_provider === "claude"} />}
+        {project && <BrainProviderPicker providers={providers} current={project.brain_provider ?? "deepseek"} busy={busy} onChange={changeProvider} />}
+        {project && <ReviewProviderPicker projectId={id} owner={owner} brainProvider={project.brain_provider ?? "deepseek"} busy={busy} />}
       </Glaze>
     </header>
     {!owner ? (identityPending ? <LoadingState>正在加载身份…</LoadingState> : <EmptyState>请登录后打开工作室。</EmptyState>) : loading ? <LoadingState>正在打开项目…</LoadingState> : unavailable ? <EmptyState>暂未开放</EmptyState> : <>

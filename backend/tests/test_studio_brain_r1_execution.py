@@ -137,6 +137,7 @@ def test_r1_e_quote_exact_token_ceiling_not_character_multiplier(monkeypatch, mo
 def test_r1_e_repair_reservation_matches_quoted_upper_bound(orchestration, monkeypatch):
     owner, project = orchestration
     calls = install(monkeypatch, [response(output={}), response()])
+    run(brain_jobs.patch_project(project["id"], owner, "claude"))
     quoted = run(brain_jobs.quote_trial(project["id"], owner, "阿宁送还旧信。", ["read_through"], "current"))
     _before, group = run(execute(owner, project, "claude"))
     assert len(calls) == 2

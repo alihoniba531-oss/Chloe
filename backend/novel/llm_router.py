@@ -34,7 +34,7 @@ CLAUDE_THINKING = {
 }
 KNOWN_MODELS = {
     "anthropic": frozenset(CLAUDE_THINKING),
-    "dashscope": frozenset({"qwen3.8-max", "qwen3.8-omni-flash", "qwen3.8-flash"}),
+    "dashscope": frozenset({"qwen4-max", "qwen3.8-max", "qwen3.8-omni-flash", "qwen3.8-flash"}),
     "deepseek": frozenset({"deepseek-flash", "deepseek-v4-pro"}),
     "ark": ARK_MODELS,
 }

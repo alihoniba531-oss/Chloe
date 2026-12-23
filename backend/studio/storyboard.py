@@ -504,7 +504,7 @@ def _require_provider_option(options: dict, provider: str) -> str:
         if provider == "deepseek":
             model = get_settings().deepseek_model
         elif provider == "qwen":
-            model = "qwen3.8-max"
+            model = get_settings().qwen_model
     if not isinstance(model, str) or not model:
         raise HTTPException(409, f"导演模型 {provider} 模型不可用")
     return model

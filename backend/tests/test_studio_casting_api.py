@@ -1209,7 +1209,7 @@ def test_looks_quote_gates_author_exclusion_and_batching(casting):
     quote = looks_quote(casting, project, ids)
     assert quote.status_code == 200, quote.text
     body = quote.json()
-    assert body["kind"] == "casting_looks" and body["currency"] == "USD"
+    assert body["kind"] == "casting_looks" and body["currency"] == "CNY"
     assert [line["versions"] for line in body["items"]] == [1, 1, 1]
     assert [line["name"] for line in body["items"]] == [
         "造型说明 第 1 批（4 个条目）", "造型说明 第 2 批（4 个条目）", "造型说明 第 3 批（4 个条目）"]
@@ -1411,16 +1411,21 @@ def test_looks_quote_currency_follows_provider(casting):
     choose_style(casting, project)
     _, item_id = make_item(casting, project)
 
+    async def set_provider(provider):
+        async with store.connection(transaction=True) as db:
+            await db.execute("UPDATE studio_projects SET brain_provider=? WHERE id=? AND owner=?",
+                             (provider, project["id"], "owner"))
+
+    deepseek = looks_quote(casting, project, [item_id])
+    assert deepseek.status_code == 200, deepseek.text
+    assert deepseek.json()["currency"] == "CNY"
+
+    run(set_provider("claude"))
     claude = looks_quote(casting, project, [item_id])
     assert claude.status_code == 200, claude.text
     assert claude.json()["currency"] == "USD"
 
-    async def set_qwen():
-        async with store.connection(transaction=True) as db:
-            await db.execute("UPDATE studio_projects SET brain_provider='qwen' WHERE id=? AND owner=?",
-                             (project["id"], "owner"))
-
-    run(set_qwen())
+    run(set_provider("qwen"))
     qwen = looks_quote(casting, project, [item_id])
     assert qwen.status_code == 200, qwen.text
     assert qwen.json()["currency"] == "CNY"

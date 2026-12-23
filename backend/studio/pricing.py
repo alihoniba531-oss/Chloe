@@ -140,6 +140,7 @@ BRAIN_PRICES = {
     "claude-sonnet-5-5": ("USD", "2", "10", "0.20"),
     "claude-haiku-5-5": ("USD", "0.10", "0.50", "0.10"),
     "qwen3.8-max": ("CNY", "6", "24", "6"),
+    "qwen4-max": ("CNY", "10.2", "30.6", "10.2"),  # 待作者与账单核对；可由 FIONA_STUDIO_PRICE_QWEN4_MAX 覆盖。
     # 按官方高峰价取上界；空闲价为 1 / 4 / 0.02，高峰翻倍；待作者对账。
     "deepseek-flash": ("CNY", "2", "8", "0.04"),
     "deepseek-v4-pro": ("CNY", "2", "3", "2"),

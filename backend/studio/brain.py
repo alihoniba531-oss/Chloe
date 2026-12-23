@@ -365,7 +365,8 @@ class ClaudeProvider:
 
 class QwenProvider:
     provider = "qwen"
-    model = "qwen3.8-max"
+    model = "qwen4-max"
+    allowed_models = ("qwen4-max", "qwen3.8-max")
     key_name = "DASHSCOPE_API_KEY"
     base_url = QWEN_BASE_URL
 
@@ -373,7 +374,7 @@ class QwenProvider:
         self.api_key = (os.getenv(self.key_name, "") if api_key is None else api_key).strip()
         if not self.api_key:
             raise BrainProviderError("rejected", "missing_configuration", "千问平台 Key 未配置，未发起导演调用")
-        self.model = type(self).model if model is None else model
+        self.model = get_settings().qwen_model if model is None else model
         self._vision_model_snapshot = get_settings().vision_model
         self._pinned_vision_model: str | None = None
         allowed_models = {type(self).model, self._vision_model_snapshot}
@@ -482,7 +483,7 @@ class DeepSeekProvider(QwenProvider):
 
 async def provider_options(username: str) -> list[dict]:
     from byok import crypto, store as byok_store
-    claude = {"id": "claude", "label": "Claude", "available": False}
+    claude = {"id": "claude", "label": "Claude", "available": False, "builtin": False, "overseas": True}
     available, _ = crypto.availability()
     if not available:
         claude["reason"] = "服务器自带模型加密配置不可用，请检查 FIONA_BYOK_SECRET"
@@ -503,11 +504,13 @@ async def provider_options(username: str) -> list[dict]:
         else:
             claude.update(available=True, model=config["model"])
     vision_model = get_settings().vision_model
+    qwen_model = get_settings().qwen_model
     deepseek_model = get_settings().deepseek_model
     return [claude, *[
         {"id": provider, "label": label, "available": bool(os.getenv(key, "").strip()), "model": model,
-         "vision_via": vision_model, **({} if os.getenv(key, "").strip() else {"reason": label + "平台 Key 尚未配置"})}
-        for provider, label, key, model in (("qwen", "千问", "DASHSCOPE_API_KEY", "qwen3.8-max"),
+         "vision_via": vision_model, "builtin": True, "overseas": False,
+         **({} if os.getenv(key, "").strip() else {"reason": label + "平台 Key 尚未配置"})}
+        for provider, label, key, model in (("qwen", "千问", "DASHSCOPE_API_KEY", qwen_model),
                                           ("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", deepseek_model))
     ]]
 

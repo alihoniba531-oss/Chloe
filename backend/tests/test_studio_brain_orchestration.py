@@ -207,6 +207,7 @@ def test_month_occupancy_uses_shanghai_confirmation_month_and_counts_reserved_un
     owner, project = orchestration
 
     async def scenario():
+        await brain_jobs.patch_project(project["id"], owner, "claude")
         jobs = []
         for index in range(6):
             group = await brain_jobs.start_trial(project["id"], owner, f"旧信{index}", ["read_through"], "current")

@@ -92,7 +92,7 @@ def test_requests_paths_bodies_and_helpers():
 const lib=load('lib/studio-kb.ts');
 assert.equal(lib.kbSceneTypeOptions.length,17);
 assert.deepEqual(lib.kbSceneTypeOptions.map(option=>option.id),['dialogue','establishing','confrontation','fight','chase','reveal','monologue','flashback','ensemble','montage','twist','intimacy','phone-call','process-closeup','explainer','scare','investigation']);
-assert.equal(lib.kbReviewProviderOptions.map(option=>option.label).join('、'),'Claude、千问 3.8 Max、DeepSeek、关闭');
+assert.equal(lib.kbReviewProviderOptions.map(option=>option.label).join('、'),'DeepSeek、千问（qwen4-max）、关闭');
 assert.equal(lib.kbSceneTypeLabel('fight'),'打斗');
 assert.equal(lib.kbModeLabel('with_kb'),'带知识库');
 assert.deepEqual(lib.kbShotBasis({basis:['a','b']}),['a','b']);
@@ -355,7 +355,7 @@ assert(text(page.tree).includes('同一模型自审，效果有限'));
 assert(text(page.tree).includes('审核会把原文发给所选厂商。'));
 const select=all(page.tree,n=>n.type==='select')[0];
 assert(select);
-assert.equal(all(select,n=>n.type==='option').map(text).join('、'),'Claude、千问 3.8 Max、DeepSeek、关闭');
+assert.equal(all(select,n=>n.type==='option').map(text).join('、'),'DeepSeek、千问（qwen4-max）、关闭');
 select.props.onChange({target:{value:'deepseek'}});await flush();
 assert.equal(calls.at(-1).method,'PATCH');
 assert.equal(calls.at(-1).url,'/api/studio/projects/p1/review-provider');
@@ -534,5 +534,5 @@ def test_no_bold_no_horizontal_overflow_and_narrow_layout_constraints():
     for value in ["同一模型自审，效果有限", "审核会把原文发给所选厂商。", "kbReviewProviderOptions"]:
         assert value in picker, value
     lib = (ROOT / "frontend/lib/studio-kb.ts").read_text(encoding="utf-8")
-    for value in ["Claude", "千问 3.8 Max", "DeepSeek", "关闭"]:
+    for value in ["Claude", "千问（qwen4-max）", "DeepSeek", "关闭"]:
         assert value in lib, value

@@ -527,8 +527,8 @@ async def force_status(job_id, status, run_token=None):
 async def mark_style_succeeded(project, proposals=None):
     payload = store._json({"proposals": proposals if proposals is not None else PROPOSALS})
     async with store.connection(transaction=True) as db:
-        await db.execute("""UPDATE studio_jobs SET status='succeeded',result_json=?,actual_amount='0',
-            finished_at=? WHERE kind='brain' AND task='style_proposals' AND project_id=?""",
+        await db.execute("""UPDATE studio_jobs SET status='succeeded',result_json=?,reserved_amount='0',actual_amount='0',
+            reserved_cny='0',actual_cny='0',finished_at=? WHERE kind='brain' AND task='style_proposals' AND project_id=?""",
                          (payload, store.utcnow(), project["id"]))
 
 

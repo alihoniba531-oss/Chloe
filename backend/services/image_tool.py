@@ -134,6 +134,27 @@ class OpenAIToolCallAccumulator:
             return None, True
         return {"name": "generate_image", "arguments": arguments}, False
 
+    def all_calls(self, finish_reason) -> tuple[list[dict], bool]:
+        if finish_reason in _INVALID_STOPS:
+            return [], True
+        if finish_reason != "tool_calls":
+            return [], False
+        calls: list[dict] = []
+        for index in sorted(self._calls):
+            call = self._calls[index]
+            try:
+                arguments = json.loads(call["arguments"], parse_constant=_invalid_constant)
+            except (ValueError, TypeError, RecursionError):
+                return [], True
+            if not isinstance(arguments, dict):
+                return [], True
+            calls.append({
+                "id": call["id"] or f"call_{index}",
+                "name": call["name"],
+                "arguments": arguments,
+            })
+        return calls, False
+
 
 def extract_anthropic_image_tool_call(message) -> tuple[dict | None, bool]:
     content = list(_value(message, "content", []) or [])

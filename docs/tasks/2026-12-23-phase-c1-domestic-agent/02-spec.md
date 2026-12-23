@@ -253,3 +253,23 @@ C1 合并验收后，Phase C2 **只读引用本阶段固化的 3 个契约**，�
    - `clarify_and_guard_acc`（缺参自然追问 + 付费/写库仅出确认卡）；
    - `policy_char_count <= 6000` + 单轮最多 4 步（抽旧添新，防 Prompt 膨胀）。
 4. **晋升方式**：单次 `/swarm` 最多 3 轮、连续 2 轮无净增益停机；经 `gate.py` 与 `Skeptic` 双绿灯后仍由用户最终拍板合入主分支。
+
+---
+
+## 9. 修订记录（v1.1 · 全量 9096 测试实测补充）
+
+全量回归（`9087 passed, 9 failed`）与零环境泄露单跑（另 1 个单文件稳定失败 `test_studio_brain_r1_provider.py` L221）证实：以下 1 处遗留硬编码兜底与 7 个历史测试文件共 10 个用例，均源于默认 `brain_provider` 从 `"claude"` 迁至 `"deepseek"` 及默认 `qwen_model` 从 `"qwen3.8-max"` 迁至 `"qwen4-max"`，**无任何产品架构或断言强度变更**。追加最小授权如下（其余 §4.1 保护文件仍严格 `0 diff`）：
+
+1. **生产同源兜底修复（1 行）**：
+   - `backend/studio/storyboard.py` L507：`model = "qwen3.8-max"` → `model = get_settings().qwen_model`（`get_settings` 已在本文件 L505 调用）。
+2. **授权既有测试最小对齐（零弱化断言，严格限指定行）**：
+   - `backend/tests/test_studio_cross_review.py` L174：夹具 `available()` 中 `"model": "qwen3.8-max"` → `"model": "qwen4-max"`（消除与已授权 L252/L346 的自相矛盾）。
+   - `backend/tests/test_studio_brain_budget_api.py` L56 与 L144：`test_quote_does_not_enqueue_and_all_unavailable_is_atomic` 与 `_run_job` 显式传 `body(providers="claude")`（对齐 `Adapter.model = "claude-sonnet-5-5"` 与 USD 断言；L74 继续断言新建项目默认 `brain_provider == "deepseek"`）。
+   - `backend/tests/test_studio_brain_r1_provider.py` L220：`"providers": "current"` → `"providers": "claude"`（该用例独立测试 Anthropic BYOK 零解密报价，不依赖默认 `brain_default` 或 `DEEPSEEK_API_KEY`）。
+   - `backend/tests/test_studio_brain_r1_execution.py` L141：`quote_trial(..., "current")` → `quote_trial(..., "claude")`（对齐 L142 `execute(owner, project, "claude")` 与 L145 `claude-sonnet-5-5`）。
+   - `backend/tests/test_studio_brain_orchestration.py` L211：`start_trial(..., "current")` → `start_trial(..., "claude")`（该用例测试 `spend.brain_month_used` USD 月度占用）。
+   - `backend/tests/test_studio_casting_api.py` L1212（默认国产项目断言 `"USD"` → `"CNY"`）与 L1414–1425（`test_looks_quote_currency_follows_provider`：默认 `deepseek` 断言 `"CNY"`，DB 切 `claude` 断言 `"USD"`，DB 切 `qwen` 断言 `"CNY"`）。
+   - `backend/tests/test_studio_casting_integration.py` L530（`mark_style_succeeded` 假结算辅助 SQL）：同时置 `reserved_amount='0', actual_amount='0', reserved_cny='0', actual_cny='0'`（消除默认 CNY 风格任务在假结算后残留 `reserved_cny`）。
+3. **新增测试补充**：
+   - `backend/tests/test_phase_c1_domestic_agent.py`（T2）：新增断言验证 `studio.storyboard._require_provider_option({"qwen": {"available": True, "model": ""}}, "qwen")` 默认返回 `"qwen4-max"`，且随 `FIONA_STUDIO_QWEN_MODEL="qwen3.8-max"` 动态同步。
+4. **v1.1 扩展白名单总计（35 个文件）**：原 28 个文件 + `backend/studio/storyboard.py` + 5 个新增测试文件（`test_studio_brain_r1_provider.py`、`test_studio_brain_r1_execution.py`、`test_studio_brain_orchestration.py`、`test_studio_casting_api.py`、`test_studio_casting_integration.py`）+ `02-spec.md`。
