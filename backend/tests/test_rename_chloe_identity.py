@@ -35,6 +35,8 @@ EXCLUDED_DIR_NAMES = {
     ".mypy_cache",
     ".ruff_cache",
     ".swiftpm",
+    ".local-exports",
+    ".claude",
 }
 
 EXCLUDED_SUFFIXES = {
