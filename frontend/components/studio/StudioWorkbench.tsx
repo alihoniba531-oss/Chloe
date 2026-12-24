@@ -19,6 +19,7 @@ import SourcePanel from "./SourcePanel";
 import BreakdownStage from "./BreakdownStage";
 import CastingStage from "./CastingStage";
 import StoryboardStage from "./StoryboardStage";
+import AssemblyStage from "./AssemblyStage";
 import ReviewProviderPicker from "./kb/ReviewProviderPicker";
 
 const stages = ["①拆解", "②定妆", "③分镜", "④镜头", "⑤成片"] as const;
@@ -148,7 +149,7 @@ export function AccountStudioWorkbench({ id, owner, embedded, identityPending = 
           {index === 0 ? <>{stage === 0 && <SourcePanel projectId={id} owner={owner} busy={busy} onChanged={changed} />}<div className="min-w-0 space-y-5">{stage === 0 && (project.source_kind ? <BreakdownStage project={project} owner={owner} providers={providers} busy={busy} onBusyChange={setComposerBusy} onChanged={changed} /> : <EmptyState>先关联作品才能拆解</EmptyState>)}<details className="min-w-0 rounded-2xl border border-[color:var(--carve)] p-4"><summary className="min-h-10 cursor-pointer py-2 tracking-[.12em]">试读与三家对比</summary><div className="min-w-0 pt-3">{project.brain_provider ? <BrainTrial projectId={id} owner={owner} provider={project.brain_provider} providers={providers} busy={busy} onBusyChange={setComposerBusy} onChanged={changed} onPoll={polled} onProviderChange={changeProvider} /> : <EmptyState>请先选择导演模型</EmptyState>}</div></details></div></> : index === 1 ? <>{stage === 1 && <CastingStage project={project} owner={owner} busy={busy} onBusyChange={setComposerBusy} onChanged={changed} />}</> : index === 2 ? <>{stage === 2 && <StoryboardStage project={project} owner={owner} busy={busy} onBusyChange={setComposerBusy} onChanged={changed} onSelectStage={selectStage} />}</> : index === 3 ? <div className="grid min-w-0 grid-cols-1 items-start gap-5 @[1120px]:grid-cols-[minmax(300px,.8fr)_minmax(0,1.5fr)]">
             <ClipComposer projectId={id} owner={owner} busy={busy} refill={refill} onQuote={setQuote} onBusyChange={setComposerBusy} onChanged={changed} />
             <ShotWall jobs={jobs} busy={busy} onCancel={job => mutate(signal => cancelStudioJob(job.id, signal))} onRecheck={job => mutate(signal => recheckStudioJob(job.id, signal))} onLinkTask={(job, taskId) => mutate(signal => linkStudioTask(job.id, taskId, signal))} onRelease={job => mutate(signal => releaseStudioJob(job.id, signal))} onRefill={params => { setRefill(previous => ({ token: (previous?.token ?? 0) + 1, params })); selectStage(3); }} />
-          </div> : <EmptyState>这一阶段将在后续版本开放</EmptyState>}
+          </div> : <>{stage === 4 && <AssemblyStage project={project} owner={owner} busy={busy} onBusyChange={setComposerBusy} onChanged={changed} onSelectStage={selectStage} />}</>}
         </section>)}
       </>}
     </>}

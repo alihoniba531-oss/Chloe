@@ -8,6 +8,24 @@ from .providers.base import UNCERTAIN_MESSAGE
 logger = logging.getLogger(__name__)
 
 
+async def _recover_renders() -> None:
+    """服务重启后把滞留的 queued/running 渲染落为可重新合成的 failed。"""
+    async with store.connection() as db:
+        async with db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_renders'") as cursor:
+            if await cursor.fetchone() is None:
+                return
+    now = store.utcnow()
+    async with store.connection(transaction=True) as db:
+        await db.execute(
+            """UPDATE studio_renders SET status='failed',
+               error_code='restart_interrupted',
+               error_message='服务重启导致本地合成中断，可重新免费合成',
+               finished_at=?, updated_at=?
+               WHERE status IN ('queued','running')""",
+            (now, now))
+
+
 async def _recover_kb_trials() -> None:
     """续跑已确认但还没跑完的试拆；归档项目只清占位，不调度付费调用。"""
     from . import kb_trial
@@ -91,8 +109,10 @@ async def recover_studio_jobs() -> None:
     # 部分既有启动测试会替换 init_db；尚未建表时和小说恢复保持一致。
     async with store.connection() as db:
         async with db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='studio_jobs'") as cursor:
-            if await cursor.fetchone() is None:
-                return
+            has_jobs_table = await cursor.fetchone() is not None
+    if not has_jobs_table:
+        await _recover_renders()
+        return
     now = store.utcnow()
     from . import notices
     await notices.initialize_notice_cutoff()
@@ -148,3 +168,4 @@ async def recover_studio_jobs() -> None:
     await recover()
     await _recover_kb_trials()
     await _recover_storyboards()
+    await _recover_renders()

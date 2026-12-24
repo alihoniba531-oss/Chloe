@@ -26,6 +26,9 @@ from studio.gate import PRIVATE_HEADERS
 
 MAX_IMAGE_BYTES = 20 * 1024 * 1024
 MAX_VIDEO_BYTES = 300 * 1024 * 1024
+MAX_BGM_BYTES = 50 * 1024 * 1024
+BGM_EXTENSIONS = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+                  ".ogg": "audio/ogg", ".flac": "audio/flac"}
 IMAGE_TYPES = {"PNG": (".png", "image/png"), "JPEG": (".jpg", "image/jpeg"),
                "WEBP": (".webp", "image/webp")}
 
@@ -71,6 +74,25 @@ def resolve_asset_path(asset: dict) -> Path:
 
 def asset_file_response(asset: dict) -> FileResponse:
     path = resolve_asset_path(asset)
+    meta = asset.get("meta")
+    if isinstance(meta, str):
+        try:
+            meta = json.loads(meta or "{}")
+        except (TypeError, ValueError):
+            meta = {}
+    if not isinstance(meta, dict):
+        raw = asset.get("meta_json")
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw or "{}")
+            except (TypeError, ValueError):
+                parsed = {}
+            meta = parsed if isinstance(parsed, dict) else {}
+        else:
+            meta = {}
+    mime_type = meta.get("mime_type")
+    if isinstance(mime_type, str) and mime_type:
+        return FileResponse(path, media_type=mime_type, headers=PRIVATE_HEADERS)
     return FileResponse(path, headers=PRIVATE_HEADERS)
 
 
@@ -333,6 +355,112 @@ def save_audio(project_id: str, data: bytes, *, ext: str = ".wav") -> dict:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
     return {"rel_path": rel_path, "sha256": digest, "bytes": len(payload)}
+
+
+def save_render_video(project_id: str, render_id: str, src_path: Path) -> dict:
+    """校验并流式保存成片视频到 ``<pid>/renders/<render_id>-<sha8>.mp4``。"""
+    source = Path(src_path)
+    metadata = probe_video(source)
+    project_component = _component(project_id)
+    render_component = _component(render_id)
+    parent_prefix = f"{project_component}/renders"
+    placeholder = _parent(f"{parent_prefix}/{render_component}-placeholder.mp4")
+    directory = placeholder.parent
+    temporary = None
+    total = 0
+    digest = hashlib.sha256()
+    try:
+        with source.open("rb") as reader, tempfile.NamedTemporaryFile(
+                dir=directory, suffix=".part", delete=False) as writer:
+            temporary = Path(writer.name)
+            while True:
+                chunk = reader.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_VIDEO_BYTES:
+                    raise HTTPException(422, "成片视频不能超过 300MB")
+                writer.write(chunk)
+                digest.update(chunk)
+            writer.flush()
+            os.fsync(writer.fileno())
+        if total == 0:
+            raise DownloadError("invalid_output", "成片视频为空")
+        digest_hex = digest.hexdigest()
+        rel_path = f"{parent_prefix}/{render_component}-{digest_hex[:8]}.mp4"
+        target = _parent(rel_path)
+        temporary.replace(target)
+        temporary = None
+        return {"rel_path": rel_path, "sha256": digest_hex, "bytes": total,
+                **metadata, "meta": {"mime_type": "video/mp4"}}
+    except HTTPException:
+        raise
+    except DownloadError:
+        raise
+    except OSError:
+        raise DownloadError("download_storage", "成片视频保存暂时失败",
+                            retryable=True) from None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def save_subtitle(project_id: str, render_id: str, srt_text: str) -> dict:
+    """UTF-8 原子写入 ``<pid>/renders/<render_id>.srt``。"""
+    if not isinstance(srt_text, str):
+        raise ValueError("字幕内容无效")
+    rel_path = f"{_component(project_id)}/renders/{_component(render_id)}.srt"
+    payload = srt_text.encode("utf-8")
+    digest = hashlib.sha256(payload).hexdigest()
+    target = _parent(rel_path)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".part",
+                                         delete=False) as handle:
+            temporary = Path(handle.name)
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary.replace(target)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return {"rel_path": rel_path, "sha256": digest, "bytes": len(payload)}
+
+
+def inspect_and_save_bgm(project_id: str, data: bytes, filename: str | None) -> dict:
+    """校验上传配乐（大小/扩展名/有效音轨）并原子保存。"""
+    if not isinstance(data, (bytes, bytearray)) or not data or len(data) > MAX_BGM_BYTES:
+        raise HTTPException(422, "配乐文件不能为空，且不能超过 50MB")
+    payload = bytes(data)
+    raw_name = filename if isinstance(filename, str) else ""
+    ext = Path(raw_name).suffix.lower()
+    if ext not in BGM_EXTENSIONS:
+        raise HTTPException(422, "配乐仅支持 MP3、WAV、M4A、OGG 或 FLAC 音频")
+    temp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as handle:
+            temp_path = Path(handle.name)
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            audio_meta = probe_audio(temp_path)
+        except DownloadError:
+            raise HTTPException(422, "音频文件无效或不包含有效音轨") from None
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+    saved = save_audio(project_id, payload, ext=ext)
+    safe_name = Path(raw_name).name[:120]
+    return {"kind": "audio", "source": "upload", "role": "bgm",
+            "rel_path": saved["rel_path"], "sha256": saved["sha256"],
+            "bytes": saved["bytes"], "duration_s": audio_meta["duration_s"],
+            "has_audio": 1,
+            "meta": {"mime_type": BGM_EXTENSIONS[ext],
+                     "sample_rate": audio_meta["sample_rate"],
+                     "channels": audio_meta["channels"], "filename": safe_name}}
 
 
 def probe_audio(path) -> dict:

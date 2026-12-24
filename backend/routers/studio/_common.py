@@ -436,3 +436,51 @@ async def _guarded(call, *args, **kwargs):
         return await call(*args, **kwargs)
     except HTTPException as exc:
         raise HTTPException(exc.status_code, exc.detail, headers=PRIVATE_HEADERS) from None
+
+
+class AssemblyDubbingQuoteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    shot_ids: list[str] | None = Field(default=None, min_length=1, max_length=30)
+    overwrite: StrictBool = False
+
+    @field_validator("shot_ids")
+    @classmethod
+    def valid_shot_ids(cls, value):
+        if value is None:
+            return value
+        if any(not isinstance(item, str) or not item.strip() or len(item) > 100
+               for item in value):
+            raise ValueError("镜头 ID 须为 1–100 字的非空字符串")
+        if len(value) != len(set(value)):
+            raise ValueError("镜头不能重复")
+        return value
+
+
+class AssemblyDubbingSelectBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    asset_id: str | None = Field(default=None, min_length=1, max_length=100)
+    line_index: StrictInt = Field(default=0, ge=0)
+
+    @field_validator("asset_id")
+    @classmethod
+    def nonempty_asset_id(cls, value):
+        if value is not None and not value.strip():
+            raise ValueError("配音素材 ID 不能为空")
+        return value
+
+
+class AssemblyRenderCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    bgm_source: Literal["none", "song", "upload"] = "none"
+    bgm_ref_id: str | None = Field(default=None, max_length=200)
+    bgm_volume: float = Field(default=0.18, ge=0, le=1)
+    subtitle_style: Literal["default", "cinematic", "soft", "none"] = "default"
+    resolution: Literal["720P", "1080P"] = "720P"
+    transition: Literal["cut", "crossfade"] = "cut"
+    transition_s: float = Field(default=0.3, ge=0.05, le=2)
+    bgm_loop: StrictBool = True
+    include_shot_audio: StrictBool = True
+    shot_audio_volume: float = Field(default=1.0, ge=0, le=1)
+    include_dubbing: StrictBool = True
+    dubbing_volume: float = Field(default=1.0, ge=0, le=1)
+    subtitle_overrides: list[dict] | None = Field(default=None, max_length=500)

@@ -1828,14 +1828,21 @@ def test_t7_authz_route_set_columns_delete_conflict_and_cross_project(b2):
     other_headers = auth(b2, "other")
 
     from routers import studio as studio_router
+    from routers.studio import storyboard as storyboard_router
     mounted = {
         (method, route.path)
         for route in studio_router.router.routes
         for method in route.methods
     }
     assert len(NEW_STORYBOARD_ROUTES) == 15
-    assert len(mounted) == 93
+    assert len(mounted) >= 93
     assert NEW_STORYBOARD_ROUTES <= mounted
+    storyboard_mounted = {
+        (method, "/studio" + route.path)
+        for route in storyboard_router.router.routes
+        for method in route.methods
+    }
+    assert storyboard_mounted == NEW_STORYBOARD_ROUTES
 
     def table_columns(table):
         with sqlite3.connect(db_path) as connection:

@@ -704,6 +704,8 @@ async def _reference_plan(job: dict, item: dict, params: dict) -> tuple[list[str
 
 async def _run_tts(job: dict, token: str) -> bool:
     params = job.get("params") or {}
+    if params.get("purpose") == "dubbing":
+        return await _run_dubbing_tts(job, token)
     spec = params.get("spec") or {}
     text = params.get("text") or ""
     if not spec or not text:
@@ -732,6 +734,133 @@ async def _run_tts(job: dict, token: str) -> bool:
     await store.cas_job(job["id"], "running", {"status": "succeeded", "result_asset_id": asset["id"]},
                         run_token=token)
     return True
+
+
+async def _run_dubbing_tts(job: dict, token: str) -> bool:
+    """可选角色配音：合成后以 role='dub' 版本化入库，同台词旧版本取消选中。"""
+    params = job.get("params") or {}
+    if not isinstance(params, dict):
+        raise PreflightError("invalid_params", "配音任务参数无效")
+    shot_id = params.get("shot_id")
+    storyboard_id = params.get("storyboard_id")
+    spec = params.get("spec") or {}
+    text = params.get("text") or ""
+    if not isinstance(shot_id, str) or not shot_id.strip() \
+            or not isinstance(storyboard_id, str) or not storyboard_id.strip():
+        raise PreflightError("missing_shot", "配音任务缺少镜头或分镜")
+    if not isinstance(spec, dict) or not spec:
+        raise PreflightError("missing_spec", "配音任务缺少声线方案")
+    if not isinstance(text, str) or not text.strip():
+        raise PreflightError("missing_text", "配音任务缺少台词")
+    raw_line_index = params.get("line_index", 0)
+    if isinstance(raw_line_index, bool):
+        raise PreflightError("invalid_line_index", "配音台词序号无效")
+    if isinstance(raw_line_index, int):
+        line_index = raw_line_index
+    elif isinstance(raw_line_index, str) and re.fullmatch(r"[0-9]+", raw_line_index.strip()):
+        line_index = int(raw_line_index.strip())
+    else:
+        raise PreflightError("invalid_line_index", "配音台词序号无效")
+    if line_index < 0:
+        raise PreflightError("invalid_line_index", "配音台词序号无效")
+
+    async with store.connection() as db:
+        project = await store._one(
+            db, "SELECT id FROM studio_projects WHERE id=? AND owner=? AND archived=0",
+            (job["project_id"], job["owner"]))
+        shot = await store._one(
+            db, "SELECT id FROM studio_shots WHERE id=? AND storyboard_id=? AND owner=? AND project_id=?",
+            (shot_id, storyboard_id, job["owner"], job["project_id"]))
+    if project is None:
+        raise PreflightError("project_unavailable", "项目不存在或已归档")
+    if shot is None:
+        raise PreflightError("shot_unavailable", "镜头不存在或不属于该项目")
+
+    engine = spec.get("engine")
+    try:
+        if engine == "cosyvoice":
+            raw = await _synthesize_cosy(text, voice=spec["voice"], rate=float(spec["rate"]),
+                                         pitch=float(spec["pitch"]))
+        elif engine == "doubao":
+            raw = await _synthesize_doubao(text, voice=spec["voice"], rate=float(spec["rate"]),
+                                           pitch=int(spec["pitch"]), direction=spec.get("direction") or "")
+        elif engine == "edge-tts":
+            raw = await _synthesize_edge(text, voice=spec["voice"], rate=spec["rate"], pitch=spec["pitch"])
+        else:
+            raise PreflightError("unknown_engine", "未知的配音引擎")
+    except PreflightError:
+        raise
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PreflightError("invalid_parameters", str(exc) or "配音参数无效") from exc
+    target_lufs = -16.0 if spec.get("role", "dialogue") == "dialogue" else -18.0
+    processed = await _process_voice(raw.audio, input_format=raw.audio_format, fx=spec.get("fx"),
+                                     target_lufs=target_lufs)
+    meta = {
+        "shot_id": shot_id, "storyboard_id": storyboard_id, "line_index": line_index,
+        "speaker": params.get("speaker") or "",
+        "speaker_item_id": params.get("speaker_item_id"),
+        "role": spec.get("role") or "dialogue", "text": text, "spec": spec,
+        "duration_s": processed.duration_s, "measured_lufs": processed.measured_lufs,
+        "sample_rate": processed.sample_rate, "mime_type": "audio/wav", "selected": True,
+    }
+    saved = None
+    async with store.connection() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        committed = False
+        try:
+            active = await store._one(
+                db, "SELECT id FROM studio_projects WHERE id=? AND owner=? AND archived=0",
+                (job["project_id"], job["owner"]))
+            if active is None:
+                raise PreflightError("project_unavailable", "项目不存在或已归档")
+            current_job = await store._get_job(db, job["id"], job["owner"])
+            if current_job is None or current_job.get("status") != "running" \
+                    or current_job.get("run_token") != token:
+                raise PreflightError("job_unavailable", "配音任务已不在运行中")
+            maximum = await store._one(db, """SELECT MAX(version_no) AS value FROM studio_assets
+                WHERE owner=? AND item_id=? AND role=?""", (job["owner"], shot_id, "dub"))
+            version_no = int((maximum or {}).get("value") or 0) + 1
+            saved = await _save_audio(job["project_id"], processed.wav)
+            asset = await store._create_asset(db, job["owner"], job["project_id"], {
+                **saved, "kind": "audio", "source": "generated", "item_id": shot_id,
+                "version_no": version_no, "role": "dub", "duration_s": processed.duration_s,
+                "has_audio": 1, "meta": meta,
+            })
+            old_rows = await store._many(db, """SELECT id, meta_json FROM studio_assets
+                WHERE owner=? AND project_id=? AND item_id=? AND role='dub' AND id<>?""",
+                (job["owner"], job["project_id"], shot_id, asset["id"]))
+            for row in old_rows:
+                raw_meta = row.get("meta_json")
+                if not isinstance(raw_meta, str):
+                    continue
+                try:
+                    old_meta = json.loads(raw_meta or "{}")
+                except (TypeError, ValueError):
+                    continue
+                if not isinstance(old_meta, dict):
+                    continue
+                if old_meta.get("line_index") != line_index:
+                    continue
+                if old_meta.get("selected") is False:
+                    continue
+                old_meta["selected"] = False
+                await db.execute(
+                    "UPDATE studio_assets SET meta_json=? WHERE id=? AND owner=?",
+                    (store._json(old_meta), row["id"], job["owner"]))
+            changed = await transition(db, current_job, "running", {
+                "status": "succeeded", "result_asset_id": asset["id"]}, run_token=token)
+            if not changed:
+                raise PreflightError("job_unavailable", "配音任务状态已变更")
+            await db.commit()
+            committed = True
+            return True
+        except BaseException:
+            if not committed:
+                await db.rollback()
+                if saved is not None and saved.get("rel_path") \
+                        and not await _asset_path_referenced(saved["rel_path"]):
+                    await _discard_file(saved["rel_path"])
+            raise
 
 
 async def _commit_image(job: dict, data: bytes, meta: dict) -> dict:
