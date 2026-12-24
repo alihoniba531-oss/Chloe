@@ -7,6 +7,7 @@ import { Trash2, LogOut } from "lucide-react";
 import Glaze from "@/components/Glaze";
 import InkLandscape from "@/components/InkLandscape";
 import { useTheme } from "@/lib/useTheme";
+import { THEMES, getThemeDefinition, type ThemeId } from "@/lib/themes";
 import { apiFetch, clearAuth, getUsername, setAuth } from "@/lib/auth";
 import { useAccountIdentity } from "@/lib/useAccountIdentity";
 import ChatModelSection from "@/components/ChatModelSection";
@@ -15,19 +16,19 @@ import { useConfirm, useNotice } from "@/components/ConfirmDialog";
 
 import { API_BASE as API } from "@/lib/config";
 
-const appearanceOptions = [
-  { value: "system", label: "跟随系统" },
-  { value: "day", label: "昼　天青" },
-  { value: "night", label: "夜　建盏" },
-] as const;
-
 function SettingsContent() {
   const sp = useSearchParams();
   const embedded = sp?.get("embed") === "1";
   const username = useAccountIdentity();
   const confirm = useConfirm();
   const notice = useNotice();
-  const { appearance, setAppearance, solid, effectiveSolid, systemSolid, setSolid } = useTheme();
+  const { appearance, setAppearance, dark, theme, setTheme, solid, effectiveSolid, systemSolid, setSolid } = useTheme();
+  const activeTheme = getThemeDefinition(theme);
+  const appearanceOptions = [
+    { value: "system", label: "跟随系统" },
+    { value: "day", label: theme === "default" ? "昼　天青" : "昼　浅色" },
+    { value: "night", label: theme === "default" ? "夜　建盏" : "夜　深色" },
+  ] as const;
   const [allUsers, setAllUsers] = useState<string[]>([]);
   const [cleared, setCleared] = useState(false);
   const [clearError, setClearError] = useState("");
@@ -153,7 +154,7 @@ function SettingsContent() {
   };
 
   const sectionClass = "grid min-w-0 grid-cols-[160px_minmax(0,1fr)] gap-6 border-t border-[color:var(--carve)] py-[22px] shadow-[inset_0_1px_0_var(--etch)] mobile:grid-cols-1 mobile:gap-3";
-  const headingClass = "text-fs-16.5 font-medium tracking-[0.14em]";
+  const headingClass = "text-fs-16.5 tracking-[0.14em]";
 
   return (
     <div className={`relative flex h-dvh flex-col overflow-hidden ${!embedded ? "mobile:pb-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]" : ""}`}>
@@ -163,7 +164,7 @@ function SettingsContent() {
         <main className="flex min-w-0 flex-1 justify-center overflow-x-hidden overflow-y-auto p-3 mobile:p-3">
           <Glaze variant="panel" fur className="relative z-[1] box-border min-h-full w-full max-w-[712px] self-start rounded-[18px] px-12 pb-8 pt-7 mobile:px-6 mobile:pb-6 mobile:pt-5">
             <header>
-              <h1 className={`mt-[18px] text-fs-30 font-medium tracking-[0.24em]${embedded ? " sr-only" : ""}`}>设置</h1>
+              <h1 className={`mt-[18px] text-fs-30 tracking-[0.24em]${embedded ? " sr-only" : ""}`}>设置</h1>
               <p className="mt-2 text-fs-15 tracking-[0.04em] text-[color:var(--ink2)]">账号、外观、模型与数据。</p>
             </header>
 
@@ -210,7 +211,63 @@ function SettingsContent() {
                     {option.label}
                   </button>)}
                 </div>
-                <p className="mt-2.5 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">白天是汝窑的天青，夜里是建盏的黑釉。选择会记在这台设备上。</p>
+                <p className="mt-2.5 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">
+                  {theme === "default"
+                    ? "白天是汝窑的天青，夜里是建盏的黑釉。选择会记在这台设备上。"
+                    : `当前画境：${activeTheme.label}（${activeTheme.subtitle}）。选择会记在这台设备上。`}
+                </p>
+                <div className="mt-3.5 border-t border-[color:var(--carve)] pt-3.5 shadow-[inset_0_1px_0_var(--etch)]">
+                  <h3 className="text-fs-13 tracking-[0.08em] text-[color:var(--ink2)]">主题画境</h3>
+                  <div role="radiogroup" aria-label="主题画境" className="mt-2.5 grid grid-cols-3 gap-2.5 max-sm:grid-cols-2"
+                    onKeyDown={event => {
+                      const currentIndex = THEMES.findIndex(item => item.id === theme);
+                      const nextIndex = event.key === "ArrowRight" || event.key === "ArrowDown" ? (currentIndex + 1) % THEMES.length
+                        : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (currentIndex + THEMES.length - 1) % THEMES.length
+                        : event.key === "Home" ? 0 : event.key === "End" ? THEMES.length - 1 : -1;
+                      if (nextIndex < 0) return;
+                      event.preventDefault();
+                      const nextTheme: ThemeId = THEMES[nextIndex].id;
+                      setTheme(nextTheme);
+                      (event.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="radio"]')[nextIndex])?.focus();
+                    }}>
+                    {THEMES.map(item => {
+                      const selected = theme === item.id;
+                      const paper = dark ? item.darkPaper : item.lightPaper;
+                      const accent = dark ? item.darkAccent : item.lightAccent;
+                      return (
+                        <button key={item.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1}
+                          onClick={() => setTheme(item.id)}
+                          className={`min-w-0 w-full overflow-hidden rounded-[10px] border bg-[color:var(--tile)] text-left outline-offset-[-3px] ${selected ? "border-[color:var(--ink)]" : "border-[color:var(--rule2)]"}`}>
+                          <div className="relative aspect-[16/10] w-full overflow-hidden" aria-hidden="true"
+                            style={item.id === "default" ? { background: `linear-gradient(180deg, ${paper} 0%, ${paper} 60%, ${accent} 100%)` } : undefined}>
+                            {item.id === "default" ? (
+                              <>
+                                <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[58%]"
+                                  style={{ background: accent, opacity: 0.34, clipPath: "polygon(0 72%, 16% 44%, 32% 60%, 50% 26%, 68% 54%, 84% 36%, 100% 58%, 100% 100%, 0 100%)" }} />
+                                <span aria-hidden="true" className="absolute inset-x-0 bottom-0 h-[36%]"
+                                  style={{ background: accent, opacity: 0.6, clipPath: "polygon(0 64%, 14% 46%, 30% 68%, 48% 40%, 64% 64%, 82% 48%, 100% 70%, 100% 100%, 0 100%)" }} />
+                              </>
+                            ) : (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img src={dark ? item.darkPreview! : item.lightPreview!} alt="" loading="lazy" className="h-full w-full object-cover" />
+                            )}
+                            {selected && <span aria-hidden="true" className="absolute right-2 top-2 z-[1] h-2 w-2 rounded-full bg-[color:var(--seal)]" />}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+                            <span className="truncate text-fs-12 text-[color:var(--ink)]">{item.label}</span>
+                            <span className="flex shrink-0 items-center gap-1">
+                              <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full border border-[color:var(--rule2)]"
+                                style={{ background: paper }} />
+                              <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full border border-[color:var(--rule2)]"
+                                style={{ background: accent }} />
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-2.5 text-fs-12 leading-[1.85] text-[color:var(--ink2)]">点选即刻切换配色与背景；开启下方「素瓷」可隐藏壁纸并切回纯色底。</p>
+                </div>
                 <div className="mt-3.5 border-t border-[color:var(--carve)] pt-3.5 shadow-[inset_0_1px_0_var(--etch)]">
                   <div className="flex items-center justify-between gap-4">
                     <span id="solid-name" className="text-fs-15 tracking-[0.06em]">素瓷（减少透明度）</span>

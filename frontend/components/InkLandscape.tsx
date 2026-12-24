@@ -375,6 +375,10 @@ export default function InkLandscape({variant="page"}: {variant?:"chat"|"chat-mo
   if (variant === "chat") return <>
     <div aria-hidden="true" className="ink-landscape ink-landscape-chat"><div dangerouslySetInnerHTML={{__html:art.chat}} /></div>
     <div aria-hidden="true" className="ink-landscape ink-landscape-mobile"><div dangerouslySetInnerHTML={{__html:art.mobile}} /></div>
+    <div aria-hidden="true" className="gallery-backdrop gallery-backdrop-chat" />
   </>;
-  return <div aria-hidden="true" className="ink-landscape"><div dangerouslySetInnerHTML={{__html:art[variant === "chat-mobile" ? "mobile" : variant]}} /></div>;
+  return <>
+    <div aria-hidden="true" className="ink-landscape"><div dangerouslySetInnerHTML={{__html:art[variant === "chat-mobile" ? "mobile" : variant]}} /></div>
+    <div aria-hidden="true" className={`gallery-backdrop ${variant === "chat-mobile" ? "gallery-backdrop-chat" : "gallery-backdrop-hero"}`} />
+  </>;
 }

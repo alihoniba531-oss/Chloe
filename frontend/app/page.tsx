@@ -17,6 +17,7 @@ import DeskDock from "@/components/desk/DeskDock";
 import { useConversations } from "@/lib/useConversations";
 import { useStrawberryBalance } from "@/lib/useStrawberryBalance";
 import { useTheme } from "@/lib/useTheme";
+import { getThemeDefinition } from "@/lib/themes";
 import { formatChineseDate } from "@/lib/chineseDate";
 import { formatBeijingDateLong, formatBeijingDateTime, beijingDateKey } from "@/lib/beijingTime";
 import { DEFAULT_IMAGE_MODEL, FALLBACK_IMAGE_MODELS } from "@/lib/imageModels";
@@ -479,7 +480,7 @@ function ChatModelFooter({ username, settingsOpen, chatMode, loading, balance }:
 export default function ChatPage() {
   const confirm = useConfirm();
   const notice = useNotice();
-  const { dark, toggleTheme } = useTheme();
+  const { dark, toggleTheme, theme } = useTheme();
   // ---- core chat state ----
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [input, setInput] = useState("");
@@ -2678,7 +2679,15 @@ export default function ChatPage() {
                   className="chip max-md:h-10 max-md:w-10 max-md:justify-center max-md:px-0"
                   aria-label={dark ? "切换浅色" : "切换深色"}
                   title={dark ? "切换浅色" : "切换深色"}
-                  onClick={() => { toggleTheme(); showToast(dark ? "已切换至昼 · 天青" : "已切换至夜 · 建盏"); }}
+                  onClick={() => {
+                    toggleTheme();
+                    if (theme === "default") {
+                      showToast(dark ? "已切换至昼 · 天青" : "已切换至夜 · 建盏");
+                    } else {
+                      const name = getThemeDefinition(theme).label;
+                      showToast(dark ? `已切换至浅色 · ${name}` : `已切换至深色 · ${name}`);
+                    }
+                  }}
                 >
                   <span className="theme-day">夜</span><span className="theme-night">昼</span>
                 </button>
@@ -2690,6 +2699,7 @@ export default function ChatPage() {
                 </span>
               </div>
             </Glaze>
+            <span aria-hidden="true" className="gallery-reading-veil" />
             <div className="chat-message-layer absolute inset-0 flex flex-col [mask-image:var(--chat-message-mask)]">
               <ChatScrollArea ref={chatScrollRef} resetKey={`${username}:${currentConversation?.id ?? "loading"}`} renderLatestButton={false}
                 onLatestVisibilityChange={setShowLatestPill}>
