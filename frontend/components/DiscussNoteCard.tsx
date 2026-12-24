@@ -118,7 +118,10 @@ export default function DiscussNoteCard({ noteId, onOpenDiscuss }: DiscussNoteCa
 
   return <div className="ceramic-card w-[420px] max-w-full overflow-hidden">
     <div className="border-b px-4 py-3" style={{ borderColor: "var(--carve)" }}>
-      <p className="text-fs-15">给《{title}》的意见</p>
+      <div className="flex items-center gap-2">
+        <span className="card-glaze-dot" aria-hidden="true" />
+        <p className="text-fs-15">给《{title}》的意见</p>
+      </div>
       {group && <p className="mt-1 text-fs-12 text-[color:var(--ink2)]">{discussStatusLabel(group)}</p>}
     </div>
 

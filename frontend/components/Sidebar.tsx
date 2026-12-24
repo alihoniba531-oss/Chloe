@@ -132,7 +132,7 @@ export default function Sidebar({
     <svg width="30" height="30" viewBox="0 0 36 36" role="img" aria-label="Chloe"><circle cx="14" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.4"/><circle cx="22" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.4"/></svg>
     <nav className="mt-10 flex min-h-0 flex-1 flex-col items-center gap-2.5 overflow-y-auto [scrollbar-width:none]! [&::-webkit-scrollbar]:hidden!">
       {items.map(({href,label,active,callback,drawerActive,drawerId}) => {
-        const classes=cn("bookmark-nav flex min-h-16 w-10 items-center justify-center border-l-[1.5px] py-2.5 pl-[9px] text-fs-15 tracking-[.32em] [writing-mode:vertical-rl]",active ? "border-[color:var(--ink)] font-medium text-[color:var(--ink)]":"border-transparent text-[color:var(--ink2)] hover:text-[color:var(--ink)]");
+        const classes=cn("bookmark-nav flex min-h-16 w-10 items-center justify-center border-l-[1.5px] py-2.5 pl-[9px] text-fs-15 tracking-[.32em] [writing-mode:vertical-rl]",active ? "border-[color:var(--ink)] text-[color:var(--ink)]":"border-transparent text-[color:var(--ink2)] hover:text-[color:var(--ink)]");
         return callback ? <button key={href} type="button" onClick={callback} aria-expanded={drawerId ? !!drawerActive:undefined}
           aria-controls={drawerId} aria-current={active ? "page":undefined} className={classes} title={label}>{label}</button>
           : <Link key={href} href={href} aria-current={active ? "page":undefined} className={classes} title={label}>{label}</Link>;
@@ -150,7 +150,7 @@ export default function Sidebar({
   </aside>;
   const mobile = <nav aria-label="主导航" className={cn("mobile-tabbar fixed inset-x-0 bottom-0 z-[70] flex h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] items-start pb-[env(safe-area-inset-bottom)] md:hidden", shared && "border-t border-[color:var(--carve)]")}>
     {items.filter(item => item.href !== "/studio" && item.href !== "/discuss").map(({href,label,active,callback,drawerActive,drawerId}) => {
-      const classes=cn("flex h-[var(--tabbar-h)] min-w-0 flex-1 flex-col items-center justify-center gap-1.5 whitespace-nowrap text-fs-15 tracking-[.2em]",active ? "font-medium text-[color:var(--ink)]":"text-[color:var(--ink2)] hover:text-[color:var(--ink)]");
+      const classes=cn("flex h-[var(--tabbar-h)] min-w-0 flex-1 flex-col items-center justify-center gap-1.5 whitespace-nowrap text-fs-15 tracking-[.2em]",active ? "text-[color:var(--ink)]":"text-[color:var(--ink2)] hover:text-[color:var(--ink)]");
       const content=<><span aria-hidden="true" className={cn("h-[1.5px] w-4",active ? "bg-[color:var(--ink)]":"bg-transparent")}/>{label}</>;
       return callback ? <button key={href} type="button" onClick={callback} aria-expanded={drawerId ? !!drawerActive:undefined}
         aria-controls={drawerId} aria-current={active ? "page":undefined} className={classes} title={label}>{content}</button>

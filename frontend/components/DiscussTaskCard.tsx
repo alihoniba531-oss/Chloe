@@ -83,8 +83,9 @@ export default function DiscussTaskCard({ taskId, onOpenDiscuss }: DiscussTaskCa
 
   if (group) {
     return <div className="ceramic-card w-[340px] max-w-full overflow-hidden">
-      <div className="border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>
-        已建群《{group.title}》 · {discussStatusLabel(group)}
+      <div className="flex items-center gap-2 border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>
+        <span className="card-glaze-dot" aria-hidden="true" />
+        <span className="min-w-0 flex-1 break-words">已建群《{group.title}》 · {discussStatusLabel(group)}</span>
       </div>
       {onOpenDiscuss && <div className="px-4 pb-4 pt-3">
         <button
@@ -102,7 +103,10 @@ export default function DiscussTaskCard({ taskId, onOpenDiscuss }: DiscussTaskCa
   const suggestion = suggestionText(card.max_rounds, card.budget_strawberries);
 
   return <div className="ceramic-card w-[340px] max-w-full overflow-hidden">
-    <div className="border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>讨论群任务</div>
+    <div className="flex items-center gap-2 border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>
+      <span className="card-glaze-dot" aria-hidden="true" />
+      <span>讨论群任务</span>
+    </div>
     {excerpt && <p className="whitespace-pre-wrap break-words px-4 py-3 text-fs-13 text-[color:var(--ink2)]">{excerpt}</p>}
     {suggestion && <p className="px-4 pb-3 text-fs-13 text-[color:var(--ink2)]">{suggestion}</p>}
     {onOpenDiscuss && <div className="px-4 pb-4">

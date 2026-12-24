@@ -59,6 +59,7 @@ export type DeskDockProps = {
   onOpenNovelShelf: () => void;
   onOpenStudio: (projectId: string | null) => void;
   onOpenSettings: () => void;
+  workspaceNav?: ReactNode;
 };
 
 type ChapterDialogState = {
@@ -122,6 +123,7 @@ function DeskDockAccount({
   onOpenNovelShelf,
   onOpenStudio,
   onOpenSettings,
+  workspaceNav,
 }: DeskDockProps) {
   const [mode, setMode] = useState<DeskMode | null>(null);
   const modeReady = mode !== null;
@@ -1033,6 +1035,7 @@ function DeskDockAccount({
       sheetExpanded={sheetExpanded}
       onToggleSheet={() => setSheetExpanded(current => !current)}
       panelRef={panelRef}
+      workspaceNav={workspaceNav}
     >
       {content}
     </DeskFrame>

@@ -137,17 +137,28 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-dvh items-center overflow-x-hidden max-md:py-10 max-md:pb-[calc(40px+env(safe-area-inset-bottom))]">
+    <main className="relative flex min-h-dvh items-center overflow-x-hidden max-md:py-9 max-md:pb-[calc(36px+env(safe-area-inset-bottom))]">
       <InkLandscape variant="login" />
-      <section className="relative z-[1] box-border w-[560px] max-w-full pb-[72px] pl-[168px] pr-8 max-md:w-full max-md:min-w-0 max-md:px-8 max-md:pb-0">
-        <div>
-          <Seal variant="brand" size={56} />
-          <h1 className="mt-11 text-fs-76 font-light leading-none tracking-[0.01em] max-md:mt-7">Chloe</h1>
-          <p className="mt-[22px] text-fs-22 leading-[1.6] tracking-[0.16em] text-[color:var(--ink2)] max-md:text-fs-18">每个人自己的分身。</p>
-          <Signal mode="idle" className="mt-3 h-[22px]" />
-        </div>
+      <div className="relative z-[1] mx-auto flex w-full max-w-[1360px] items-center justify-between gap-10 px-[88px] pl-[148px] max-md:justify-center max-md:px-6">
+        <section className="w-[440px] max-w-full">
+          <div>
+            <div className="flex items-center gap-3.5">
+              <Seal variant="brand" size={48} />
+              <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+                <circle cx="14" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.3" />
+                <circle cx="22" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.3" />
+              </svg>
+              <div className="flex flex-col gap-0.5 text-fs-12 tracking-[0.16em] text-[color:var(--ink2)]">
+                <span>天青建盏</span>
+                <span>静默同行</span>
+              </div>
+            </div>
+            <h1 className="mt-8 text-fs-76 font-light leading-none tracking-[0.01em] max-md:mt-6 max-md:text-fs-46">Chloe</h1>
+            <p className="mt-[18px] text-fs-22 leading-[1.6] tracking-[0.16em] text-[color:var(--ink2)] max-md:text-fs-18">每个人自己的分身。</p>
+            <Signal mode="idle" className="my-3.5 h-[22px]" />
+          </div>
 
-        <Glaze variant="panel" fur className="relative z-[2] -ml-9 mt-[18px] w-[calc(100%+72px)] max-w-[452px] rounded-[18px] px-9 py-[30px] max-md:-ml-4 max-md:w-[calc(100%+32px)] max-md:px-5 max-md:py-6">
+          <Glaze variant="panel" fur className="relative z-[2] w-full rounded-[18px] px-8 py-7 max-md:px-5 max-md:py-6">
           <div className="flex flex-col gap-8">
             {step === "invite" ? (
               <>
@@ -245,40 +256,43 @@ export default function LoginPage() {
 
             <p className="-mt-1 text-fs-13 leading-[1.9] tracking-normal text-[color:var(--ink2)]">内测阶段凭邀请码进入。登录即同意用户协议，新用户赠送 <span className="readout">200</span> 颗草莓。</p>
           </div>
-        </Glaze>
+          </Glaze>
 
-        {/* 开发测试入口（仅本地 dev 构建可见，生产 build 时自动消失） */}
-        {process.env.NODE_ENV !== "production" && (
-          <div className="mt-6 space-y-2 border-t border-[color:var(--carve)] pt-3">
-            {!showTest ? (
-              <button
-                onClick={() => setShowTest(true)}
-                className="btn btn-quiet w-full"
-              >
-                开发测试入口（跳过登录）
-              </button>
-            ) : (
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  placeholder="测试用户名（默认 tester）"
-                  value={testUser}
-                  onChange={e => setTestUser(e.target.value)}
-                  onKeyDown={e => e.key === "Enter" && handleTestLogin()}
-                  className="h-[44px] w-full rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3 text-fs-16.5 outline-none placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50"
-                />
+          {/* 开发测试入口（仅本地 dev 构建可见，生产 build 时自动消失） */}
+          {process.env.NODE_ENV !== "production" && (
+            <div className="mt-6 space-y-2 border-t border-[color:var(--carve)] pt-3">
+              {!showTest ? (
                 <button
-                  onClick={handleTestLogin}
-                  disabled={loading}
+                  onClick={() => setShowTest(true)}
                   className="btn btn-quiet w-full"
                 >
-                  {loading ? "进入中…" : "以测试身份进入"}
+                  开发测试入口（跳过登录）
                 </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+              ) : (
+                <div className="space-y-2">
+                  <input
+                    type="text"
+                    placeholder="测试用户名（默认 tester）"
+                    value={testUser}
+                    onChange={e => setTestUser(e.target.value)}
+                    onKeyDown={e => e.key === "Enter" && handleTestLogin()}
+                    className="h-[44px] w-full rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3 text-fs-16.5 outline-none placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50"
+                  />
+                  <button
+                    onClick={handleTestLogin}
+                    disabled={loading}
+                    className="btn btn-quiet w-full"
+                  >
+                    {loading ? "进入中…" : "以测试身份进入"}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <aside aria-hidden="true" className="hidden pb-[60px] text-fs-15 leading-[2.4] tracking-[0.42em] text-[color:var(--ink2)] [writing-mode:vertical-rl] md:block">气韵生动 · 器为神用</aside>
+      </div>
     </main>
   );
 }

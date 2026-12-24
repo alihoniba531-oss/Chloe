@@ -50,7 +50,11 @@ export default function NovelDraftCard({ draftId, onOpenNovel }: NovelDraftCardP
   const title = draft.title.trim() || "未命名小说";
   if (draft.novel_id) {
     return <div className="ceramic-card w-[340px] max-w-full overflow-hidden">
-      <div className="border-b px-4 py-3 text-fs-15 font-medium" style={{ borderColor: "var(--carve)" }}>已建书《{title}》</div>
+      <div className="flex items-center gap-2 border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>
+        <span className="card-glaze-dot" aria-hidden="true" />
+        <span className="min-w-0 flex-1 break-words">已建书《{title}》</span>
+        <span className="tag">已建书</span>
+      </div>
       {onOpenNovel && <div className="px-4 pb-4 pt-3">
         <button type="button" onClick={() => onOpenNovel("/novels/" + draft.novel_id + "?embed=1")} className="btn btn-primary min-h-10">打开</button>
       </div>}
@@ -59,7 +63,11 @@ export default function NovelDraftCard({ draftId, onOpenNovel }: NovelDraftCardP
 
   const excerpt = draft.seed_idea.length > 80 ? `${draft.seed_idea.slice(0, 80)}…` : draft.seed_idea;
   return <div className="ceramic-card w-[340px] max-w-full overflow-hidden">
-    <div className="border-b px-4 py-3 text-fs-15 font-medium" style={{ borderColor: "var(--carve)" }}>书斋草稿 · 《{title}》</div>
+    <div className="flex items-center gap-2 border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>
+      <span className="card-glaze-dot" aria-hidden="true" />
+      <span className="min-w-0 flex-1 break-words">书斋草稿 · 《{title}》</span>
+      <span className="tag">待确认</span>
+    </div>
     {excerpt && <p className="break-words px-4 py-3 text-fs-13 text-[color:var(--ink2)]">{excerpt}</p>}
     {onOpenNovel && <div className="px-4 pb-4">
       <button type="button" onClick={() => onOpenNovel("/novels/new?embed=1&draft=" + draft.id)} className="btn btn-primary min-h-10">去书斋建书</button>

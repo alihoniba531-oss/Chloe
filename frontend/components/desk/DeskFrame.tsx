@@ -26,6 +26,7 @@ export type DeskFrameProps = {
   sheetExpanded: boolean;
   onToggleSheet: () => void;
   panelRef: Ref<HTMLElement>;
+  workspaceNav?: ReactNode;
   children: ReactNode;
 };
 
@@ -50,6 +51,7 @@ export default function DeskFrame({
   sheetExpanded,
   onToggleSheet,
   panelRef,
+  workspaceNav,
   children,
 }: DeskFrameProps) {
   const [entered, setEntered] = useState(false);
@@ -176,6 +178,9 @@ export default function DeskFrame({
       className={`drawer-panel ${panelClass}`}
       style={panelStyle}
     >
+      {workspaceNav && mode !== "sheet" && (
+        <div className="shrink-0 border-b border-[color:var(--rule)] px-4 py-2">{workspaceNav}</div>
+      )}
       <div className={headerClass}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-fs-12 text-[color:var(--ink2)]">案头</span>

@@ -160,7 +160,7 @@ export default function GeneratedImage({ imageUrl, width, height, model, variant
       </div>
       {!isReference && onEdit && <button type="button" onClick={selectForEdit} disabled={editDisabled || !loaded || !!previewError}
         title={editDisabled ? editDisabledReason || "请等待当前操作完成，并移除待发送图片后再选择" : "选择这张图作为参考，输入希望修改的地方"}
-        className={cn("btn btn-quiet h-7 w-full rounded-none border-x-0 border-b-0 border-t px-2.5 text-fs-12 max-md:h-10", editSelected ? "font-medium text-[color:var(--ink)]" : "disabled:opacity-40")}
+        className={cn("btn btn-quiet h-7 w-full rounded-none border-x-0 border-b-0 border-t px-2.5 text-fs-12 max-md:h-10", editSelected ? "border-[color:var(--ink)] text-[color:var(--ink)]" : "disabled:opacity-40")}
         style={{ borderColor: "var(--carve)" }}>
         <PencilLine size={12} />{editLabel}
       </button>}
@@ -174,7 +174,7 @@ export default function GeneratedImage({ imageUrl, width, height, model, variant
             <div className="flex items-center gap-3">
               {!isReference && onEdit && <button type="button" onClick={selectForEdit} disabled={editDisabled || !loaded || !!previewError}
                 title={editDisabledReason}
-                className={cn("btn btn-quiet h-7 px-2.5 text-fs-12 max-md:h-10", editSelected && "font-medium text-[color:var(--ink)]")}><PencilLine size={14} />{editLabel}</button>}
+                className={cn("btn btn-quiet h-7 px-2.5 text-fs-12 max-md:h-10", editSelected && "text-[color:var(--ink)]")}><PencilLine size={14} />{editLabel}</button>}
               <button type="button" onClick={download} className="btn btn-quiet h-7 px-2.5 text-fs-12 max-md:h-10"><Download size={14} />下载图片</button>
               <button type="button" autoFocus aria-label="关闭图片预览" onClick={() => setExpanded(false)} className="btn btn-quiet h-7 w-7 px-0 max-md:h-10 max-md:w-10"><X size={18} /></button>
             </div>

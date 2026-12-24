@@ -149,7 +149,10 @@ export function ChatCard(props: ChatCardProps) {
     if (card.error) return <p role="alert" className="ceramic-card max-w-full break-words p-4 text-fs-13 text-[color:var(--seal)]">{typeof card.error === "string" ? card.error : card.points.join("\n") || "工作室项目建立失败。"}</p>;
     const safeUrl = typeof card.url === "string" && card.url.startsWith("/studio/") && card.url.length > 8 && !/[^A-Za-z0-9/_-]/.test(card.url) ? card.url : null;
     return <div className="ceramic-card w-[340px] max-w-full overflow-hidden">
-      <div className="border-b px-4 py-3 text-fs-15 font-medium" style={{ borderColor: "var(--carve)" }}>{card.source || "短片工作室"}</div>
+      <div className="flex items-center gap-2 border-b px-4 py-3 text-fs-15" style={{ borderColor: "var(--carve)" }}>
+        <span className="card-glaze-dot" aria-hidden="true" />
+        <span>{card.source || "短片工作室"}</span>
+      </div>
       <ul className="space-y-2 px-4 py-3 text-fs-15">{card.points.map((point, index) => <li key={index} className="break-words">{point}</li>)}</ul>
       {safeUrl && <div className="px-4 pb-4"><a href={safeUrl} className="btn btn-primary min-h-10">打开工作室</a></div>}
     </div>;
@@ -163,11 +166,27 @@ export function ChatCard(props: ChatCardProps) {
       return (
         <div className="ceramic-card w-[320px] max-w-full overflow-hidden">
           <div className="flex items-center justify-between border-b px-3.5 py-2 text-fs-12" style={{ borderColor: "var(--carve)" }}>
-            <b className="font-medium">天气</b>
-            <span className="text-[color:var(--ink2)]">{w.location}</span>
+            <span className="flex items-center gap-2">
+              <span className="card-glaze-dot" aria-hidden="true" />
+              <span>天气</span>
+            </span>
+            <span className="tag">{w.location}</span>
           </div>
           <div className="flex items-center gap-3.5 px-3.5 py-3">
-            {temperature && <span className="readout" style={{ fontSize: "var(--fs-30)", color: "var(--ink)" }}>{temperature}</span>}
+            {temperature && (
+              <span
+                className="temp-range readout"
+                style={{ fontSize: "var(--fs-30)", color: "var(--ink)" }}
+                aria-label={`${first.low} 至 ${first.high} 摄氏度`}
+              >
+                <span className="sr-only">{temperature}</span>
+                <span aria-hidden="true" className="inline-flex items-center">
+                  <span>{first.low}<span className="temp-deg">°</span></span>
+                  <span className="temp-dash" />
+                  <span>{first.high}<span className="temp-deg">°</span></span>
+                </span>
+              </span>
+            )}
             <div>
               <div className="text-fs-12 text-[color:var(--ink2)]">{weatherDayLabel(first)}</div>
               <div>{weatherCondition(first)}</div>
@@ -175,13 +194,29 @@ export function ChatCard(props: ChatCardProps) {
             </div>
           </div>
           {w.forecast.length > 1 && <div className="grid grid-cols-3 border-t" style={{ borderColor: "var(--carve)" }}>
-            {w.forecast.slice(1, 4).map((f, i) => (
-              <div key={i} className="flex flex-col gap-0.5 px-3.5 py-2 text-fs-12 text-[color:var(--ink2)]" style={{ borderLeft: i > 0 ? "1px solid var(--carve)" : undefined }}>
-                <span>{weatherDayLabel(f)}</span>
-                <span>{weatherCondition(f)}</span>
-                {weatherTemperature(f) && <span className="readout" style={{ color: "var(--ink)" }}>{weatherTemperature(f)}</span>}
-              </div>
-            ))}
+            {w.forecast.slice(1, 4).map((f, i) => {
+              const temp = weatherTemperature(f);
+              return (
+                <div key={i} className="flex flex-col gap-0.5 px-3.5 py-2 text-fs-12 text-[color:var(--ink2)]" style={{ borderLeft: i > 0 ? "1px solid var(--carve)" : undefined }}>
+                  <span>{weatherDayLabel(f)}</span>
+                  <span>{weatherCondition(f)}</span>
+                  {temp && (
+                    <span
+                      className="temp-range readout"
+                      style={{ color: "var(--ink)" }}
+                      aria-label={`${f.low} 至 ${f.high} 摄氏度`}
+                    >
+                      <span className="sr-only">{temp}</span>
+                      <span aria-hidden="true" className="inline-flex items-center">
+                        <span>{f.low}<span className="temp-deg">°</span></span>
+                        <span className="temp-dash temp-dash-sm" />
+                        <span>{f.high}<span className="temp-deg">°</span></span>
+                      </span>
+                    </span>
+                  )}
+                </div>
+              );
+            })}
           </div>}
         </div>
       );
@@ -207,8 +242,9 @@ export function ChatCard(props: ChatCardProps) {
           )}
         >
           <div className="flex items-center gap-1.5 border-b px-4 pb-2 pt-3" style={{ borderColor: "var(--carve)" }}>
+            <span className="card-glaze-dot" aria-hidden="true" />
             <Globe size={12} style={{ color: "var(--ink)" }} />
-            <span className="text-fs-11 font-medium text-[color:var(--ink2)]">
+            <span className="text-fs-11 text-[color:var(--ink2)]">
               {cardData.subtype === "web_sources" ? "联网搜索" : cardData.source || "网页"}
             </span>
             {cardData.subtype !== "web_sources" && safeSources.length === 0 && cardData.url && (

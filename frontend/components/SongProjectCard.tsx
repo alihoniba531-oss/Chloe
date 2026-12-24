@@ -31,8 +31,11 @@ function SongCardShell({ title, children }: { title: string; children: ReactNode
         className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-3"
         style={{ borderColor: "var(--carve)" }}
       >
-        <span className="min-w-0 break-words text-fs-15 text-[color:var(--ink)]">
-          {title ? `写歌 ·《${title}》` : "写歌"}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="card-glaze-dot" aria-hidden="true" />
+          <span className="min-w-0 break-words text-fs-15 text-[color:var(--ink)]">
+            {title ? `写歌 ·《${title}》` : "写歌"}
+          </span>
         </span>
         <span className="tag shrink-0 text-fs-12">AI 生成</span>
       </div>

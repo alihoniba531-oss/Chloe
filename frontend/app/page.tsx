@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Glaze from "@/components/Glaze";
 import InkLandscape from "@/components/InkLandscape";
 import Seal from "@/components/Seal";
-import Sidebar from "@/components/Sidebar";
+import ChatMobileNav from "@/components/ChatMobileNav";
 import ChatBubble, { type Message, type CardData, type WeatherForecastDay, type ImageAspectRatio, type ImageModelId, type ImageGenerationRetry } from "@/components/ChatBubble";
 import { useConfirm, useNotice } from "@/components/ConfirmDialog";
 import GeneratedImage from "@/components/GeneratedImage";
@@ -15,6 +15,8 @@ import MyAgentWorkspace from "@/components/MyAgentWorkspace";
 import AgentExchangeWorkspace from "@/components/AgentExchangeWorkspace";
 import DeskDock from "@/components/desk/DeskDock";
 import { useConversations } from "@/lib/useConversations";
+import { useStrawberryBalance } from "@/lib/useStrawberryBalance";
+import { useTheme } from "@/lib/useTheme";
 import { formatChineseDate } from "@/lib/chineseDate";
 import { formatBeijingDateLong, formatBeijingDateTime, beijingDateKey } from "@/lib/beijingTime";
 import { DEFAULT_IMAGE_MODEL, FALLBACK_IMAGE_MODELS } from "@/lib/imageModels";
@@ -22,7 +24,7 @@ import ComposerImageMenu from "@/components/ComposerImageMenu";
 import VoiceButton from "@/components/VoiceButton";
 import {
   Volume2, VolumeX, ChevronDown, ChevronRight,
-  Trash2, X, Clock, Sparkles, PencilLine, ArrowLeft, ArrowRight, PanelLeft, AudioLines, ArrowDown, ScrollText,
+  Trash2, X, Clock, Sparkles, PencilLine, ArrowLeft, ArrowRight, PanelLeft, AudioLines, ArrowDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, getUsername as readStoredUsername } from "@/lib/auth";
@@ -229,7 +231,7 @@ function MiniCloudCard({
           {match.interest_topic && (
             <p className="text-fs-11 text-[color:var(--ink2)] mb-1">
               因为聊到{" "}
-              <span className="text-[color:var(--ink2)] font-medium">「{match.interest_topic}」</span>
+              <span className="text-[color:var(--ink2)]">「{match.interest_topic}」</span>
             </p>
           )}
           <p className="text-fs-11 text-[color:var(--ink2)] leading-snug line-clamp-2">
@@ -477,6 +479,7 @@ function ChatModelFooter({ username, settingsOpen, chatMode, loading, balance }:
 export default function ChatPage() {
   const confirm = useConfirm();
   const notice = useNotice();
+  const { dark, toggleTheme } = useTheme();
   // ---- core chat state ----
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [input, setInput] = useState("");
@@ -490,7 +493,23 @@ export default function ChatPage() {
   const [settingsTab, setSettingsTab] = useState<"settings" | "profile">("settings");
   const [conversationPickerOpen, setConversationPickerOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
-  const [strawberryBalance, setStrawberryBalance] = useState<number | null>(null);
+  const strawberryBalance = useStrawberryBalance();
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+  const [composerCited, setComposerCited] = useState(false);
+  const citedTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    if (citedTimerRef.current !== null) window.clearTimeout(citedTimerRef.current);
+  }, []);
   const conversationListButtonRef = useRef<HTMLButtonElement>(null);
   const conversationDialogRef = useRef<HTMLDivElement>(null);
   const restoreConversationFocusRef = useRef(true);
@@ -594,17 +613,6 @@ export default function ChatPage() {
     const dialog = conversationDialogRef.current;
     const trigger = conversationListButtonRef.current;
     if (!dialog) return;
-    const mobileBreakpoint = window.matchMedia("(width < 1024px)");
-    const onBreakpointChange = () => {
-      if (mobileBreakpoint.matches) return;
-      restoreConversationFocusRef.current = false;
-      setConversationPickerOpen(false);
-    };
-    mobileBreakpoint.addEventListener("change", onBreakpointChange);
-    if (!mobileBreakpoint.matches) {
-      onBreakpointChange();
-      return () => mobileBreakpoint.removeEventListener("change", onBreakpointChange);
-    }
     (dialog.querySelector<HTMLElement>('button:not([disabled])') ?? dialog).focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -624,7 +632,6 @@ export default function ChatPage() {
     document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
-      mobileBreakpoint.removeEventListener("change", onBreakpointChange);
       if (restoreConversationFocusRef.current) trigger?.focus();
     };
   }, [conversationPickerOpen]);
@@ -751,8 +758,15 @@ export default function ChatPage() {
   }, []);
   const askFromDesk = useCallback((prefix: string) => {
     setInput(current => current.trim() ? `${prefix}${current}` : prefix);
+    setComposerCited(true);
+    if (citedTimerRef.current !== null) window.clearTimeout(citedTimerRef.current);
+    citedTimerRef.current = window.setTimeout(() => {
+      setComposerCited(false);
+      citedTimerRef.current = null;
+    }, 900);
+    showToast("已引用至输入栏");
     requestAnimationFrame(() => textareaRef.current?.focus());
-  }, []);
+  }, [showToast]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const referenceFileInputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
@@ -2502,37 +2516,30 @@ export default function ChatPage() {
     </div>
   );
 
+  const desktopWorkspaceNav = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button type="button" className={cn("chip", agentOpen && "chip-on")} aria-controls="agent-drawer" aria-expanded={agentOpen} onClick={() => toggleDrawer("agent")}>分身</button>
+      <button type="button" className={cn("chip", exchangeOpen && "chip-on")} aria-controls="exchange-drawer" aria-expanded={exchangeOpen} onClick={() => toggleDrawer("exchange")}>广场</button>
+      <button type="button" className={cn("chip", plazaOpen && "chip-on")} aria-controls="plaza-drawer" aria-expanded={plazaOpen} onClick={() => toggleDrawer("plaza")}>世界</button>
+      <button type="button" className={cn("chip", novelOpen && "chip-on")} aria-controls="novel-drawer" aria-expanded={novelOpen} onClick={() => toggleDrawer("novel")}>书斋</button>
+      {studioAllowed && (
+        <button type="button" className={cn("chip", studioOpen && "chip-on")} aria-controls="studio-drawer" aria-expanded={studioOpen} onClick={() => { if (studioAllowed) toggleDrawer("studio"); }}>工作室</button>
+      )}
+      {discussAllowed && (
+        <button type="button" className={cn("chip", discussOpen && "chip-on")} aria-controls="discuss-drawer" aria-expanded={discussOpen} onClick={() => { if (discussAllowed) toggleDrawer("discuss"); }}>讨论群</button>
+      )}
+      <button type="button" className={cn("chip", settingsOpen && "chip-on")} aria-controls="settings-drawer" aria-expanded={settingsOpen} onClick={() => toggleDrawer("settings")}>设置</button>
+    </div>
+  );
+
   return (
     <div className="chat-shell relative flex flex-col h-dvh overflow-clip">
       <InkLandscape variant="chat" />
-      <Glaze variant="panel" fur className="chat-left-material fixed bottom-3 left-3 top-3 z-[1] w-[calc(var(--rail-w)+288px-12px)] max-lg:w-[calc(var(--rail-w)-12px)] max-md:hidden" />
       <div className="flex flex-1 min-h-0 relative">
-        {/* ── bookmark navigation ── */}
-        <Sidebar
-          onChatClick={closeDrawer}
-          onAgentClick={() => toggleDrawer("agent")}
-          agentActive={agentOpen}
-          onExchangeClick={() => toggleDrawer("exchange")}
-          exchangeActive={exchangeOpen}
-          onPlazaClick={() => toggleDrawer("plaza")}
-          plazaActive={plazaOpen}
-          onSettingsClick={() => toggleDrawer("settings")}
-          settingsActive={settingsOpen}
-          onNovelClick={() => toggleDrawer("novel")}
-          novelActive={novelOpen}
-          onStudioClick={() => { if (studioAllowed) toggleDrawer("studio"); }}
-          studioActive={studioOpen}
-          studioAccessAllowed={studioAllowed}
-          onDiscussClick={() => { if (discussAllowed) toggleDrawer("discuss"); }}
-          discussActive={discussOpen}
-          discussAccessAllowed={discussAllowed}
-          onBalanceChange={setStrawberryBalance}
-        />
-
         {/* ── history slide-out drawer ── */}
         {showHistory && (
         <Glaze variant="panel"
-          className="absolute left-[calc(var(--rail-w)+12px)] top-3 bottom-3 w-64 z-50 flex flex-col glaze-slide-in max-md:left-0 max-md:top-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] max-md:w-[min(85vw,320px)] max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]"
+          className="absolute left-3 top-3 bottom-3 w-64 z-50 flex flex-col glaze-slide-in max-md:left-0 max-md:top-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] max-md:w-[min(85vw,320px)] max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]"
           style={{ borderRight: "1px solid var(--rule)", boxShadow: "8px 0 32px var(--drop)" }}
         >
           <>
@@ -2567,7 +2574,7 @@ export default function ChatPage() {
                             {msgs.map((msg, idx2) => (
                               <div key={`${msg.id}-${idx2}`} className="flex flex-col gap-0.5">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="text-fs-11 font-medium text-[color:var(--ink2)]">{msg.role === "assistant" ? agent?.display_name || "我的分身" : "我"}</span>
+                                  <span className="text-fs-11 text-[color:var(--ink2)]">{msg.role === "assistant" ? agent?.display_name || "我的分身" : "我"}</span>
                                   <span className="text-fs-11 text-[color:var(--ink2)]">{formatBeijingDateTime(msg.timestamp)}</span>
                                 </div>
                                 <p className="text-fs-11 text-[color:var(--ink2)] leading-relaxed line-clamp-2">{msg.content}</p>
@@ -2586,53 +2593,62 @@ export default function ChatPage() {
 
         {/* ── subtle backdrop behind drawer (does NOT cover sidebar) */}
         {showHistory && (
-          <div className="absolute left-[var(--rail-w)] top-0 bottom-0 right-0 z-40 bg-[color:var(--scrim)] transition-opacity max-md:left-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]" onClick={() => setShowHistory(false)} />
+          <div className="absolute left-0 top-0 bottom-0 right-0 z-40 bg-[color:var(--scrim)] transition-opacity max-md:left-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]" onClick={() => setShowHistory(false)} />
         )}
 
         <div className="flex flex-1 min-w-0 min-h-0">
-          <ConversationPicker {...conversationPickerProps} glazed={false} className="relative z-[2] my-3 h-[calc(100%-24px)]! max-lg:hidden" />
-
           {conversationPickerOpen && <>
-            <div className="fixed left-[var(--rail-w)] right-0 top-0 bottom-0 z-[61] bg-[color:var(--scrim)] lg:hidden max-md:left-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]" onClick={() => setConversationPickerOpen(false)} aria-hidden="true" />
+            <div className="fixed left-0 right-0 top-0 bottom-0 z-[61] bg-[color:var(--scrim)] max-md:left-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]" onClick={() => setConversationPickerOpen(false)} aria-hidden="true" />
             <div id="conversation-picker-dialog" ref={conversationDialogRef} role="dialog" aria-modal="true" aria-label="对话列表" tabIndex={-1}
-              className="chat-conversation-modal fixed left-[calc(var(--rail-w)+12px)] top-3 bottom-3 z-[62] w-[min(85vw,320px)] glaze-slide-in outline-none lg:hidden max-md:left-0 max-md:top-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]">
+              className="chat-conversation-modal fixed left-3 top-3 bottom-3 z-[62] w-[min(85vw,320px)] glaze-slide-in outline-none max-md:left-0 max-md:top-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] max-md:rounded-none max-md:pt-[env(safe-area-inset-top)]">
               <ConversationPicker {...conversationPickerProps} />
             </div>
           </>}
 
           <div className="relative z-[1] flex-1 min-w-0" data-chat-panel style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}>
+            <aside className={cn("desk-edge glaze glaze-slab max-md:hidden", (deskOpen || anyDrawerOpen) && "hidden")} style={{ background: "var(--glass2)", backdropFilter: "var(--bd-strong)", WebkitBackdropFilter: "var(--bd-strong)" }}>
+              <button type="button" onClick={() => setDeskOpenPersisted(!deskOpen)} aria-label="案头" aria-pressed={deskOpen} aria-controls="desk-panel" className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-fs-13 text-[color:var(--ink2)] hover:text-[color:var(--ink)]">
+                <span className="h-[5px] w-[5px] rounded-full bg-[color:var(--seal)]" aria-hidden="true" />
+                <span>案</span>
+                <span>头</span>
+                <span aria-hidden="true" className="text-fs-12 leading-none">‹</span>
+              </button>
+            </aside>
             <Glaze as="header" variant="strip"
-              className="chat-header absolute left-3 right-3 top-3 z-[2] grid h-16 grid-cols-[minmax(0,auto)_minmax(48px,1fr)_auto] items-center gap-6 rounded-[16px] px-6 max-md:inset-x-0 max-md:top-0 max-md:h-[calc(94px+env(safe-area-inset-top))] max-md:grid-cols-[minmax(0,1fr)_auto] max-md:grid-rows-[50px_24px] max-md:gap-0 max-md:rounded-none max-md:px-2 max-md:pt-[calc(6px+env(safe-area-inset-top))] max-md:pb-3.5"
+              className={cn("chat-header absolute left-3 right-3 top-3 z-[2] grid h-[52px] grid-cols-[auto_minmax(60px,1fr)_auto] items-center gap-4 rounded-[14px] px-4 max-md:inset-x-0 max-md:top-0 max-md:flex max-md:h-[calc(48px+env(safe-area-inset-top))] max-md:items-center max-md:justify-between max-md:gap-1 max-md:rounded-none max-md:pl-1.5 max-md:pr-2.5 max-md:pt-[env(safe-area-inset-top)] max-md:pb-0", (voiceOn || handsFree) && "chat-header-live")}
             >
-              <div className="flex min-w-0 items-center gap-3 max-md:gap-2">
+              <div className="flex min-w-0 items-center gap-2 max-md:gap-1">
+                <svg width="24" height="24" viewBox="0 0 36 36" aria-hidden="true" className="shrink-0 max-md:hidden">
+                  <circle cx="14" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.3" />
+                  <circle cx="22" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.3" />
+                </svg>
                 <button ref={conversationListButtonRef} type="button" aria-label="对话列表" aria-expanded={conversationPickerOpen} aria-controls={conversationPickerOpen ? "conversation-picker-dialog" : undefined}
-                  onClick={() => { restoreConversationFocusRef.current = true; setConversationPickerOpen(true); }} className="btn btn-quiet hidden h-10 w-10 shrink-0 px-0 max-lg:inline-flex">
-                  <PanelLeft size={20} />
+                  onClick={() => { restoreConversationFocusRef.current = true; setConversationPickerOpen(true); }} className="btn btn-quiet h-10 shrink-0 gap-1.5 px-2 text-fs-12 max-md:w-10 max-md:justify-center max-md:px-0">
+                  <PanelLeft size={18} className="md:hidden" /><span className="max-md:hidden">对话</span>
                 </button>
-                {!anyDrawerOpen && <Seal variant="agent" avatar={agent?.avatar_emoji} size={36} className="max-md:w-7 max-md:h-7" />}
-                <div className="min-w-0">
-                  <div className="truncate text-fs-18 font-medium max-md:text-fs-16.5">{agent?.display_name || "我的分身"}</div>
-                  <div className="flex gap-2 whitespace-nowrap text-fs-12 text-[color:var(--ink2)] max-lg:hidden"><span>AI 分身</span><span aria-hidden="true" className="h-3 border-l border-[color:var(--rule2)]" /><span>仅你可见</span></div>
-                </div>
+                <span aria-hidden="true" className="h-3.5 w-px bg-[color:var(--rule2)] max-md:hidden" />
+                <button type="button" onClick={() => toggleDrawer("agent")} aria-label="打开分身管理"
+                  className="flex min-w-0 items-center gap-2 rounded-[10px] px-1 py-1 text-left">
+                  <Seal variant="agent" avatar={agent?.avatar_emoji} size={28} className="max-md:w-[26px] max-md:h-[26px]" />
+                  <span className="truncate text-fs-18 max-md:text-fs-16.5">{agent?.display_name || "我的分身"}</span>
+                </button>
               </div>
-              <Signal mode={signalMode} className="max-md:col-span-2 max-md:row-start-2 max-md:h-6" />
-              <div className="flex items-center gap-2 max-md:col-start-2 max-md:row-start-1 max-md:shrink-0 max-md:gap-1">
-                <span className="flex items-center gap-2 text-fs-12 text-[color:var(--ink2)]">
-                  <span className="whitespace-nowrap max-md:hidden">{signalMode === "listening" ? "正在听" : signalMode === "speaking" ? "正在说" : "待命"}</span>
-                </span>
-                <button type="button" className={cn("chip max-md:h-10 max-md:w-10 max-md:justify-center max-md:px-0", deskOpen && "chip-on")}
-                  onClick={() => setDeskOpenPersisted(!deskOpen)} aria-label="案头" aria-pressed={deskOpen} aria-controls="desk-panel">
-                  <ScrollText size={13} className="md:hidden" /><span className="max-md:hidden">案头</span>
-                </button>
+              <div className={cn("flex min-w-0 items-center gap-2.5 overflow-hidden max-[980px]:hidden", deskOpen && "max-[1360px]:hidden")}>
+                <Signal mode={signalMode} className="h-[26px] min-w-0 flex-1" />
+                <span className={cn("shrink-0 whitespace-nowrap text-fs-12", signalMode === "idle" ? "text-[color:var(--ink2)]" : "text-[color:var(--seal)]")}>{signalMode === "listening" ? "正在听" : signalMode === "speaking" ? "正在说" : "待命"}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0.5" style={{ justifySelf: "end" }}>
                 <button type="button" className={cn("chip max-md:h-10 max-md:w-10 max-md:justify-center max-md:px-0", voiceOn && "chip-on")}
                   onClick={() => {
                     if (voiceOn) {
                       stopTtsByUser();
                       setVoiceOn(false);
+                      showToast("已关闭朗读");
                     } else {
                       ttsStoppedSessionRef.current = null;
                       primeTtsAudio();
                       setVoiceOn(true);
+                      showToast("已开启朗读");
                     }
                   }} aria-label="朗读" aria-pressed={voiceOn}>
                   {voiceOn ? <Volume2 size={13} /> : <VolumeX size={13} />}<span className="max-md:hidden">朗读</span>
@@ -2649,6 +2665,7 @@ export default function ChatPage() {
                       primeTtsAudio();
                       setVoiceOn(true);
                     }
+                    showToast(handsFree ? "已退出免提" : "已进入免提");
                   }}
                   disabled={conversationLoading || !currentConversation}
                   aria-label="免提"
@@ -2657,18 +2674,26 @@ export default function ChatPage() {
                 >
                   <AudioLines size={13} className="md:hidden" /><span className="max-md:hidden">免提</span>
                 </button>
-                <span className="hidden shrink-0 flex-col items-end gap-0.5 whitespace-nowrap text-fs-12 max-md:inline-flex" title="平台模型每条消息消耗 10 颗；自带模型聊天不扣">
+                <button type="button"
+                  className="chip max-md:h-10 max-md:w-10 max-md:justify-center max-md:px-0"
+                  aria-label={dark ? "切换浅色" : "切换深色"}
+                  title={dark ? "切换浅色" : "切换深色"}
+                  onClick={() => { toggleTheme(); showToast(dark ? "已切换至昼 · 天青" : "已切换至夜 · 建盏"); }}
+                >
+                  <span className="theme-day">夜</span><span className="theme-night">昼</span>
+                </button>
+                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-fs-12 text-[color:var(--ink2)] max-md:flex-col max-md:items-end max-md:gap-0 max-md:leading-none" title="平台模型每条消息消耗 10 颗；自带模型聊天不扣">
                   <span className="readout font-normal" style={{ color: strawberryBalance !== null && strawberryBalance < 30 ? "var(--seal)" : "var(--ink)" }}>
                     {strawberryBalance === null ? "…" : strawberryBalance}
                   </span>
-                  <span className="text-fs-11 text-[color:var(--ink2)]">草莓</span>
+                  <span className="text-fs-11 text-[color:var(--ink2)] max-md:text-fs-11">草莓</span>
                 </span>
               </div>
             </Glaze>
             <div className="chat-message-layer absolute inset-0 flex flex-col [mask-image:var(--chat-message-mask)]">
               <ChatScrollArea ref={chatScrollRef} resetKey={`${username}:${currentConversation?.id ?? "loading"}`} renderLatestButton={false}
                 onLatestVisibilityChange={setShowLatestPill}>
-                <div className="mx-auto flex w-full max-w-[760px] flex-col gap-7">
+                <div className="mx-auto flex w-full max-w-[680px] flex-col gap-[22px]">
                   {localWatchNotices.length > 0 && <div role="status" className="flex flex-wrap gap-2">
                     {localWatchNotices.map(alert => <button key={alert.conversation_id} type="button"
                       className="chip min-h-10 max-w-full whitespace-normal text-left text-fs-12 disabled:opacity-50"
@@ -2726,8 +2751,8 @@ export default function ChatPage() {
               className="chat-latest chip absolute left-1/2 z-[1] h-8 -translate-x-1/2 gap-1.5 px-3 text-fs-12 bg-[color:var(--mount)] shadow-[0_1px_2px_var(--drop)] bottom-[calc(var(--composer-height)+34px)] max-md:bottom-[calc(var(--composer-height)+var(--tabbar-h)+env(safe-area-inset-bottom)+12px)]">
               <ArrowDown size={12} />回到最新
             </button>}
-            <Glaze as="footer" variant="slab" ref={composerRef} className="chat-composer absolute bottom-[18px] left-1/2 z-[2] w-[min(760px,calc(100%-48px))] -translate-x-1/2 rounded-[14px] px-[18px] pb-3 pt-3 max-md:inset-x-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] max-md:w-full max-md:translate-x-0 max-md:rounded-t-[18px] max-md:rounded-b-none max-md:px-2.5 max-md:pb-1.5 max-md:pt-2">
-              <div data-chat-composer className="mx-auto max-w-[760px]">
+            <Glaze as="footer" variant="slab" ref={composerRef} className={cn("chat-composer absolute bottom-[18px] left-1/2 z-[2] w-[min(680px,calc(100%-48px))] -translate-x-1/2 rounded-[14px] px-[18px] pb-3 pt-3 max-md:inset-x-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] max-md:w-full max-md:translate-x-0 max-md:rounded-t-[18px] max-md:rounded-b-none max-md:px-2.5 max-md:pb-1.5 max-md:pt-2", composerCited && "composer-cited")}>
+              <div data-chat-composer className="mx-auto max-w-[680px]">
                 <div role="status" aria-live="polite">
                   {ttsPlaybackBlocked && <div className="mb-2 flex min-w-0 items-center gap-1 text-fs-12">
                     <span className="min-w-0 flex-1 text-[color:var(--ink2)]">浏览器拦下了自动朗读</span>
@@ -2865,6 +2890,7 @@ export default function ChatPage() {
                 <ChatModelFooter key={username} username={username} settingsOpen={settingsOpen} chatMode={!imageMode && !hasReferenceImages} loading={isLoading} balance={strawberryBalance} />
               </div>
             </Glaze>
+            {toastMessage && <div className="chat-toast" role="status" aria-live="polite">{toastMessage}</div>}
           </div>
           <DeskDock
             owner={username}
@@ -2878,6 +2904,7 @@ export default function ChatPage() {
             onOpenNovelShelf={() => setDrawer("novel")}
             onOpenStudio={openStudioAt}
             onOpenSettings={() => { setSettingsTab("settings"); setDrawer("settings"); }}
+            workspaceNav={desktopWorkspaceNav}
           />
         </div>
       </div>
@@ -2904,7 +2931,7 @@ export default function ChatPage() {
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ borderColor: "var(--rule)" }}>
-          <span className="text-fs-12 font-medium text-[color:var(--ink2)]">分身</span>
+          <span className="text-fs-12 text-[color:var(--ink2)]">分身</span>
           <button type="button" onClick={closeDrawer} aria-label="收起分身面板" className="flex h-6 w-6 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10">
             <X size={14} />
           </button>
@@ -2933,7 +2960,7 @@ export default function ChatPage() {
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ borderColor: "var(--rule)" }}>
-          <span className="text-fs-12 font-medium text-[color:var(--ink2)]">分身广场</span>
+          <span className="text-fs-12 text-[color:var(--ink2)]">分身广场</span>
           <button type="button" onClick={closeDrawer} aria-label="收起分身广场" className="flex h-6 w-6 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"><X size={14} /></button>
         </div>
         {exchangeOpen && <AgentExchangeWorkspace embedded onOpenMyAgent={() => setDrawer("agent")} />}
@@ -2953,7 +2980,7 @@ export default function ChatPage() {
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ background: "var(--hi)", borderColor: "var(--rule)" }}>
-          <span className="text-fs-12 font-medium text-[color:var(--ink2)]">世界</span>
+          <span className="text-fs-12 text-[color:var(--ink2)]">世界</span>
           <div className="flex items-center gap-1 max-md:[&>button]:min-h-10">
             <button type="button" onClick={() => setWorldTab("plaza")} className={cn("chip", worldTab === "plaza" && "chip-on")}>热点与帖子</button>
             <button type="button" onClick={() => setWorldTab("match")} className={cn("chip", worldTab === "match" && "chip-on")}>匹配</button>
@@ -2987,7 +3014,7 @@ export default function ChatPage() {
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ background: "var(--hi)", borderColor: "var(--rule)" }}>
-          <span className="text-fs-12 font-medium text-[color:var(--ink2)]">设置</span>
+          <span className="text-fs-12 text-[color:var(--ink2)]">设置</span>
           <div className="flex items-center gap-1 max-md:[&>button]:min-h-10">
             <button type="button" onClick={() => setSettingsTab("settings")} className={cn("chip", settingsTab === "settings" && "chip-on")}>设置</button>
             <button type="button" onClick={() => setSettingsTab("profile")} className={cn("chip", settingsTab === "profile" && "chip-on")}>账户</button>
@@ -3029,7 +3056,7 @@ export default function ChatPage() {
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ background: "var(--hi)", borderColor: "var(--rule)" }}>
-          <span className="text-fs-12 font-medium text-[color:var(--ink2)]">书斋</span>
+          <span className="text-fs-12 text-[color:var(--ink2)]">书斋</span>
           <button type="button" onClick={() => { closeDrawer(); focusVisibleDrawerTrigger("novel-drawer"); }}
             className="w-6 h-6 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
             title="收起书斋" aria-label="收起书斋"><X size={14} /></button>
@@ -3060,7 +3087,7 @@ export default function ChatPage() {
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ background: "var(--hi)", borderColor: "var(--rule)" }}>
-          <span className="text-fs-12 font-medium tracking-[.24em] text-[color:var(--ink2)]">工作室</span>
+          <span className="text-fs-12 tracking-[.24em] text-[color:var(--ink2)]">工作室</span>
           <button type="button" onClick={() => { closeDrawer(); focusVisibleDrawerTrigger("studio-drawer"); }}
             className="flex h-10 w-10 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)]"
             title="收起工作室" aria-label="收起工作室"><X size={14} /></button>
@@ -3101,14 +3128,38 @@ export default function ChatPage() {
       </Glaze>
 
       {/* 抽屉外部点击关闭 — 任一右侧抽屉打开时铺一层透明背板，盖在抽屉之下、聊天区之上。
-          z-50 < 抽屉 z-55；left-[var(--rail-w)] 避开 sidebar 让侧栏始终可点切换抽屉 */}
+          z-50 < 抽屉 z-55；遮罩铺满全宽，抽屉关闭即可回到对话。 */}
       {anyDrawerOpen && (
         <div
-          className="fixed left-[var(--rail-w)] top-0 right-0 bottom-0 z-50 bg-[color:var(--scrim)] max-md:left-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]"
+          className="fixed left-0 top-0 right-0 bottom-0 z-50 bg-[color:var(--scrim)] max-md:left-0 max-md:bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))]"
           onClick={closeDrawer}
           aria-hidden
         />
       )}
+
+      <ChatMobileNav
+        onChatClick={closeDrawer}
+        onAgentClick={() => toggleDrawer("agent")}
+        agentActive={agentOpen}
+        onExchangeClick={() => toggleDrawer("exchange")}
+        exchangeActive={exchangeOpen}
+        onPlazaClick={(tab) => { setWorldTab(tab); toggleDrawer("plaza"); }}
+        plazaActive={plazaOpen}
+        worldTab={worldTab}
+        onSettingsClick={(tab) => { setSettingsTab(tab); toggleDrawer("settings"); }}
+        settingsActive={settingsOpen}
+        settingsTab={settingsTab}
+        onDeskClick={() => setDeskOpenPersisted(true)}
+        deskActive={deskOpen}
+        onNovelClick={() => toggleDrawer("novel")}
+        novelActive={novelOpen}
+        onStudioClick={() => { if (studioAllowed) toggleDrawer("studio"); }}
+        studioActive={studioOpen}
+        studioAccessAllowed={studioAllowed}
+        onDiscussClick={() => { if (discussAllowed) toggleDrawer("discuss"); }}
+        discussActive={discussOpen}
+        discussAccessAllowed={discussAllowed}
+      />
 
     </div>
   );

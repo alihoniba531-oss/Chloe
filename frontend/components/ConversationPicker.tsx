@@ -46,7 +46,7 @@ export default function ConversationPicker({
       aria-label="对话列表"
     >
       <div className="flex h-[76px] shrink-0 items-center justify-between border-b pl-5 pr-3" style={{ borderColor: "var(--rule)" }}>
-        <h2 className="text-fs-18 font-medium tracking-[.18em]">对话</h2>
+        <h2 className="text-fs-18 tracking-[.18em] text-[color:var(--ink)]">对话</h2>
         <div className="flex items-center gap-1">
           {onHistory && (
             <button type="button" className="btn btn-quiet px-2 max-md:h-10" title="当前对话记录" aria-label="历史：当前对话记录" onClick={onHistory}>
