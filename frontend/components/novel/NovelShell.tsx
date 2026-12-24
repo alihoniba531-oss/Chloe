@@ -13,7 +13,7 @@ export function useNovelEmbedClose(embedded: boolean) {
     if (!embedded || window.parent === window) return;
     const close = (event: KeyboardEvent) => {
       if (!canCloseNovelDrawer(event, document.activeElement, !!document.querySelector("dialog[open]"))) return;
-      window.parent.postMessage({ type: "fiona-novel-close" }, window.location.origin);
+      window.parent.postMessage({ type: "chloe-novel-close" }, window.location.origin);
     };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);

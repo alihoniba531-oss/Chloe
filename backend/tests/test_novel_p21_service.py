@@ -89,8 +89,8 @@ async def persisted():
 
 @pytest.fixture
 def workshop(client, monkeypatch):
-    monkeypatch.setenv('FIONA_NOVEL', '1')
-    monkeypatch.setenv('FIONA_NOVEL_USERS', USER+','+OTHER)
+    monkeypatch.setenv('CHLOE_NOVEL', '1')
+    monkeypatch.setenv('CHLOE_NOVEL_USERS', USER+','+OTHER)
     monkeypatch.setattr(limiter, 'enabled', False)
     run(database.get_or_create_user(USER))
     run(database.get_or_create_user(OTHER))

@@ -33,7 +33,7 @@ def block_real_network():
 def test_all_documents_explain_agent_conditions_data_billing_limits_and_caveats(path):
     text = (ROOT / path).read_text()
     for phrase in (
-        "Claude 智能体模式", "FIONA_CLAUDE_AGENT", "FIONA_CLAUDE_AGENT_TOTAL_SECONDS",
+        "Claude 智能体模式", "CHLOE_CLAUDE_AGENT", "CHLOE_CLAUDE_AGENT_TOTAL_SECONDS",
         "chat", "anthropic", "high", "possible", "零余额",
         "图片和工具结果", "Anthropic", "联网搜索", "用户额度",
         "10 颗", "退款", "stale", "本轮用户原文", "最近 3 条 user",
@@ -46,8 +46,8 @@ def test_all_documents_explain_agent_conditions_data_billing_limits_and_caveats(
 
 def test_env_template_declares_switch_and_agent_budget_defaults():
     text = (ROOT / "backend/.env.example").read_text()
-    assert re.search(r"^FIONA_CLAUDE_AGENT=1$", text, re.M)
-    assert re.search(r"^FIONA_CLAUDE_AGENT_TOTAL_SECONDS=240$", text, re.M)
+    assert re.search(r"^CHLOE_CLAUDE_AGENT=1$", text, re.M)
+    assert re.search(r"^CHLOE_CLAUDE_AGENT_TOTAL_SECONDS=240$", text, re.M)
     assert "60–290" in text
 
 

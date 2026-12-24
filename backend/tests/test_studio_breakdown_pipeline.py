@@ -20,9 +20,9 @@ def run(coroutine):
 
 @pytest.fixture
 def pipeline(client, monkeypatch, tmp_path):
-    for name, value in {'FIONA_STUDIO': '1', 'FIONA_STUDIO_OWNERS': OWNER,
-                        'FIONA_STUDIO_DIR': str(tmp_path / 'studio'), 'FIONA_STUDIO_DAILY_CNY': '1000',
-                        'FIONA_STUDIO_MAX_QUOTE_CNY': '100', 'FIONA_STUDIO_BRAIN_MONTHLY_USD': '100'}.items():
+    for name, value in {'CHLOE_STUDIO': '1', 'CHLOE_STUDIO_OWNERS': OWNER,
+                        'CHLOE_STUDIO_DIR': str(tmp_path / 'studio'), 'CHLOE_STUDIO_DAILY_CNY': '1000',
+                        'CHLOE_STUDIO_MAX_QUOTE_CNY': '100', 'CHLOE_STUDIO_BRAIN_MONTHLY_USD': '100'}.items():
         monkeypatch.setenv(name, value)
     run(database.get_or_create_user(OWNER))
     project = run(sources.create_text_project(OWNER, 'paste', '旧灯', TEXT))
@@ -300,7 +300,7 @@ def test_repair_uses_preconfirmed_hold_without_extra_budget(pipeline, monkeypatc
     monkeypatch.setattr(brain, 'get_provider', provider)
     async def scenario():
         quote = await breakdown.quote(pipeline['id'], OWNER)
-        monkeypatch.setenv('FIONA_STUDIO_DAILY_CNY', str(quote['total_max']))
+        monkeypatch.setenv('CHLOE_STUDIO_DAILY_CNY', str(quote['total_max']))
         current = await breakdown.start(pipeline['id'], OWNER, quote['id'])
         await brain_jobs._background(current['chunks'][0]['job_id'])
         from studio import spend

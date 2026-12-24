@@ -44,21 +44,21 @@ def reset_daily_counters():
 @pytest.fixture
 def production_caps(monkeypatch):
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_DAILY_WEATHER", "2")
+    monkeypatch.setenv("CHLOE_DAILY_WEATHER", "2")
     monkeypatch.setattr(limiter, "enabled", True)
 
 
 @pytest.mark.parametrize("invalid", ["0", "-1", "1.5", "abc", "", " 2 "])
 def test_weather_daily_environment_falls_back_and_warns_once(monkeypatch, capsys, invalid):
-    monkeypatch.setenv("FIONA_DAILY_WEATHER", invalid)
+    monkeypatch.setenv("CHLOE_DAILY_WEATHER", invalid)
     monkeypatch.setattr(rate_limit, "_INVALID_DAILY_WARNED", set())
     assert rate_limit.daily_cap("weather") == 30
     assert rate_limit.daily_cap("weather") == 30
-    assert capsys.readouterr().out.count("FIONA_DAILY_WEATHER") == 1
+    assert capsys.readouterr().out.count("CHLOE_DAILY_WEATHER") == 1
 
 
 def test_weather_default_cap_and_public_message(monkeypatch):
-    monkeypatch.delenv("FIONA_DAILY_WEATHER", raising=False)
+    monkeypatch.delenv("CHLOE_DAILY_WEATHER", raising=False)
     assert rate_limit.daily_cap("weather") == 30
     message = "今天查天气的次数已用完，明天再试"
     assert rate_limit.daily_cap_message("weather") == message
@@ -80,9 +80,9 @@ def test_chat_cap_check_does_not_count_and_shares_existing_daily_keys(production
 
 def test_weather_live_cap_change_and_beijing_day_reset(production_caps, monkeypatch):
     assert rate_limit.check_chat_daily_cap("weather", "user-a", hit=True) is None
-    monkeypatch.setenv("FIONA_DAILY_WEATHER", "1")
+    monkeypatch.setenv("CHLOE_DAILY_WEATHER", "1")
     assert rate_limit.check_chat_daily_cap("weather", "user-a", hit=False)
-    monkeypatch.setenv("FIONA_DAILY_WEATHER", "2")
+    monkeypatch.setenv("CHLOE_DAILY_WEATHER", "2")
     assert rate_limit.check_chat_daily_cap("weather", "user-a", hit=True) is None
     assert rate_limit.check_chat_daily_cap("weather", "user-a", hit=True)
     tomorrow = (date.fromisoformat(database._today_shanghai()) + timedelta(days=1)).isoformat()
@@ -141,7 +141,7 @@ def weather_chat(client, dev_headers, monkeypatch):
         connection.execute("UPDATE users SET strawberry_balance = 100 WHERE username = ?", (user,))
     monkeypatch.setenv("DEV_MODE", "0")
     monkeypatch.setenv("STRAWBERRY_DAILY_REFILL", "0")
-    monkeypatch.setenv("FIONA_DAILY_WEATHER", "2")
+    monkeypatch.setenv("CHLOE_DAILY_WEATHER", "2")
     monkeypatch.setattr(limiter, "enabled", True)
     version = asyncio.run(database.get_session_version(user))
     headers = {"Authorization": f"Bearer {create_token(user, version)}"}

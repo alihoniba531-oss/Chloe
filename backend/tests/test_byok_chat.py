@@ -37,7 +37,7 @@ def forbid_network(monkeypatch):
     from byok.crypto import FORBIDDEN_ENV
     for name in FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
     monkeypatch.setenv("STRAWBERRY_DAILY_REFILL", "0")
     from rate_limit import limiter
     limiter.reset()
@@ -128,7 +128,7 @@ def test_reply_uses_dedicated_pool_and_refunds(client, dev_headers, monkeypatch,
     assert result[0] == {"reply_model": {"source": "byok", "label": "Claude · claude-opus-5-5"}}
     assert result[1:] == [{"text": "测试"}, {"text": "回复"}, {"done": True}]
     assert balance(user) == amount
-    assert replies[0].closed and all(name.startswith("fiona-byok") for name in names)
+    assert replies[0].closed and all(name.startswith("chloe-byok") for name in names)
 
 
 @pytest.mark.parametrize("branch", ["weather", "pending", "image", "vision"])
@@ -271,7 +271,7 @@ def test_daily_cap_and_dev_mode_bypass(client, dev_headers, monkeypatch):
     import services.chat_service as chat
     from rate_limit import limiter
     user, conversation, headers = setup(client, dev_headers, monkeypatch)
-    monkeypatch.setenv("FIONA_DAILY_BYOK_CHATS", "1")
+    monkeypatch.setenv("CHLOE_DAILY_BYOK_CHATS", "1")
     monkeypatch.setattr(limiter, "enabled", True)
     calls, *_ = stub_reply(monkeypatch)
     payload = {"message": "正常聊天", "conversation_id": conversation}
@@ -333,7 +333,7 @@ def test_admission_has_no_queued_streams(monkeypatch, same_user):
     import services.chat_service as chat
     from rate_limit import limiter
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_BYOK_MAX_STREAMS", "1" if not same_user else "8")
+    monkeypatch.setenv("CHLOE_BYOK_MAX_STREAMS", "1" if not same_user else "8")
     monkeypatch.setattr(limiter, "enabled", False)
     async def noop(*a, **k):
         return None
@@ -421,7 +421,7 @@ def test_configuration_failure_is_not_absent_or_platform(client, dev_headers, mo
             db.execute("UPDATE user_model_configs SET key_ciphertext = ?", (b"corrupt",))
         expected = error_message(NeedsReentryError())
     elif broken == "secret":
-        monkeypatch.delenv("FIONA_BYOK_SECRET")
+        monkeypatch.delenv("CHLOE_BYOK_SECRET")
         expected = error_message(ByokUnavailableError())
     else:
         async def read(*a, **k):
@@ -875,7 +875,7 @@ def test_r2_cancelled_worker_exception_is_retrieved_without_shield_log(monkeypat
         assert released.wait(3)
         raise httpx.ReadError("interrupted worker")
     async def scenario():
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="fiona-byok-r2") as pool:
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="chloe-byok-r2") as pool:
             task = asyncio.create_task(chat._byok_call(pool, worker, control=Control()))
             assert await asyncio.to_thread(entered.wait, 3)
             task.cancel()
@@ -910,7 +910,7 @@ def test_r2_cancelled_open_closes_returned_stream_on_worker_after_return(monkeyp
         lifecycle.append(("returned", threading.get_ident()))
         return Stream()
     async def scenario():
-        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="fiona-byok-r2") as pool:
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="chloe-byok-r2") as pool:
             task = asyncio.create_task(chat._byok_call(pool, worker, control=Control()))
             assert await asyncio.to_thread(entered.wait, 3)
             task.cancel()

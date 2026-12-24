@@ -27,7 +27,7 @@ def vision(monkeypatch, client):
     run(database.get_or_create_user(owner))
     monkeypatch.setenv("DASHSCOPE_API_KEY", "offline-dashscope-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-deepseek-key")
-    monkeypatch.delenv("FIONA_STUDIO_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_VISION_MODEL", raising=False)
     image = io.BytesIO()
     Image.new("RGB", (32, 32)).save(image, format="PNG")
     return owner, [image.getvalue()]
@@ -51,25 +51,25 @@ def sdk(monkeypatch):
 
 
 def test_new_and_legacy_vision_prices_and_environment_override(monkeypatch):
-    monkeypatch.delenv("FIONA_STUDIO_PRICE_QWEN3_VL_PLUS", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_PRICE_QWEN3_VL_PLUS", raising=False)
     assert pricing.brain_price("qwen3-vl-plus") == {
         "currency": "CNY", "input": Decimal("1"), "output": Decimal("10"), "cache_read": Decimal("1")}
     usage = {"input_tokens": 100, "output_tokens": 50}
     assert pricing.brain_actual_cost("qwen3-vl-plus", usage) == {"currency": "CNY", "amount": .0006}
     assert pricing.brain_actual_cost("qwen-vl-max", usage) == {"currency": "CNY", "amount": .00072}
-    monkeypatch.setenv("FIONA_STUDIO_PRICE_QWEN3_VL_PLUS", '{"input":2,"output":12,"cache_read":0.5}')
+    monkeypatch.setenv("CHLOE_STUDIO_PRICE_QWEN3_VL_PLUS", '{"input":2,"output":12,"cache_read":0.5}')
     assert pricing.brain_actual_cost("qwen3-vl-plus", usage) == {"currency": "CNY", "amount": .0008}
 
 
 @pytest.mark.parametrize("provider", ["qwen", "deepseek"])
 def test_unpriced_vision_is_409_and_zero_sdk_requests_or_jobs(vision, sdk, monkeypatch, provider):
     owner, images = vision
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "vision-unpriced-r2")
-    monkeypatch.delenv("FIONA_STUDIO_PRICE_VISION_UNPRICED_R2", raising=False)
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "vision-unpriced-r2")
+    monkeypatch.delenv("CHLOE_STUDIO_PRICE_VISION_UNPRICED_R2", raising=False)
     with pytest.raises(HTTPException) as failure:
         run(brain.run_brain("frame_qc", {"text": "检查结构。"}, provider=provider, username=owner, images=images))
     assert failure.value.status_code == 409
-    assert "FIONA_STUDIO_PRICE_VISION_UNPRICED_R2" in str(failure.value.detail)
+    assert "CHLOE_STUDIO_PRICE_VISION_UNPRICED_R2" in str(failure.value.detail)
     assert sdk == []
     async def count():
         async with store.connection() as db:
@@ -81,8 +81,8 @@ def test_unpriced_vision_is_409_and_zero_sdk_requests_or_jobs(vision, sdk, monke
 @pytest.mark.parametrize("provider", ["qwen", "deepseek"])
 def test_custom_vision_prices_are_cny_and_use_configured_request_model(vision, sdk, monkeypatch, provider):
     owner, images = vision
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "vision-priced-r2")
-    monkeypatch.setenv("FIONA_STUDIO_PRICE_VISION_PRICED_R2", '{"input":1.5,"output":12}')
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "vision-priced-r2")
+    monkeypatch.setenv("CHLOE_STUDIO_PRICE_VISION_PRICED_R2", '{"input":1.5,"output":12}')
     result = run(brain.run_brain("frame_qc", {"text": "检查结构。"}, provider=provider, username=owner, images=images))
     body = next(call["body"] for call in sdk if "body" in call)
     assert body["model"] == result.model == "vision-priced-r2"
@@ -99,13 +99,13 @@ def test_custom_vision_prices_are_cny_and_use_configured_request_model(vision, s
 
 def test_quoted_model_is_pinned_for_call_and_next_call_reads_new_config(vision, sdk, monkeypatch):
     owner, images = vision
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "vision-first-r2")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "vision-first-r2")
     for model in ("FIRST", "SECOND"):
-        monkeypatch.setenv(f"FIONA_STUDIO_PRICE_VISION_{model}_R2", '{"input":1,"output":10}')
+        monkeypatch.setenv(f"CHLOE_STUDIO_PRICE_VISION_{model}_R2", '{"input":1,"output":10}')
     original = brain_jobs._quote_item
     def change_config_after_quote(*args, **kwargs):
         result = original(*args, **kwargs)
-        monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "vision-second-r2")
+        monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "vision-second-r2")
         return result
     monkeypatch.setattr(brain_jobs, "_quote_item", change_config_after_quote)
     first = run(brain.run_brain("frame_qc", {"text": "检查结构。"}, provider="deepseek", username=owner, images=images))
@@ -116,8 +116,8 @@ def test_quoted_model_is_pinned_for_call_and_next_call_reads_new_config(vision, 
 
 def test_price_removed_after_quote_rejects_before_sdk_and_releases_reserve(vision, sdk, monkeypatch):
     owner, images = vision
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "vision-price-removed-r2")
-    variable = "FIONA_STUDIO_PRICE_VISION_PRICE_REMOVED_R2"
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "vision-price-removed-r2")
+    variable = "CHLOE_STUDIO_PRICE_VISION_PRICE_REMOVED_R2"
     monkeypatch.setenv(variable, '{"input":1,"output":10}')
     original = brain_jobs._quote_item
     def remove_price_after_quote(*args, **kwargs):

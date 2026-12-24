@@ -44,15 +44,15 @@ def configure_database(env_file: Path | None, *, init_db: bool) -> Path:
             f"配置文件不存在或不可读：{selected}"
         )
 
-    db_path = Path(os.environ.get("FIONA_DB_PATH") or backend_dir / "fiona.db").expanduser().resolve()
-    os.environ["FIONA_DB_PATH"] = str(db_path)
+    db_path = Path(os.environ.get("CHLOE_DB_PATH") or backend_dir / "chloe.db").expanduser().resolve()
+    os.environ["CHLOE_DB_PATH"] = str(db_path)
     print(f"配置：{loaded if loaded else '无'}", file=sys.stderr)
     print(f"数据库：{db_path}", file=sys.stderr)
     if config_error:
         raise AdminConfigError(config_error)
     if not db_path.is_file() and not init_db:
         raise AdminConfigError(
-            f"数据库文件不存在：{db_path}。请确认 FIONA_DB_PATH，"
+            f"数据库文件不存在：{db_path}。请确认 CHLOE_DB_PATH，"
             "或用 --env-file 指定服务使用的配置文件；首次初始化才加 --init-db"
         )
     return db_path

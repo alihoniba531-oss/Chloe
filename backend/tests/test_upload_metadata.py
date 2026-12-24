@@ -457,7 +457,7 @@ def test_real_ffmpeg_remux_removes_tags_preserves_rotation_and_video(uploads, tm
 def test_cleanup_script_default_dry_run_scope_atomic_apply_and_failures(uploads, monkeypatch, capsys):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     data, markers = _sample("jpg")
     eligible = [uploads / "plaza_old.jpg", uploads / ("a" * 32 + ".jpg")]
     for path in eligible:
@@ -487,13 +487,13 @@ def test_cleanup_script_env_file_matches_admin_precedence(uploads, tmp_path, mon
     configured = tmp_path / "configured"
     configured.mkdir()
     config = tmp_path / "configuration.txt"
-    config.write_text(f"FIONA_UPLOADS_DIR={configured}\n")
-    monkeypatch.delenv("FIONA_UPLOADS_DIR", raising=False)
+    config.write_text(f"CHLOE_UPLOADS_DIR={configured}\n")
+    monkeypatch.delenv("CHLOE_UPLOADS_DIR", raising=False)
     monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
     assert script.main(["--env-file", str(config), "--dry-run"]) == 0
     assert media.UPLOADS_DIR == str(configured)
     assert "文件数：0" in capsys.readouterr().out
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     assert script.configure_uploads(config) == uploads
 
 
@@ -501,7 +501,7 @@ def test_cleanup_script_env_file_matches_admin_precedence(uploads, tmp_path, mon
 def test_cleanup_script_video_reuses_remux_and_preserves_failed_original(uploads, monkeypatch, capsys, missing):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     monkeypatch.setattr(media.shutil, "which", lambda _: None if missing else "ffmpeg-test")
     original = _video_stub("3gp")
     source = uploads / "plaza_old.3gp"
@@ -703,7 +703,7 @@ def test_chat_cancelled_during_worker_removes_final_upload(uploads, monkeypatch)
 def test_cleanup_skips_clean_image_without_reencoding(uploads, monkeypatch, capsys, kind):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     source, _ = _sample(kind)
     cleaned, _, _ = _upload(source, "chat")
     path = uploads / f"plaza_clean.{kind}"
@@ -723,7 +723,7 @@ def test_cleanup_skips_clean_image_without_reencoding(uploads, monkeypatch, caps
 def test_cleanup_preserves_original_permission_bits(uploads, monkeypatch):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     source, markers = _sample("jpg")
     path = uploads / "plaza_original.jpg"
     path.write_bytes(source)
@@ -737,7 +737,7 @@ def test_cleanup_preserves_original_permission_bits(uploads, monkeypatch):
 def test_cleanup_gif_xmp_application_is_not_hidden_by_loop_extension(uploads, monkeypatch, xmp_before_loop):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     output = io.BytesIO()
     first = Image.new("RGB", (4, 4), "red")
     first.save(output, "GIF", save_all=True, append_images=[Image.new("RGB", (4, 4), "blue")],
@@ -761,7 +761,7 @@ def test_cleanup_gif_xmp_application_is_not_hidden_by_loop_extension(uploads, mo
 def test_cleanup_hidden_container_metadata_is_not_mistaken_for_clean_image(uploads, monkeypatch, kind):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     output = io.BytesIO()
     Image.new("RGB", (4, 4), "red").save(output, media._PIL_FORMAT_BY_EXT[kind])
     clean = output.getvalue()
@@ -786,7 +786,7 @@ def test_cleanup_hidden_container_metadata_is_not_mistaken_for_clean_image(uploa
 def test_cleanup_apply_failure_cli_exit_code_is_nonzero(uploads, monkeypatch):
     from scripts import strip_upload_metadata as script
 
-    monkeypatch.setenv("FIONA_UPLOADS_DIR", str(uploads))
+    monkeypatch.setenv("CHLOE_UPLOADS_DIR", str(uploads))
     monkeypatch.setenv("PYTHON_DOTENV_DISABLED", "1")
     monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")
     broken = uploads / "plaza_broken.jpg"

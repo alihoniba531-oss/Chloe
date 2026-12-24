@@ -404,7 +404,7 @@ def test_webkit_probe_wait_does_not_block_default_pool_thread(client, monkeypatc
             names = {thread.ident: thread.name for thread in threading.enumerate()}
             blocked = []
             for ident, frame in sys._current_frames().items():
-                if not names.get(ident, "").startswith("fiona-chat"):
+                if not names.get(ident, "").startswith("chloe-chat"):
                     continue
                 while frame is not None:
                     if frame.f_code.co_name == "wait" and frame.f_locals.get("self") is build.done:

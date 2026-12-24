@@ -1,6 +1,6 @@
 # 启动Chloe桌面 dev — 双击即用
 #
-# Tauri 进程会读 fiona.config.json，自动建 SSH 隧道、等端口通、加载 webview。
+# Tauri 进程会读 chloe.config.json，自动建 SSH 隧道、等端口通、加载 webview。
 # 关窗时自动 kill 隧道。
 #
 # 前置（一次性）：跑过 .\setup.ps1 + SSH 免密配过 + 云端 next dev 在跑。
@@ -14,8 +14,8 @@ if (Test-Path $cargoBin) {
     $env:Path = "$cargoBin;$env:Path"
 }
 
-if (-not (Test-Path "fiona.config.json")) {
-    Write-Host "[!] fiona.config.json 不存在。先跑 .\setup.ps1 生成。"
+if (-not (Test-Path "chloe.config.json")) {
+    Write-Host "[!] chloe.config.json 不存在。先跑 .\setup.ps1 生成。"
     exit 1
 }
 

@@ -22,12 +22,12 @@ def jwt_headers(user):
 
 @pytest.fixture
 def studio_client(client, monkeypatch, tmp_path):
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", " owner, other ")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", " owner, other ")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
     return client, jwt_headers("owner")
 
 
@@ -83,11 +83,11 @@ def test_every_endpoint_hidden(studio_client, monkeypatch, method, path, denial)
     elif denial == "not_owner":
         headers = jwt_headers("outsider")
     elif denial == "disabled":
-        monkeypatch.setenv("FIONA_STUDIO", "0")
+        monkeypatch.setenv("CHLOE_STUDIO", "0")
     elif denial == "dev":
         headers = {"X-Dev-User": "owner"}
     elif denial == "empty_owners":
-        monkeypatch.setenv("FIONA_STUDIO_OWNERS", " , ")
+        monkeypatch.setenv("CHLOE_STUDIO_OWNERS", " , ")
     # 非作者即使发送损坏 JSON，也只得到隐藏的 404。
     response = client.request(method, path, headers={**headers, "Content-Type": "application/json"},
                               content=b"{")
@@ -105,16 +105,16 @@ def test_calltime_gate_and_bearer_cookie_dev(studio_client, monkeypatch):
                                        "inflight": {"wan": 3, "seedance": 3}}
     assert response.json()["today"] == {"committed_cny": 0, "remaining_cny": 300}
     assert response.headers["cache-control"] == "private, no-store"
-    client.cookies.set("fiona_token", headers["Authorization"][7:])
+    client.cookies.set("chloe_token", headers["Authorization"][7:])
     assert client.get("/studio/access").status_code == 200
     client.cookies.clear()
     assert client.get("/studio/access", headers={"X-Dev-User": "owner"}).status_code == 404
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "0")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "0")
     assert client.get("/studio/access", headers={"X-Dev-User": "owner"}).status_code == 200
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner-suffix")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner-suffix")
     assert client.get("/studio/access", headers=headers).status_code == 404
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner")
-    monkeypatch.setenv("FIONA_STUDIO", "false")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner")
+    monkeypatch.setenv("CHLOE_STUDIO", "false")
     assert client.get("/studio/access", headers=headers).status_code == 200
 
 
@@ -159,7 +159,7 @@ def test_user_amount_messages_have_two_decimals_without_rounding_numeric_api(stu
     capped = create_quote(client, headers, project, asset, provider="seedance", resolution="1080p", duration=30)
     assert capped.status_code == 422
     assert capped.json()["detail"] == "本次报价超过单次上限 ¥100.00"
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "2.734")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "2.734")
     quote = create_quote(client, headers, project, asset).json()
     assert client.post(f"/studio/quotes/{quote['id']}/confirm", headers=headers).status_code == 200
     second_quote = create_quote(client, headers, project, asset).json()
@@ -278,13 +278,13 @@ def test_quote_limit_and_dev_daily_cap(studio_client, monkeypatch):
     client, headers = studio_client
     project = create_project(client, headers)
     asset = upload(client, headers, project).json()
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "1")
     response = create_quote(client, headers, project, asset)
     assert response.status_code == 422
     assert "1" in response.json()["detail"]
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "1")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "0")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "0")
     dev = {"X-Dev-User": "owner"}
     quote = create_quote(client, dev, project, asset).json()
     response = client.post(f"/studio/quotes/{quote['id']}/confirm", headers=dev)

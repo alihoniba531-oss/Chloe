@@ -2,10 +2,10 @@
 """本机管理内测邀请码：查看、撤销和轮换。
 
 用法：
-    python manage_invites.py list --env-file /etc/fiona/fiona.env
-    python manage_invites.py revoke ABCD2345 --env-file /etc/fiona/fiona.env
-    python manage_invites.py rotate ABCD2345 --env-file /etc/fiona/fiona.env
-    python manage_invites.py list --env-file /etc/fiona/fiona.env --init-db  # 首次初始化
+    python manage_invites.py list --env-file /etc/chloe/chloe.env
+    python manage_invites.py revoke ABCD2345 --env-file /etc/chloe/chloe.env
+    python manage_invites.py rotate ABCD2345 --env-file /etc/chloe/chloe.env
+    python manage_invites.py list --env-file /etc/chloe/chloe.env --init-db  # 首次初始化
 """
 import argparse
 import asyncio
@@ -24,7 +24,7 @@ def _new_code(length: int = 8) -> str:
 async def main(argv: list[str] | None = None) -> int:
     options, remaining = parse_admin_options(argv)
     parser = argparse.ArgumentParser(
-        description="管理 Fiona 内测邀请码", parents=[admin_options_parser()]
+        description="管理 Chloe 内测邀请码", parents=[admin_options_parser()]
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("list", parents=[admin_options_parser()])

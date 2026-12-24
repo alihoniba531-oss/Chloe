@@ -12,7 +12,7 @@ import time
 import pytest
 
 
-BACKUP_SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "fiona-backup.sh"
+BACKUP_SCRIPT = Path(__file__).resolve().parents[2] / "deploy" / "chloe-backup.sh"
 SQLITE_CLI = shutil.which("sqlite3")
 
 
@@ -34,8 +34,8 @@ def test_studio_backup_failure_keeps_old_archive_and_publishes_main_backup(tmp_p
     (project / "download.part").write_bytes(b"incomplete")
     backups = tmp_path / "backups"
     backups.mkdir()
-    old_studio = backups / "fiona-studio-old.tar.gz"
-    old_db = backups / "fiona-db-old.sqlite3"
+    old_studio = backups / "chloe-studio-old.tar.gz"
+    old_db = backups / "chloe-db-old.sqlite3"
     for path in (old_studio, old_db):
         path.write_bytes(b"old backup")
         old_time = time.time() - 20 * 86400
@@ -49,26 +49,26 @@ def test_studio_backup_failure_keeps_old_archive_and_publishes_main_backup(tmp_p
     stub.write_text(
         '#!/bin/sh\n'
         'for archive_root do :; done\n'
-        '"$FIONA_TEST_REAL_TAR" "$@" || exit $?\n'
+        '"$CHLOE_TEST_REAL_TAR" "$@" || exit $?\n'
         'if [ "$archive_root" = studio ]; then\n'
-        '    exit "$FIONA_TEST_STUDIO_TAR_STATUS"\n'
+        '    exit "$CHLOE_TEST_STUDIO_TAR_STATUS"\n'
         'fi\n',
         encoding="utf-8",
     )
     stub.chmod(0o700)
     env = os.environ.copy()
     env.update(
-        FIONA_DB_PATH=str(source), FIONA_UPLOADS_DIR=str(uploads),
-        FIONA_STUDIO_DIR=str(studio), FIONA_BACKUP_DIR=str(backups),
-        FIONA_BACKUP_RETENTION_DAYS="14", FIONA_TEST_REAL_TAR=real_tar,
-        FIONA_TEST_STUDIO_TAR_STATUS=str(studio_tar_status),
+        CHLOE_DB_PATH=str(source), CHLOE_UPLOADS_DIR=str(uploads),
+        CHLOE_STUDIO_DIR=str(studio), CHLOE_BACKUP_DIR=str(backups),
+        CHLOE_BACKUP_RETENTION_DAYS="14", CHLOE_TEST_REAL_TAR=real_tar,
+        CHLOE_TEST_STUDIO_TAR_STATUS=str(studio_tar_status),
         PATH=str(commands) + os.pathsep + os.environ["PATH"],
     )
     result = subprocess.run(["sh", str(BACKUP_SCRIPT)], env=env, capture_output=True, text=True, check=False)
     assert result.returncode == (1 if studio_tar_status else 0), result.stderr
-    copies = list(backups.glob("fiona-db-*.sqlite3"))
-    upload_archives = list(backups.glob("fiona-uploads-*.tar.gz"))
-    studio_archives = [path for path in backups.glob("fiona-studio-*.tar.gz") if path != old_studio]
+    copies = list(backups.glob("chloe-db-*.sqlite3"))
+    upload_archives = list(backups.glob("chloe-uploads-*.tar.gz"))
+    studio_archives = [path for path in backups.glob("chloe-studio-*.tar.gz") if path != old_studio]
     assert len(copies) == len(upload_archives) == 1
     assert len(studio_archives) == (0 if studio_tar_status else 1)
     assert not old_db.exists()
@@ -86,10 +86,10 @@ def test_studio_backup_failure_keeps_old_archive_and_publishes_main_backup(tmp_p
         assert db.execute("SELECT value FROM test_data").fetchone() == ("snapshot",)
     with tarfile.open(upload_archives[0]) as archive:
         assert archive.extractfile("uploads/sample.png").read() == b"upload"
-    stamp = copies[0].stem.removeprefix("fiona-db-")
-    assert upload_archives[0].name == f"fiona-uploads-{stamp}.tar.gz"
+    stamp = copies[0].stem.removeprefix("chloe-db-")
+    assert upload_archives[0].name == f"chloe-uploads-{stamp}.tar.gz"
     if studio_archives:
-        assert studio_archives[0].name == f"fiona-studio-{stamp}.tar.gz"
+        assert studio_archives[0].name == f"chloe-studio-{stamp}.tar.gz"
     for path in copies + upload_archives + studio_archives:
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert not list(backups.glob(".fiona-*"))
+    assert not list(backups.glob(".chloe-*"))

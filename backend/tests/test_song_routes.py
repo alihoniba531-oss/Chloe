@@ -73,14 +73,14 @@ def song_scheduled(monkeypatch):
 def song_client(tmp_path, monkeypatch, song_scheduled):
     """打开写歌开关并用 idle 轮询器；在进入 lifespan 之前完成打桩。"""
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "smoke_tester")
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "songs"))
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "smoke_tester")
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "songs"))
     monkeypatch.setenv("VOLC_MUSIC_ACCESS_KEY", "test-ak")
     monkeypatch.setenv("VOLC_MUSIC_SECRET_KEY", "test-sk")
-    monkeypatch.delenv("FIONA_SONG_STRAWBERRIES", raising=False)
-    monkeypatch.delenv("FIONA_DAILY_SONGS", raising=False)
-    monkeypatch.delenv("FIONA_SONG_MAX_INFLIGHT", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_STRAWBERRIES", raising=False)
+    monkeypatch.delenv("CHLOE_DAILY_SONGS", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_MAX_INFLIGHT", raising=False)
     monkeypatch.delenv("STRAWBERRY_DAILY_REFILL", raising=False)
 
     import database
@@ -124,7 +124,7 @@ def _login(client, owner="smoke_tester"):
 
     user = _run(database.get_or_create_user(owner))
     client.cookies.set(
-        "fiona_token", auth.create_token(owner, int(user["session_version"]))
+        "chloe_token", auth.create_token(owner, int(user["session_version"]))
     )
 
 
@@ -254,15 +254,15 @@ def test_song_routes_404_for_disabled_switch_and_foreign_user(
     assert ok.status_code == 200
     assert ok.headers["cache-control"] == "private, no-store"
 
-    monkeypatch.delenv("FIONA_SONG_AGENT")
+    monkeypatch.delenv("CHLOE_SONG_AGENT")
     disabled = song_client.get(
         f"/songs/projects/{project['id']}", headers=dev_headers
     )
     assert disabled.status_code == 404
     assert disabled.headers["cache-control"] == "private, no-store"
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "someone_else")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "someone_else")
     foreign = song_client.get(
         f"/songs/projects/{project['id']}", headers=dev_headers
     )
@@ -397,7 +397,7 @@ def test_snapshot_unconfigured_and_limit_reasons(
     assert data["generate_blocked_reason"] == "写歌服务未配置"
 
     monkeypatch.setenv("VOLC_MUSIC_ACCESS_KEY", "test-ak")
-    monkeypatch.setenv("FIONA_SONG_MAX_INFLIGHT", "1")
+    monkeypatch.setenv("CHLOE_SONG_MAX_INFLIGHT", "1")
     queued = _insert_version(
         project["id"], status="queued", progress=0, billing_state="reserved",
         audio_rel_path=None,
@@ -410,8 +410,8 @@ def test_snapshot_unconfigured_and_limit_reasons(
 
     # 把在途版本改成终态，再用每日上限触发第二个原因。
     _mark_terminal(queued, "failed")
-    monkeypatch.setenv("FIONA_SONG_MAX_INFLIGHT", "5")
-    monkeypatch.setenv("FIONA_DAILY_SONGS", "1")
+    monkeypatch.setenv("CHLOE_SONG_MAX_INFLIGHT", "5")
+    monkeypatch.setenv("CHLOE_DAILY_SONGS", "1")
     data = song_client.get(
         f"/songs/projects/{project['id']}", headers=dev_headers
     ).json()
@@ -523,7 +523,7 @@ def test_generate_429_for_inflight_limit(song_client, dev_headers, monkeypatch):
     _seed_user(500)
     project = _seed_project()
 
-    monkeypatch.setenv("FIONA_SONG_MAX_INFLIGHT", "1")
+    monkeypatch.setenv("CHLOE_SONG_MAX_INFLIGHT", "1")
     first = song_client.post(
         f"/songs/projects/{project['id']}/generate",
         headers=dev_headers,
@@ -544,8 +544,8 @@ def test_generate_429_for_daily_limit(song_client, dev_headers, monkeypatch):
     _seed_user(500)
     project = _seed_project()
 
-    monkeypatch.setenv("FIONA_SONG_MAX_INFLIGHT", "5")
-    monkeypatch.setenv("FIONA_DAILY_SONGS", "1")
+    monkeypatch.setenv("CHLOE_SONG_MAX_INFLIGHT", "5")
+    monkeypatch.setenv("CHLOE_DAILY_SONGS", "1")
     first = song_client.post(
         f"/songs/projects/{project['id']}/generate",
         headers=dev_headers,

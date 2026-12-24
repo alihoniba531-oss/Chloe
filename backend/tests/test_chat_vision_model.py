@@ -51,7 +51,7 @@ def _post_image(client, dev_headers):
 
 @pytest.mark.parametrize("value", ["qwen3-vl-plus", "  qwen3-vl-plus  "])
 def test_chat_vision_model_override(client, dev_headers, monkeypatch, value):
-    monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", value)
+    monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", value)
     captured = _capture_requests(monkeypatch)
 
     events = _post_image(client, dev_headers)
@@ -67,9 +67,9 @@ def test_chat_vision_model_empty_uses_default_without_warning(
     client, dev_headers, monkeypatch, caplog, value,
 ):
     if value is None:
-        monkeypatch.delenv("FIONA_CHAT_VISION_MODEL", raising=False)
+        monkeypatch.delenv("CHLOE_CHAT_VISION_MODEL", raising=False)
     else:
-        monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", value)
+        monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", value)
     import services.chat_service as chat
     monkeypatch.setattr(chat, "_CHAT_VISION_ENV_WARNED", False)
     captured = _capture_requests(monkeypatch)
@@ -80,12 +80,12 @@ def test_chat_vision_model_empty_uses_default_without_warning(
     assert any(event.get("done") for event in events)
     assert captured[0]["model"] == "qwen3.8-omni-flash"
     assert captured[0]["extra_body"] == {"enable_thinking": False}
-    assert not any("FIONA_CHAT_VISION_MODEL" in record.message for record in caplog.records)
+    assert not any("CHLOE_CHAT_VISION_MODEL" in record.message for record in caplog.records)
 
 
 @pytest.mark.parametrize("value", ["bad model", "qwen\nx", "../x", "a" * 65, "中文", "qwen/x"])
 def test_chat_vision_model_invalid_falls_back_and_warns_once(monkeypatch, caplog, value):
-    monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", value)
+    monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", value)
     import services.chat_service as chat
     monkeypatch.setattr(chat, "_CHAT_VISION_ENV_WARNED", False)
 
@@ -93,25 +93,25 @@ def test_chat_vision_model_invalid_falls_back_and_warns_once(monkeypatch, caplog
         assert chat._chat_vision_model() == "qwen3.8-omni-flash"
         assert chat._chat_vision_model() == "qwen3.8-omni-flash"
 
-    warnings = [record for record in caplog.records if "FIONA_CHAT_VISION_MODEL" in record.message]
+    warnings = [record for record in caplog.records if "CHLOE_CHAT_VISION_MODEL" in record.message]
     assert len(warnings) == 1
-    assert warnings[0].message == "FIONA_CHAT_VISION_MODEL 非法值，按默认 qwen3.8-omni-flash 处理"
+    assert warnings[0].message == "CHLOE_CHAT_VISION_MODEL 非法值，按默认 qwen3.8-omni-flash 处理"
     assert value not in warnings[0].message
 
 
 def test_chat_vision_model_accepts_64_char_boundary(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", "a" * 64)
+    monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", "a" * 64)
     import services.chat_service as chat
 
     assert chat._chat_vision_model() == "a" * 64
 
 
 def test_chat_vision_model_reads_env_each_request(client, dev_headers, monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", "qwen3-vl-plus")
+    monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", "qwen3-vl-plus")
     captured = _capture_requests(monkeypatch)
 
     first_events = _post_image(client, dev_headers)
-    monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", "qwen3-vl-flash")
+    monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", "qwen3-vl-flash")
     second_events = _post_image(client, dev_headers)
 
     assert any(event.get("done") for event in first_events)
@@ -120,7 +120,7 @@ def test_chat_vision_model_reads_env_each_request(client, dev_headers, monkeypat
 
 
 def test_chat_vision_model_upstream_error(client, dev_headers, monkeypatch, capsys):
-    monkeypatch.delenv("FIONA_CHAT_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_CHAT_VISION_MODEL", raising=False)
     import services.chat_service as chat
 
     class _FakeCompletions:
@@ -144,8 +144,8 @@ def test_chat_vision_model_upstream_error(client, dev_headers, monkeypatch, caps
 
 
 def test_chat_vision_model_constants(monkeypatch):
-    monkeypatch.delenv("FIONA_CHAT_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_CHAT_VISION_MODEL", raising=False)
     import llm
 
     assert llm.CHAT_VISION_MODEL_DEFAULT == "qwen3.8-omni-flash"
-    assert llm.CHAT_VISION_MODEL_ENV == "FIONA_CHAT_VISION_MODEL"
+    assert llm.CHAT_VISION_MODEL_ENV == "CHLOE_CHAT_VISION_MODEL"

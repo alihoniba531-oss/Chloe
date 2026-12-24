@@ -31,7 +31,7 @@ def forbid_network(monkeypatch):
     from byok.crypto import FORBIDDEN_ENV
     for name in FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
     limiter.reset()
     yield
     limiter.reset()
@@ -129,9 +129,9 @@ def test_needs_reentry_cannot_be_enabled(client, dev_headers):
 @pytest.mark.parametrize("unavailable", ["missing", "invalid", "anthropic_override"])
 def test_unavailable_get_and_save(client, dev_headers, monkeypatch, unavailable):
     if unavailable == "missing":
-        monkeypatch.delenv("FIONA_BYOK_SECRET")
+        monkeypatch.delenv("CHLOE_BYOK_SECRET")
     elif unavailable == "invalid":
-        monkeypatch.setenv("FIONA_BYOK_SECRET", "not-a-key")
+        monkeypatch.setenv("CHLOE_BYOK_SECRET", "not-a-key")
     else:
         monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://private.example.net")
     payload = request(client, dev_headers, "GET").json()
@@ -188,7 +188,7 @@ def test_test_daily_cap_does_not_call_or_save(client, dev_headers, monkeypatch):
     version = asyncio.run(database.get_session_version(user))
     headers = {"Authorization": f"Bearer {create_token(user, version)}"}
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_DAILY_BYOK_TESTS", "1")
+    monkeypatch.setenv("CHLOE_DAILY_BYOK_TESTS", "1")
     monkeypatch.setattr(limiter, "enabled", True)
     calls = []
     async def connection(config):

@@ -1,14 +1,14 @@
 // 桌面壳 + 可选 SSH 隧道 + 自定义 open_url 命令。
 //
 // 启动流程：
-//   1. 读 desktop/fiona.config.json（云 IP / 用户 / 转发规则）
+//   1. 读 desktop/chloe.config.json（云 IP / 用户 / 转发规则）
 //   2. 有配置则 spawn `ssh -N -L ...` 子进程做端口转发；stderr 重定向到 ssh.log
 //   3. 有配置则轮询 localhost:<主端口> 直到通（最长 15 秒）
 //   4. 启动 Tauri 窗口；静态加载页决定跳 localhost 还是公网
 //   5. 关闭主窗口或应用退出时 kill + wait 隧道子进程
 //
 // 全程把诊断（config 路径 / ssh pid / 端口就绪 / 耗时 / 备注）写进全局 StartupReport
-// 和 %APPDATA%\fiona\startup.log，前端可 invoke("startup_diagnostics") 拿来展示。
+// 和 %APPDATA%\chloe\startup.log，前端可 invoke("startup_diagnostics") 拿来展示。
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -64,35 +64,35 @@ fn add_note(s: impl Into<String>) {
     }
 }
 
-fn fiona_data_dir() -> Option<PathBuf> {
+fn chloe_data_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {
         if let Ok(appdata) = std::env::var("APPDATA") {
-            return Some(PathBuf::from(appdata).join("fiona"));
+            return Some(PathBuf::from(appdata).join("chloe"));
         }
     }
     #[cfg(not(windows))]
     {
         if let Some(home) = std::env::var_os("HOME") {
-            return Some(PathBuf::from(home).join(".config").join("fiona"));
+            return Some(PathBuf::from(home).join(".config").join("chloe"));
         }
     }
     None
 }
 
 fn find_config() -> Option<PathBuf> {
-    // dev：CARGO_MANIFEST_DIR/../fiona.config.json（desktop/fiona.config.json）
+    // dev：CARGO_MANIFEST_DIR/../chloe.config.json（desktop/chloe.config.json）
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dev_path = manifest.parent().map(|d| d.join("fiona.config.json"));
+    let dev_path = manifest.parent().map(|d| d.join("chloe.config.json"));
     if let Some(p) = dev_path {
         if p.exists() {
             return Some(p);
         }
     }
-    // .msi 安装版的标准位置：%APPDATA%\fiona\config.json
+    // .msi 安装版的标准位置：%APPDATA%\chloe\config.json
     #[cfg(windows)]
     if let Ok(appdata) = std::env::var("APPDATA") {
-        let c = PathBuf::from(appdata).join("fiona").join("config.json");
+        let c = PathBuf::from(appdata).join("chloe").join("config.json");
         if c.exists() {
             return Some(c);
         }
@@ -100,7 +100,7 @@ fn find_config() -> Option<PathBuf> {
     // 兜底：可执行文件同级或上几级
     if let Ok(exe) = std::env::current_exe() {
         for parent in exe.ancestors().take(4) {
-            let c = parent.join("fiona.config.json");
+            let c = parent.join("chloe.config.json");
             if c.exists() {
                 return Some(c);
             }
@@ -128,7 +128,7 @@ fn load_config_from(p: &PathBuf) -> Option<CloudConfig> {
 
 fn spawn_tunnel(cfg: &CloudConfig) -> Option<Child> {
     // stderr 接到 ssh.log，下次启动覆盖。Truncate 是故意的——只关心本次故障原因。
-    let log_path = fiona_data_dir().map(|d| d.join("ssh.log"));
+    let log_path = chloe_data_dir().map(|d| d.join("ssh.log"));
     if let Some(ref p) = log_path {
         if let Some(parent) = p.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -220,7 +220,7 @@ fn primary_port(cfg: &CloudConfig) -> u16 {
 }
 
 fn write_startup_log() {
-    let Some(dir) = fiona_data_dir() else { return };
+    let Some(dir) = chloe_data_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
     let Ok(r) = report().lock() else { return };
     let text = format!(
@@ -371,7 +371,7 @@ mod url_tests {
     }
 }
 
-/// 把启动诊断给前端，用于"加载菲欧娜中..."卡住时展示故障原因
+/// 把启动诊断给前端，用于"加载 Chloe 中..."卡住时展示故障原因
 #[tauri::command]
 fn startup_diagnostics() -> StartupReport {
     report().lock().map(|r| r.clone()).unwrap_or_default()
@@ -414,10 +414,10 @@ impl Drop for TunnelCleanupGuard {
     }
 }
 
-/// 用资源管理器/Finder 打开 fiona 数据目录（startup.log + ssh.log 都在里面）
+/// 用资源管理器/Finder 打开 chloe 数据目录（startup.log + ssh.log 都在里面）
 #[tauri::command]
 fn open_logs_dir() -> Result<String, String> {
-    let dir = fiona_data_dir().ok_or_else(|| "无法确定数据目录（APPDATA / HOME 都没有）".to_string())?;
+    let dir = chloe_data_dir().ok_or_else(|| "无法确定数据目录（APPDATA / HOME 都没有）".to_string())?;
     let _ = std::fs::create_dir_all(&dir);
     let path_str = dir.display().to_string();
     #[cfg(target_os = "windows")]
@@ -438,7 +438,7 @@ pub fn run() {
         r.config_path = cfg_path.as_ref().map(|p| p.display().to_string());
     }
     if cfg_path.is_none() {
-        add_note("未找到 fiona.config.json，进入公网用户模式");
+        add_note("未找到 chloe.config.json，进入公网用户模式");
     }
 
     let cfg = cfg_path.as_ref().and_then(load_config_from);

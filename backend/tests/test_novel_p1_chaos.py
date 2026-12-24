@@ -96,7 +96,7 @@ def test_chaos_conservation_twenty_rounds(seed, monkeypatch, tmp_path):
     monkeypatch.setattr(socket, 'create_connection', forbidden)
     monkeypatch.setenv('DEV_MODE', '0')
     monkeypatch.setenv('STRAWBERRY_DAILY_REFILL', '0')
-    monkeypatch.delenv('FIONA_NOVEL_PRICE_JSON', raising=False)
+    monkeypatch.delenv('CHLOE_NOVEL_PRICE_JSON', raising=False)
     monkeypatch.setattr(limiter, 'enabled', False)
     monkeypatch.setattr(database, 'DB_PATH', str(tmp_path / 'conservation.db'))
 

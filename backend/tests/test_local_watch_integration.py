@@ -43,7 +43,7 @@ def block_real_network():
     ("OPTIONS", "/local-watch/heartbeat", None),
 ])
 def test_disabled_main_app_returns_private_404_before_auth(client, monkeypatch, method, path, body):
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "0")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "0")
     response = client.request(method, path, json=body)
     assert response.status_code == 404
     assert response.headers.get("cache-control") == "private, no-store"
@@ -54,7 +54,7 @@ def test_disabled_main_app_returns_private_404_before_auth(client, monkeypatch, 
     ("/local-watch/observations", {"rule_id": 1, "new_lines": [], "captured_at": "2026-10-11T12:00:00Z"}),
 ])
 def test_device_authentication_cannot_borrow_cookie_or_dev_identity(client, monkeypatch, path, body):
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "1")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "1")
     response = client.post(path, json=body, headers={"X-Dev-User": "smoke_tester"})
     assert response.status_code == 401
     assert response.headers.get("cache-control") == "private, no-store"
@@ -65,7 +65,7 @@ def login_cookie(client, monkeypatch):
     asyncio.run(database.create_invite("LOCALWATCHCOOKIE", "local_watch_cookie"))
     assert client.post("/auth/redeem-invite", json={"code": "LOCALWATCHCOOKIE"}).status_code == 200
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "1")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "1")
 
 
 def test_cookie_user_device_bearer_and_deleted_conversation_fallback(client, monkeypatch):

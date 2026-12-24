@@ -102,7 +102,7 @@
       "voice": "en-US-AndrewNeural"
     }
   },
-  "media_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/af2753541a894c52b675fcdfe64698b8.mp3",
+  "media_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/af2753541a894c52b675fcdfe64698b8.mp3",
   "media_bytes": 30816,
   "ffprobe": {
     "available": true,
@@ -167,7 +167,7 @@
         }
       ],
       "format": {
-        "filename": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/af2753541a894c52b675fcdfe64698b8.mp3",
+        "filename": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/af2753541a894c52b675fcdfe64698b8.mp3",
         "nb_streams": 1,
         "nb_programs": 0,
         "nb_stream_groups": 0,
@@ -185,5 +185,5 @@
   "actual_cost_cny": 0,
   "exit_code": 0,
   "elapsed_s": 4.141298,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/edge-tts-20261016-131017.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/edge-tts-20261016-131017.json"
 }

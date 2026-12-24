@@ -140,7 +140,7 @@ BRAIN_PRICES = {
     "claude-sonnet-5-5": ("USD", "2", "10", "0.20"),
     "claude-haiku-5-5": ("USD", "0.10", "0.50", "0.10"),
     "qwen3.8-max": ("CNY", "6", "24", "6"),
-    "qwen4-max": ("CNY", "10.2", "30.6", "10.2"),  # 待作者与账单核对；可由 FIONA_STUDIO_PRICE_QWEN4_MAX 覆盖。
+    "qwen4-max": ("CNY", "10.2", "30.6", "10.2"),  # 待作者与账单核对；可由 CHLOE_STUDIO_PRICE_QWEN4_MAX 覆盖。
     # 按官方高峰价取上界；空闲价为 1 / 4 / 0.02，高峰翻倍；待作者对账。
     "deepseek-flash": ("CNY", "2", "8", "0.04"),
     "deepseek-v4-pro": ("CNY", "2", "3", "2"),
@@ -152,7 +152,7 @@ REPAIR_OVERHEAD_TOKENS = 2048
 
 def brain_price_env(model: str) -> str:
     import re
-    return "FIONA_STUDIO_PRICE_" + re.sub(r"[^A-Za-z0-9]", "_", model).upper()
+    return "CHLOE_STUDIO_PRICE_" + re.sub(r"[^A-Za-z0-9]", "_", model).upper()
 
 
 def brain_price(model: str) -> dict:
@@ -262,9 +262,9 @@ DEFAULT_DOUBAO_TTS_PRICE_CNY_PER_10K_CHARS = Decimal("3.0")
 MIN_SPEECH_PRICE_CNY = Decimal("0.01")
 # 旧名称保留给既有调用方。
 MIN_COSYVOICE_PRICE_CNY = MIN_SPEECH_PRICE_CNY
-PRICE_SEEDREAM_ENV = "FIONA_STUDIO_PRICE_SEEDREAM_CNY"
-PRICE_COSYVOICE_ENV = "FIONA_STUDIO_PRICE_COSYVOICE_CNY_PER_10K_CHARS"
-PRICE_DOUBAO_ENV = "FIONA_STUDIO_PRICE_DOUBAO_TTS_CNY_PER_10K_CHARS"
+PRICE_SEEDREAM_ENV = "CHLOE_STUDIO_PRICE_SEEDREAM_CNY"
+PRICE_COSYVOICE_ENV = "CHLOE_STUDIO_PRICE_COSYVOICE_CNY_PER_10K_CHARS"
+PRICE_DOUBAO_ENV = "CHLOE_STUDIO_PRICE_DOUBAO_TTS_CNY_PER_10K_CHARS"
 _PRICE_WARNED: set[str] = set()
 
 

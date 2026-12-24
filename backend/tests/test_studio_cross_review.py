@@ -155,13 +155,13 @@ def test_off_review_never_calls(monkeypatch):
 
 @pytest.fixture
 def dashscope_trial(client, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "kb-review-owner")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_DEFAULT", "deepseek")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "kb-review-owner")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_DEFAULT", "deepseek")
 
     user = run(database.get_or_create_user("kb-review-owner"))
     headers = {"Authorization": f"Bearer {auth.create_token('kb-review-owner', user['session_version'])}"}

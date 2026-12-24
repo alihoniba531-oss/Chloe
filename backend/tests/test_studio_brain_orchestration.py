@@ -23,9 +23,9 @@ def run(coro):
 @pytest.fixture
 def orchestration(client, monkeypatch):
     owner = "orchestration-author"
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", owner)
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", owner)
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
     run(database.get_or_create_user(owner))
     project = run(store.create_project(owner, "独立编排复核", "16:9"))
 

@@ -10,9 +10,9 @@ from rate_limit import limiter
 
 
 async def workshop_user(user: str = Depends(get_current_user)):
-    if os.getenv('FIONA_NOVEL','0') != '1':
+    if os.getenv('CHLOE_NOVEL','0') != '1':
         raise HTTPException(404,'Not Found')
-    allowed={name.strip() for name in os.getenv('FIONA_NOVEL_USERS','').split(',') if name.strip()}
+    allowed={name.strip() for name in os.getenv('CHLOE_NOVEL_USERS','').split(',') if name.strip()}
     if user not in allowed:
         raise HTTPException(403,'小说工坊暂未对该账号开放')
     return user

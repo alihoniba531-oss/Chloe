@@ -10,7 +10,7 @@ export default function StudioShell({ embedded, children }: { embedded: boolean;
     if (!embedded || window.parent === window) return;
     const close = (event: KeyboardEvent) => {
       if (canCloseNovelDrawer(event, document.activeElement, !!document.querySelector("dialog[open]"))) {
-        window.parent.postMessage({ type: "fiona-studio-close" }, window.location.origin);
+        window.parent.postMessage({ type: "chloe-studio-close" }, window.location.origin);
       }
     };
     window.addEventListener("keydown", close);

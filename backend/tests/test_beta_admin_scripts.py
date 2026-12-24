@@ -18,8 +18,8 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 def _environment(**updates: str) -> dict[str, str]:
     env = os.environ.copy()
-    env.pop("FIONA_DB_PATH", None)
-    env.pop("FIONA_ENV_FILE", None)
+    env.pop("CHLOE_DB_PATH", None)
+    env.pop("CHLOE_ENV_FILE", None)
     env.pop("PYTHON_DOTENV_DISABLED", None)
     env.pop("STRAWBERRY_DAILY_REFILL", None)
     env.update(updates)
@@ -40,7 +40,7 @@ def _run(script: str, *args: str, env: dict[str, str] | None = None) -> subproce
 def _config(tmp_path: Path, *, name: str = "admin.env") -> tuple[Path, Path]:
     db_path = tmp_path / "beta.db"
     env_file = tmp_path / name
-    env_file.write_text(f"FIONA_DB_PATH={db_path}\n", encoding="utf-8")
+    env_file.write_text(f"CHLOE_DB_PATH={db_path}\n", encoding="utf-8")
     return db_path, env_file
 
 
@@ -128,18 +128,18 @@ def test_admin_env_precedence_and_process_override(tmp_path):
     db_path, env_file = _config(tmp_path)
     other_db = tmp_path / "other.db"
     other_file = tmp_path / "other.env"
-    other_file.write_text(f"FIONA_DB_PATH={other_db}\n", encoding="utf-8")
+    other_file.write_text(f"CHLOE_DB_PATH={other_db}\n", encoding="utf-8")
 
     explicit = _run(
         "seed_invites.py", "1", "--env-file", str(env_file), "--init-db",
-        env=_environment(FIONA_ENV_FILE=str(other_file)),
+        env=_environment(CHLOE_ENV_FILE=str(other_file)),
     )
     assert explicit.returncode == 0, explicit.stderr
     assert db_path.exists() and not other_db.exists()
 
     fallback = _run(
         "manage_invites.py", "list", "--init-db",
-        env=_environment(FIONA_ENV_FILE=str(other_file)),
+        env=_environment(CHLOE_ENV_FILE=str(other_file)),
     )
     assert fallback.returncode == 0, fallback.stderr
     assert other_db.exists()
@@ -148,7 +148,7 @@ def test_admin_env_precedence_and_process_override(tmp_path):
     process_path = tmp_path / "process.db"
     override = _run(
         "manage_invites.py", "list", "--env-file", str(env_file), "--init-db",
-        env=_environment(FIONA_DB_PATH=str(process_path)),
+        env=_environment(CHLOE_DB_PATH=str(process_path)),
     )
     assert override.returncode == 0, override.stderr
     assert process_path.exists()
@@ -251,7 +251,7 @@ def test_manage_strawberries_default_list_does_not_backfill_legacy_posts(tmp_pat
 
     monkeypatch.setattr(database, "DB_PATH", str(db_path))
     asyncio.run(database.get_or_create_user("tester02"))
-    legacy_anon_id = hashlib.md5(b"fiona_plaza_tester02").hexdigest()[:8]
+    legacy_anon_id = hashlib.md5(b"chloe_plaza_tester02").hexdigest()[:8]
     with sqlite3.connect(db_path) as db:
         db.execute(
             "INSERT INTO posts (anon_id, media_path, owner_username) VALUES (?, ?, NULL)",

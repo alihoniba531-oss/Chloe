@@ -16,12 +16,12 @@ from studio.scheduler import StudioScheduler
 def studio_client(client, monkeypatch, tmp_path):
     import database
     from auth import create_token
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner,other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner,other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
     accounts = {}
     for username in ("owner", "other", "outsider"):
         user = asyncio.run(database.get_or_create_user(username))
@@ -356,7 +356,7 @@ def test_notices_cursor_page_limit_gate_and_owner_isolation(studio_client, monke
     for actor in (None, "outsider"):
         hidden = client.get("/studio/notices", headers=headers[actor] if actor else {})
         assert hidden.status_code == 404 and hidden.headers["cache-control"] == "private, no-store"
-    monkeypatch.setenv("FIONA_STUDIO", "0")
+    monkeypatch.setenv("CHLOE_STUDIO", "0")
     assert client.get("/studio/notices", headers=headers["owner"]).status_code == 404
 
 

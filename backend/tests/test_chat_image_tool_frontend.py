@@ -17,7 +17,7 @@ SETTINGS = ROOT / "frontend/components/ChatModelSection.tsx"
 
 @pytest.fixture(autouse=True)
 def image_tool_enabled(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
 
 
 @pytest.fixture(autouse=True)

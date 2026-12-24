@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Chloe / Fiona 抓手 B2（WO4 ③分镜完整闭环）离线验收测试。
+"""Chloe / Chloe 抓手 B2（WO4 ③分镜完整闭环）离线验收测试。
 
 全部离线：不读 .env*、不访问真实网络、零真实付费请求；需要数据库的用例
 一律 monkeypatch 到 tmp_path 下的临时 SQLite 与临时工作室目录。
@@ -161,15 +161,15 @@ def b2(client, monkeypatch, tmp_path):
     import auth
     import database
 
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner,other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_DEFAULT", "qwen")
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen3-vl-plus")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner,other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_DEFAULT", "qwen")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen3-vl-plus")
 
     headers = {}
     for username in ("owner", "other", "outsider"):
@@ -723,7 +723,7 @@ def test_t2_recovery_resumes_confirmed_quotes_and_cancels_archived(b2, monkeypat
     # 关闭开关时不调度，但也不会误发请求。
     b2["state"]["scheduled_plan"].clear()
     b2["state"]["scheduled_regen"].clear()
-    monkeypatch.setenv("FIONA_STUDIO", "0")
+    monkeypatch.setenv("CHLOE_STUDIO", "0")
     run(recovery._recover_storyboards())
     assert state["scheduled_plan"] == [] and state["scheduled_regen"] == []
 

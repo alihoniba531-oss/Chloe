@@ -15,7 +15,7 @@ def anonymous_id(username: str, namespace: str, length: int = 12) -> str:
     # 派生独立用途密钥；namespace 让广场作者和社群兴趣无法跨页面直接关联。
     key = hmac.new(
         SECRET_KEY.encode("utf-8"),
-        b"fiona:pseudonym:v1",
+        b"chloe:pseudonym:v1",
         hashlib.sha256,
     ).digest()
     digest = hmac.new(

@@ -24,7 +24,7 @@ def image():
 
 @pytest.fixture(autouse=True)
 def vision_defaults(monkeypatch):
-    monkeypatch.delenv("FIONA_STUDIO_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_VISION_MODEL", raising=False)
     monkeypatch.setenv("DASHSCOPE_API_KEY", "offline-qwen-key")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-deepseek-key")
 
@@ -53,32 +53,32 @@ def make_provider(provider, *, model=None, actual_model=None):
 
 def test_default_vision_model_and_empty_value_use_verified_model_without_warning(monkeypatch, capsys):
     assert config.get_settings().vision_model == "qwen3-vl-plus"
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "")
     assert config.get_settings().vision_model == "qwen3-vl-plus"
-    assert "FIONA_STUDIO_VISION_MODEL" not in capsys.readouterr().out
+    assert "CHLOE_STUDIO_VISION_MODEL" not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("model", ["qwen3-vl-plus", "qwen-vl-max", "a1", "m" * 64, "a.b-c9"])
 def test_valid_vision_ids_are_accepted_and_read_on_each_settings_call(monkeypatch, model):
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", model)
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", model)
     assert config.get_settings().vision_model == model
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "another-vl")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "another-vl")
     assert config.get_settings().vision_model == "another-vl"
 
 
 @pytest.mark.parametrize("invalid", ["x", "UPPER-model", " model ", "bad/model", "bad_model", "bad:model", "m" * 65, "\n", "模型"])
 def test_invalid_vision_ids_fall_back_and_warn_only_once(monkeypatch, capsys, invalid):
-    config._INVALID_SETTINGS_WARNED.discard("FIONA_STUDIO_VISION_MODEL")
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", invalid)
+    config._INVALID_SETTINGS_WARNED.discard("CHLOE_STUDIO_VISION_MODEL")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", invalid)
     assert config.get_settings().vision_model == "qwen3-vl-plus"
     assert config.get_settings().vision_model == "qwen3-vl-plus"
-    assert capsys.readouterr().out.count("FIONA_STUDIO_VISION_MODEL") == 1
+    assert capsys.readouterr().out.count("CHLOE_STUDIO_VISION_MODEL") == 1
 
 
 @pytest.mark.parametrize("provider", ["qwen", "deepseek"])
 @pytest.mark.parametrize("model", ["qwen3-vl-plus", "qwen-vl-max", "custom-vl"])
 def test_both_platform_providers_route_images_to_configured_qwen_vision(monkeypatch, image, provider, model):
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", model)
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", model)
     if model == "custom-vl":
         monkeypatch.setenv(pricing.brain_price_env(model), '{"input":1,"output":10}')
     instance, requests, clients = make_provider(provider)
@@ -96,7 +96,7 @@ def test_reused_provider_reads_configuration_on_each_call_including_constructor_
     instance, requests, _ = make_provider("qwen", model=first)
     assert instance._vision_model_snapshot == first
     run(instance.call("frame_qc", "质检", images=image))
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen-vl-max")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen-vl-max")
     run(instance.call("frame_qc", "质检", images=image))
     assert [request["model"] for request in requests] == [first, "qwen-vl-max"]
 
@@ -106,7 +106,7 @@ def test_pinned_quote_model_survives_configuration_change(monkeypatch, image, pr
     quoted = config.get_settings().vision_model
     instance, requests, clients = make_provider(provider)
     instance.pin_vision_model(quoted)
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen-vl-max")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen-vl-max")
     reply = run(instance.call("frame_qc", "质检", images=image))
     assert requests[0]["model"] == quoted and reply.model == quoted
     assert clients[0]["base_url"] == brain.QWEN_BASE_URL
@@ -114,7 +114,7 @@ def test_pinned_quote_model_survives_configuration_change(monkeypatch, image, pr
 
 @pytest.mark.parametrize("provider", ["qwen", "deepseek"])
 def test_unknown_vision_price_blocks_direct_provider_call_before_sdk(monkeypatch, image, provider):
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "unpriced-vl")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "unpriced-vl")
     monkeypatch.delenv(pricing.brain_price_env("unpriced-vl"), raising=False)
     instance, requests, clients = make_provider(provider)
     with pytest.raises(HTTPException) as caught:
@@ -131,17 +131,17 @@ async def available(username):
 
 def test_get_provider_rejects_unpriced_vision_and_pins_priced_snapshot(monkeypatch, image):
     monkeypatch.setattr(brain, "provider_options", available)
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "unpriced-vl")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "unpriced-vl")
     monkeypatch.delenv(pricing.brain_price_env("unpriced-vl"), raising=False)
     with pytest.raises(HTTPException) as caught:
         run(brain.get_provider("deepseek", "owner", images=image))
     assert caught.value.status_code == 409
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen3-vl-plus")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen3-vl-plus")
     instance = run(brain.get_provider("deepseek", "owner", images=image))
     assert instance.provider == "qwen" and instance.model == "qwen3-vl-plus"
     fake, requests, _ = make_provider("qwen")
     instance.client_factory = fake.client_factory
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen-vl-max")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen-vl-max")
     run(instance.call("frame_qc", "质检", images=image))
     assert requests[0]["model"] == "qwen3-vl-plus"
     assert run(brain.get_provider("deepseek", "owner", images=image)).model == "qwen-vl-max"
@@ -150,7 +150,7 @@ def test_get_provider_rejects_unpriced_vision_and_pins_priced_snapshot(monkeypat
 def test_provider_options_reports_configured_vision_without_key_decryption(monkeypatch):
     from byok import crypto
     monkeypatch.setattr(crypto, "availability", lambda: (False, "未配置"))
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "custom-vl")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "custom-vl")
     options = run(brain.provider_options("owner"))
     assert all(option["vision_via"] == "custom-vl" for option in options if option["id"] != "claude")
 

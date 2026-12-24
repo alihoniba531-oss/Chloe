@@ -1125,5 +1125,5 @@
   "status": "invalid_output",
   "exit_code": 1,
   "elapsed_s": 29.289966,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/breakdown-20261016-131435.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/breakdown-20261016-131435.json"
 }

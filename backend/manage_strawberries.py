@@ -21,7 +21,7 @@ def _amount(value: str, *, minimum: int) -> int:
 async def main(argv: list[str] | None = None) -> int:
     options, remaining = parse_admin_options(argv)
     parser = argparse.ArgumentParser(
-        description="管理 Fiona 内测草莓余额", parents=[admin_options_parser()]
+        description="管理 Chloe 内测草莓余额", parents=[admin_options_parser()]
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("list", parents=[admin_options_parser()])

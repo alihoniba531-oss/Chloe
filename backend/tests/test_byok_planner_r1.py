@@ -49,7 +49,7 @@ class Reply:
 
 @pytest.fixture(autouse=True)
 def offline_environment(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     monkeypatch.setenv("ARK_API_KEY", "test-ark")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "test-dashscope")
     def blocked(*args, **kwargs):
@@ -209,7 +209,7 @@ def test_r1_planner_error_matches_switch_off_old_image_route(harness, monkeypatc
     monkeypatch.setattr(h.chat, "recognize_intent_with_fallback", lambda *args: result)
     outcomes = []
     for switch in ("0", "1"):
-        monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", switch)
+        monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", switch)
         h.saved.clear()
         h.generated.clear()
         events = asyncio.run(collect(h.chat.run_chat(h.ctx, reserved=True, crisis=False)))

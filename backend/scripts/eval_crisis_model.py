@@ -312,8 +312,8 @@ def main() -> int:
     if not os.getenv("DASHSCOPE_API_KEY", "").strip():
         print("DASHSCOPE_API_KEY missing", file=sys.stderr)
         return 2
-    if os.getenv("FIONA_CRISIS_MODEL_ENABLED") == "0":
-        print("FIONA_CRISIS_MODEL_ENABLED=0", file=sys.stderr)
+    if os.getenv("CHLOE_CRISIS_MODEL_ENABLED") == "0":
+        print("CHLOE_CRISIS_MODEL_ENABLED=0", file=sys.stderr)
         return 2
     try:
         cases = load_cases(args.corpus)

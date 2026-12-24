@@ -9,12 +9,12 @@ import pytest
 
 def test_health_is_public_and_does_not_clear_cookie(client, monkeypatch):
     monkeypatch.setenv("DEV_MODE", "0")
-    client.cookies.set("fiona_token", "expired-or-invalid-cookie")
+    client.cookies.set("chloe_token", "expired-or-invalid-cookie")
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
     assert "set-cookie" not in response.headers
-    assert client.cookies.get("fiona_token") == "expired-or-invalid-cookie"
+    assert client.cookies.get("chloe_token") == "expired-or-invalid-cookie"
 
 
 def test_health_missing_database_does_not_create_it(client, monkeypatch, tmp_path):
@@ -85,12 +85,12 @@ def test_health_detects_unwritable_database_without_opening_it(client, monkeypat
 
 def test_health_head_is_public_and_retains_invalid_cookie(client, monkeypatch):
     monkeypatch.setenv("DEV_MODE", "0")
-    client.cookies.set("fiona_token", "invalid-cookie")
+    client.cookies.set("chloe_token", "invalid-cookie")
     response = client.head("/health")
     assert response.status_code == 200
     assert response.content == b""
     assert "set-cookie" not in response.headers
-    assert client.cookies.get("fiona_token") == "invalid-cookie"
+    assert client.cookies.get("chloe_token") == "invalid-cookie"
 
 
 def test_health_total_timeout_cancels_entire_check(client, monkeypatch):
@@ -194,20 +194,20 @@ def test_hidden_uploads_require_authentication_before_404(
         for cookie in (None, "invalid-cookie"):
             client.cookies.clear()
             if cookie:
-                client.cookies.set("fiona_token", cookie, domain="127.0.0.1", path="/")
+                client.cookies.set("chloe_token", cookie, domain="127.0.0.1", path="/")
             response = client.request(method, path)
             assert response.status_code == 401
-            assert 'fiona_token=""' in response.headers["set-cookie"]
+            assert 'chloe_token=""' in response.headers["set-cookie"]
             assert "Max-Age=0" in response.headers["set-cookie"]
             assert "Path=/" in response.headers["set-cookie"]
-            assert client.cookies.get("fiona_token") is None
+            assert client.cookies.get("chloe_token") is None
 
         headers = {}
-        client.cookies.set("fiona_token", "invalid-cookie", domain="127.0.0.1", path="/")
+        client.cookies.set("chloe_token", "invalid-cookie", domain="127.0.0.1", path="/")
         if auth_method == "bearer":
             headers["Authorization"] = "Bearer " + token
         elif auth_method == "cookie":
-            client.cookies.set("fiona_token", token, domain="127.0.0.1", path="/")
+            client.cookies.set("chloe_token", token, domain="127.0.0.1", path="/")
         elif auth_method == "dev_header":
             headers["X-Dev-User"] = username
         else:
@@ -215,7 +215,7 @@ def test_hidden_uploads_require_authentication_before_404(
         response = client.request(method, path, headers=headers)
         assert response.status_code == 404
         assert "set-cookie" not in response.headers
-        assert client.cookies.get("fiona_token") == (token if auth_method == "cookie" else "invalid-cookie")
+        assert client.cookies.get("chloe_token") == (token if auth_method == "cookie" else "invalid-cookie")
         assert attachment.exists()
 
 

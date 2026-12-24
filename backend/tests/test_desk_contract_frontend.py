@@ -143,8 +143,8 @@ VIEW_FORBIDDEN = (
     ),
     pytest.param(
         "localStorage",
-        'window.localStorage.getItem("fiona.desk.v1:me");',
-        'window.sessionStorage.getItem("fiona.desk.v1:me");',
+        'window.localStorage.getItem("chloe.desk.v1:me");',
+        'window.sessionStorage.getItem("chloe.desk.v1:me");',
         id="localStorage",
     ),
     pytest.param(

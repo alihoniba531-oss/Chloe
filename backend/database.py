@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-DB_PATH = str(Path(os.getenv("FIONA_DB_PATH") or Path(__file__).resolve().parent / "fiona.db").expanduser().resolve())
+DB_PATH = str(Path(os.getenv("CHLOE_DB_PATH") or Path(__file__).resolve().parent / "chloe.db").expanduser().resolve())
 SQLITE_BUSY_TIMEOUT = 5.0
 STRAWBERRY_COST_PER_REPLY = 10
 _INVALID_REFILL_WARNED = False
@@ -453,7 +453,7 @@ async def init_db():
             for (existing_username,) in existing_users:
                 aliases = (
                     anonymous_id(existing_username, "plaza-author", length=12),
-                    hashlib.md5(("fiona_plaza_" + existing_username).encode()).hexdigest()[:8],
+                    hashlib.md5(("chloe_plaza_" + existing_username).encode()).hexdigest()[:8],
                 )
                 await db.execute(
                     """UPDATE posts SET owner_username = ?
@@ -991,7 +991,7 @@ async def delete_account_data(username: str) -> dict:
 
     aliases = (
         anonymous_id(username, "plaza-author", length=12),
-        hashlib.md5(("fiona_plaza_" + username).encode()).hexdigest()[:8],
+        hashlib.md5(("chloe_plaza_" + username).encode()).hexdigest()[:8],
     )
 
     async with db_txn.connect(DB_PATH, timeout=SQLITE_BUSY_TIMEOUT) as db:

@@ -46,7 +46,7 @@ const EMPTY: State = {
 };
 
 function selectionKey(owner: string) {
-  return `fiona_conversation:${encodeURIComponent(owner)}`;
+  return `chloe_conversation:${encodeURIComponent(owner)}`;
 }
 
 function remember(owner: string, id: string | null) {

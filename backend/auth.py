@@ -17,7 +17,7 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(os.path.abspath(__file__)),
 SECRET_KEY = os.getenv("JWT_SECRET")
 if not SECRET_KEY:
     if os.getenv("DEV_MODE", "0") == "1":
-        SECRET_KEY = "fiona-dev-secret-change-in-prod-xxxxx"
+        SECRET_KEY = "chloe-dev-secret-change-in-prod-xxxxx"
     else:
         raise RuntimeError("JWT_SECRET must be set when DEV_MODE is not 1")
 ALGORITHM = "HS256"

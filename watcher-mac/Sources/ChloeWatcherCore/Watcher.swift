@@ -31,11 +31,11 @@ public enum WatcherError: Error {
         case .screenPermission:
             return "没有屏幕录制权限。请打开 系统设置 → 隐私与安全性 → 屏幕录制，勾选运行它的终端或程序本身，然后重新启动。"
         case .tokenPermissions:
-            return "令牌文件权限必须是 600。请执行 chmod 600 ~/.fiona/watcher.token（使用自定义路径时请替换路径），然后重新运行。"
+            return "令牌文件权限必须是 600。请执行 chmod 600 ~/.chloe/watcher.token（使用自定义路径时请替换路径），然后重新运行。"
         case .tokenUnreadable:
-            return "无法读取有效令牌。请从 Fiona 设置页复制设备令牌，用 umask 077 写入令牌文件。"
+            return "无法读取有效令牌。请从 Chloe 设置页复制设备令牌，用 umask 077 写入令牌文件。"
         case .unauthorized:
-            return "设备令牌已失效（HTTP 401），监控已停止。请在 Fiona 设置页生成新的设备令牌。"
+            return "设备令牌已失效（HTTP 401），监控已停止。请在 Chloe 设置页生成新的设备令牌。"
         case .invalidServer:
             return "服务器地址无效，请传入 http:// 或 https:// URL。"
         case .httpStatus(let status):
@@ -45,7 +45,7 @@ public enum WatcherError: Error {
         case .imageProcessing:
             return "图片无法处理。"
         case .invalidArguments:
-            return "用法：fiona-watcher list-windows | ocr <png路径> | run [--server URL] [--token-file 路径]"
+            return "用法：chloe-watcher list-windows | ocr <png路径> | run [--server URL] [--token-file 路径]"
         }
     }
 }
@@ -103,7 +103,7 @@ public struct RunOptions {
     public let server: URL
     public let token: String
 
-    public init(server: String = "http://127.0.0.1:8010", tokenFile: String = "~/.fiona/watcher.token") throws {
+    public init(server: String = "http://127.0.0.1:8010", tokenFile: String = "~/.chloe/watcher.token") throws {
         guard let url = URL(string: server), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               url.host != nil else { throw WatcherError.invalidServer }
         let path = (tokenFile as NSString).expandingTildeInPath

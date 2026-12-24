@@ -1,6 +1,6 @@
-# Fiona Web
+# Chloe Web
 
-Fiona 的 Web/PWA 客户端，使用 Next.js 16.5.3、React 19、Tailwind CSS 4 和 React Three Fiber。它承载 Chloe 对话、语音、匹配、真人聊天、广场、社群、画像、历史和设置。
+Chloe 的 Web/PWA 客户端，使用 Next.js 16.5.3、React 19、Tailwind CSS 4 和 React Three Fiber。它承载 Chloe 对话、语音、匹配、真人聊天、广场、社群、画像、历史和设置。
 
 项目总览见 [根 README](../README.md)，后端与数据流见 [架构文档](../docs/ARCHITECTURE.md)。
 
@@ -69,8 +69,8 @@ python run.py
 
 `lib/auth.ts` 当前保存：
 
-- `fiona_user`
-- `fiona_balance`
+- `chloe_user`
+- `chloe_balance`
 
 JWT 只保存在后端签发的 `HttpOnly`、`SameSite=Lax` Cookie 中，前端 JavaScript 不读取 Token。`apiFetch` 使用 `credentials: include`；同源媒体和 WebSocket 握手由浏览器自动携带 Cookie，不再把 Token 放进 URL。生产登录使用邀请码；`DEV_MODE=1` 时可使用后端测试登录和 `X-Dev-User`。
 

@@ -82,7 +82,7 @@ async def _rows(db, sql, args=()):
 def _slots():
     loop = asyncio.get_running_loop()
     try:
-        limit = int(os.getenv("FIONA_NOVEL_MAX_RUNNING", "3"))
+        limit = int(os.getenv("CHLOE_NOVEL_MAX_RUNNING", "3"))
         if limit < 1:
             raise ValueError
     except ValueError:

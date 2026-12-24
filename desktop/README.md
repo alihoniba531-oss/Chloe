@@ -11,11 +11,11 @@ Tauri 2 桌面壳 + 可选 SSH 隧道。双击安装后的应用即可加载 Web
 ### A. 下载 GitHub Actions 构建的 .msi（推荐 — 不用装 Rust）
 
 1. 仓库 → **Actions** 页面 → 选最新一次 **Build Windows Desktop** 成功的 run
-2. 滚到底 **Artifacts** → 下载 `fiona-desktop-msi`（解压得到 `.msi`）
+2. 滚到底 **Artifacts** → 下载 `chloe-desktop-msi`（解压得到 `.msi`）
 3. 双击 `.msi` 安装到 Windows
 4. 直接打开 Chloe。默认不需要配置文件，会加载公网 `https://madchloechat.online`
 
-如果要用开发者模式连自己的云端 dev 服务，再创建配置文件 `%APPDATA%\fiona\config.json`（在文件管理器地址栏输入 `%APPDATA%\fiona\` 回车进入该目录，没有就建一下），内容参考 [fiona.config.example.json](fiona.config.example.json)：
+如果要用开发者模式连自己的云端 dev 服务，再创建配置文件 `%APPDATA%\chloe\config.json`（在文件管理器地址栏输入 `%APPDATA%\chloe\` 回车进入该目录，没有就建一下），内容参考 [chloe.config.example.json](chloe.config.example.json)：
    ```json
    {
      "host": "<云IP>",
@@ -33,7 +33,7 @@ Tauri 2 桌面壳 + 可选 SSH 隧道。双击安装后的应用即可加载 Web
 1. 在仓库根目录执行 `git pull --ff-only`
 2. 在 `desktop/` 右键 `setup.ps1` → 用 PowerShell 运行：
    - 装 Rust + tauri-cli + npm 依赖（10-15 分钟）
-   - 交互问云端 IP/用户/端口，写入 `desktop/fiona.config.json`
+   - 交互问云端 IP/用户/端口，写入 `desktop/chloe.config.json`
    - 测试 SSH 免密
 3. 重开 PowerShell（让 PATH 生效）
 4. `.\dev.ps1` 启动Chloe窗口
@@ -63,7 +63,7 @@ type $env:USERPROFILE\.ssh\id_ed25519.pub | ssh root@<你的云IP> 'cat >> ~/.ss
 ```
 
 开发者模式启动顺序（检测到配置文件）：
-1. 读配置（dev 用 `desktop/fiona.config.json`，prod 用 `%APPDATA%\fiona\config.json`）
+1. 读配置（dev 用 `desktop/chloe.config.json`，prod 用 `%APPDATA%\chloe\config.json`）
 2. spawn `ssh -N -L <forwards> user@host` 子进程
 3. 轮询 `localhost:<前端端口>` 通了再开窗（最长等 15 秒）
 4. WebView2 加载 `http://localhost:3000`
@@ -110,7 +110,7 @@ GitHub Actions 的 `Build Windows Desktop` 工作流只在 `desktop/**` 或工�
 ## 文件说明
 
 - `package.json` — 装 `@tauri-apps/cli`
-- `fiona.config.example.json` — 配置模板（实际配置 `fiona.config.json` 已 gitignore）
+- `chloe.config.example.json` — 配置模板（实际配置 `chloe.config.json` 已 gitignore）
 - `dist/index.html` + `dist/main.js` + `dist/style.css` — prod build 的启动页（有配置跳 `localhost:3000`，无配置跳公网）
 - `src-tauri/Cargo.toml` — Rust 依赖
 - `src-tauri/tauri.conf.json` — Tauri 主配置
@@ -124,6 +124,6 @@ GitHub Actions 的 `Build Windows Desktop` 工作流只在 `desktop/**` 或工�
 
 - 接 `tauri-plugin-store` 把 token 从 localStorage 迁到 OS keychain
 - 接 `tauri-plugin-notification` 接桌面通知
-- 开发者模式首次启动可考虑弹原生表单填云端配置（替代手编 `%APPDATA%\fiona\config.json`）
+- 开发者模式首次启动可考虑弹原生表单填云端配置（替代手编 `%APPDATA%\chloe\config.json`）
 - 用 `cargo tauri icon path/to/1024.png` 生成全套图标
 - 增加安装包签名、版本发布和自动/受控更新流程

@@ -1,6 +1,6 @@
 /* Minimal Tailwind utilities formerly imported from the shadcn CLI package.
  * Vendored locally so a build-time CSS helper does not pull the full CLI/MCP
- * dependency tree into Fiona's production installation. Source: shadcn 4.7.0
+ * dependency tree into Chloe's production installation. Source: shadcn 4.7.0
  * (MIT License). */
 @theme inline {
   @keyframes accordion-down {

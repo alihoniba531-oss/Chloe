@@ -165,7 +165,7 @@
   "result_hosts": [
     "ark-acg-cn-beijing.tos-cn-beijing.volces.com"
   ],
-  "media_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/c72e2f48c57e4d839aa7d399ad775d3f.mp4",
+  "media_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/c72e2f48c57e4d839aa7d399ad775d3f.mp4",
   "media_bytes": 3030479,
   "ffprobe": {
     "available": true,
@@ -298,7 +298,7 @@
         }
       ],
       "format": {
-        "filename": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/c72e2f48c57e4d839aa7d399ad775d3f.mp4",
+        "filename": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/c72e2f48c57e4d839aa7d399ad775d3f.mp4",
         "nb_streams": 2,
         "nb_programs": 0,
         "nb_stream_groups": 0,
@@ -321,5 +321,5 @@
   "status": "succeeded",
   "exit_code": 0,
   "elapsed_s": 144.897618,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/seedance-20261016-131134.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/seedance-20261016-131134.json"
 }

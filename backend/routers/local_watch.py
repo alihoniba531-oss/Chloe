@@ -48,7 +48,7 @@ def authentication_failed(request):
 
 
 def require_enabled():
-    if os.getenv("FIONA_LOCAL_WATCH", "1") == "0":
+    if os.getenv("CHLOE_LOCAL_WATCH", "1") == "0":
         raise HTTPException(404, "Not Found", headers=_HEADERS)
 
 

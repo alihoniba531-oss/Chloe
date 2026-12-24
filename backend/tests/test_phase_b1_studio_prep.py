@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Chloe / Fiona 抓手 B1（WO4-prep 短片工作室底座）离线验收测试。
+"""Chloe / Chloe 抓手 B1（WO4-prep 短片工作室底座）离线验收测试。
 
 全部离线：不读 .env*、不访问真实网络、不依赖仓库外文件；需要数据库的用例
 一律 monkeypatch 到 tmp_path 下的临时 SQLite。
@@ -96,13 +96,13 @@ def temp_backend_db(tmp_path, monkeypatch):
 def studio_api(client, monkeypatch, tmp_path):
     import database
     from auth import create_token
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner,other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner,other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
     headers = {}
     for username in ("owner", "other", "outsider"):
         account = run(database.get_or_create_user(username))
@@ -514,7 +514,7 @@ def test_t3_seedream_model_priority_size_validation_and_keyframe_aspect(monkeypa
         assert caught.value.code == "invalid_size"
 
     monkeypatch.setenv("ARK_API_KEY", "offline-ark-key")
-    monkeypatch.delenv("FIONA_STUDIO_SEEDREAM_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_SEEDREAM_MODEL", raising=False)
     monkeypatch.delenv("SEEDREAM_IMAGE_MODEL", raising=False)
 
     sheet_png = png_bytes("RGB", (2560, 1440))
@@ -537,7 +537,7 @@ def test_t3_seedream_model_priority_size_validation_and_keyframe_aspect(monkeypa
         "聊天模型环境", size="2560x1440", reference_images=[], transport=transport))
     assert seen[-1]["model"] == "legacy-image-model"
 
-    monkeypatch.setenv("FIONA_STUDIO_SEEDREAM_MODEL", "studio-seedream-model")
+    monkeypatch.setenv("CHLOE_STUDIO_SEEDREAM_MODEL", "studio-seedream-model")
     run(image_seedream.generate_sheet(
         "工作室环境", size="2560x1440", reference_images=[], transport=transport))
     assert seen[-1]["model"] == "studio-seedream-model"
@@ -547,7 +547,7 @@ def test_t3_seedream_model_priority_size_validation_and_keyframe_aspect(monkeypa
         transport=transport))
     assert seen[-1]["model"] == "explicit-model"
 
-    monkeypatch.setenv("FIONA_STUDIO_SEEDREAM_MODEL", "   ")
+    monkeypatch.setenv("CHLOE_STUDIO_SEEDREAM_MODEL", "   ")
     run(image_seedream.generate_sheet(
         "空白工作室环境回退", size="2560x1440", reference_images=[], transport=transport))
     assert seen[-1]["model"] == "legacy-image-model"
@@ -588,7 +588,7 @@ def test_t3_seedream_model_priority_size_validation_and_keyframe_aspect(monkeypa
 
 def test_t3_png_transparency_removed_rgb_preserved_and_validates_wan(
         tmp_path, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
 
     rgb = png_bytes("RGB", (256, 256), "#405060")
     decoded_rgb = image_seedream._decode_png(

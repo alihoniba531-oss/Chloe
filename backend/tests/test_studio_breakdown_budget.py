@@ -15,7 +15,7 @@ def run(coro):
 @pytest.fixture
 def budget_author(client, monkeypatch):
     owner = "wo3c-budget-author"
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", owner)
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", owner)
     account = run(database.get_or_create_user(owner))
     headers = {"Authorization": "Bearer " + auth.create_token(owner, account["session_version"])}
     project = run(store.create_project(owner, "归还旧书", "16:9"))
@@ -41,7 +41,7 @@ def budget_author(client, monkeypatch):
 def test_existing_director_tasks_enforce_single_quote_cap(client, budget_author, monkeypatch, provider, endpoint):
     project, headers, calls = budget_author
     run(brain_jobs.patch_project(project["id"], project["owner"], provider))
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "0.00000001")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "0.00000001")
     response = client.post(f"/studio/projects/{project['id']}/brain/{endpoint}", headers=headers,
                            json={"text": "阿宁把借来的旧书放回门边。", "tasks": ["read_through"]})
     assert response.status_code == 409
@@ -56,8 +56,8 @@ def test_existing_director_tasks_enforce_single_quote_cap(client, budget_author,
 
 
 @pytest.mark.parametrize("provider,setting,currency", [
-    ("qwen", "FIONA_STUDIO_DAILY_CNY", "¥"),
-    ("claude", "FIONA_STUDIO_BRAIN_MONTHLY_USD", "$"),
+    ("qwen", "CHLOE_STUDIO_DAILY_CNY", "¥"),
+    ("claude", "CHLOE_STUDIO_BRAIN_MONTHLY_USD", "$"),
 ])
 def test_budget_rejection_reports_shortage_before_any_call(client, budget_author, monkeypatch,
                                                           provider, setting, currency):
@@ -72,10 +72,10 @@ def test_budget_rejection_reports_shortage_before_any_call(client, budget_author
 
 
 @pytest.mark.parametrize('provider,setting,reason', [
-    ('qwen', 'FIONA_STUDIO_MAX_QUOTE_CNY', '单次报价上限'),
-    ('deepseek', 'FIONA_STUDIO_MAX_QUOTE_CNY', '单次报价上限'),
-    ('qwen', 'FIONA_STUDIO_DAILY_CNY', '今日额度不足'),
-    ('claude', 'FIONA_STUDIO_BRAIN_MONTHLY_USD', 'Claude 本月额度不足'),
+    ('qwen', 'CHLOE_STUDIO_MAX_QUOTE_CNY', '单次报价上限'),
+    ('deepseek', 'CHLOE_STUDIO_MAX_QUOTE_CNY', '单次报价上限'),
+    ('qwen', 'CHLOE_STUDIO_DAILY_CNY', '今日额度不足'),
+    ('claude', 'CHLOE_STUDIO_BRAIN_MONTHLY_USD', 'Claude 本月额度不足'),
 ])
 def test_breakdown_quote_caps_reject_before_jobs_or_provider(client, budget_author, monkeypatch,
                                                            provider, setting, reason):

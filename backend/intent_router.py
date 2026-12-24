@@ -182,7 +182,7 @@ def _discuss_offset(value) -> int:
 
 
 def novel_intents_enabled(username: str | None, crisis: bool = False) -> bool:
-    if crisis or username is None or os.getenv("FIONA_NOVEL_CHAT", "0") != "1":
+    if crisis or username is None or os.getenv("CHLOE_NOVEL_CHAT", "0") != "1":
         return False
     from studio.sources import novel_access
     return novel_access(username)
@@ -401,7 +401,7 @@ def _slot_conn():
     """开一次 chat_slot_state 连接。
 
     路径必须在函数体内现读 database.DB_PATH：conftest 靠 monkeypatch 该模块全局做隔离，
-    一旦在模块顶层缓存路径，测试就会写进真库 backend/fiona.db。
+    一旦在模块顶层缓存路径，测试就会写进真库 backend/chloe.db。
     chat_slot_state 由 init_db() 建表，请求期间不执行 DDL。
     sqlite3 的 with 只管事务不管关闭，所以外面套 closing。
     """

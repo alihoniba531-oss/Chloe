@@ -34,13 +34,13 @@ def novel_table_bytes():
 
 @pytest.fixture
 def readonly_workshop(client, monkeypatch, tmp_path):
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", f"{AUTHOR},{OTHER}")
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", AUTHOR)
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", f"{AUTHOR},{OTHER}")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", AUTHOR)
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
     for username in (AUTHOR, OTHER):
         asyncio.run(database.get_or_create_user(username))
     with sqlite3.connect(database.DB_PATH) as db:

@@ -86,7 +86,7 @@ export default function Sidebar({
 
   useEffect(() => {
     // 每次拉余额都重读 username —— 切换身份后能看到新账号的余额
-    // 监听两个事件:跨 tab 的 storage 变化 + 同 tab 的自定义 fiona-user-changed
+    // 监听两个事件:跨 tab 的 storage 变化 + 同 tab 的自定义 chloe-user-changed
     const fetchBalance = () => {
       const username = getUsername();
       if (!username) { setBalance(null); onBalanceChangeRef.current?.(null); return; }
@@ -104,11 +104,11 @@ export default function Sidebar({
     fetchBalance();
     const timer = setInterval(fetchBalance, 60000);
     window.addEventListener("storage", fetchBalance);
-    window.addEventListener("fiona-user-changed", fetchBalance);
+    window.addEventListener("chloe-user-changed", fetchBalance);
     return () => {
       clearInterval(timer);
       window.removeEventListener("storage", fetchBalance);
-      window.removeEventListener("fiona-user-changed", fetchBalance);
+      window.removeEventListener("chloe-user-changed", fetchBalance);
     };
   }, []);
 

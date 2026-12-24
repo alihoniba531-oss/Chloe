@@ -199,7 +199,7 @@ finish({ok:true,status:200,json:async()=>quote});await flush();assert.equal(quot
 env.pending=null;env.failure={status:422,detail:'时长必须为 -1 或 2–30 的整数秒'};
 field(card,'studio-duration').props.onChange({target:{value:'99'}});await flush();all(card.tree,n=>n.type==='form')[0].props.onSubmit(event);await flush();assert.equal(error(card),env.failure.detail);
 env.failure=null;env.pending=()=>new Promise(resolve=>finish=resolve);all(card.tree,n=>n.type==='form')[0].props.onSubmit(event);await flush();const active=env.calls.at(-1);
-env.owner='other-author';for(const listener of env.listeners.get('fiona-user-changed')??[])listener();assert(active.signal.aborted);
+env.owner='other-author';for(const listener of env.listeners.get('chloe-user-changed')??[])listener();assert(active.signal.aborted);
 finish({ok:true,status:200,json:async()=>quote});await flush();assert.equal(quotes,1);card.close();process.stdout.write('true');
 """) is True
 

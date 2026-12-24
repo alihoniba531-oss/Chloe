@@ -20,8 +20,8 @@ def offline_module():
 
 @pytest.fixture(autouse=True)
 def rollout(monkeypatch):
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "1")
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "0")
     monkeypatch.setenv("DEV_MODE", "0")
 
 def context(**kwargs):
@@ -52,15 +52,15 @@ def test_each_enable_condition(changes, crisis, enabled):
 def test_switch_default_zero_and_warn_once(monkeypatch, caplog):
     import services.chat_service as chat
     state = chat.ChatState(trace={})
-    monkeypatch.delenv("FIONA_CLAUDE_AGENT")
+    monkeypatch.delenv("CHLOE_CLAUDE_AGENT")
     assert chat._claude_agent_enabled(context(), state)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     assert not chat._claude_agent_enabled(context(), state)
     monkeypatch.setattr(chat, "_CLAUDE_AGENT_ENV_WARNED", False, raising=False)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "invalid")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "invalid")
     assert chat._claude_agent_enabled(context(), state)
     assert chat._claude_agent_enabled(context(), state)
-    assert sum("FIONA_CLAUDE_AGENT" in r.message for r in caplog.records) == 1
+    assert sum("CHLOE_CLAUDE_AGENT" in r.message for r in caplog.records) == 1
 
 def isolate(monkeypatch):
     import services.chat_service as chat
@@ -104,7 +104,7 @@ def test_enabled_dispatch_precedes_image_tool(monkeypatch):
 @pytest.mark.parametrize("mode", ["friend", "mirror"])
 def test_disabled_legacy_event_sequences(monkeypatch, mode):
     chat, saved, traces, refunded = isolate(monkeypatch)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     monkeypatch.setattr(chat, "detect_mode", lambda *args: mode)
     class Reply(FakeStream):
         refused = False

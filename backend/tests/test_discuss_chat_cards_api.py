@@ -42,10 +42,10 @@ def cards_ws(client, monkeypatch):
 
     聊天侧两个开关明确关着：三条卡片路由不读它们。
     """
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", f"{USER},{OTHER}")
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT", "0")
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT_CARDS", "0")
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", f"{USER},{OTHER}")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT", "0")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT_CARDS", "0")
     monkeypatch.setattr(limiter, "enabled", False)
 
     async def noop(*args, **kwargs):
@@ -142,13 +142,13 @@ def test_card_routes_require_switch_and_allowlist(cards_ws, monkeypatch):
     note_path = f"/discuss/note-cards/{note['id']}"
     send_path = f"/discuss/note-cards/{note['id']}/send"
 
-    monkeypatch.setenv("FIONA_DISCUSS", "0")
+    monkeypatch.setenv("CHLOE_DISCUSS", "0")
     for method, path in (("get", task_path), ("get", note_path), ("post", send_path)):
         response = client.request(method, path, headers=HEADERS)
         assert response.status_code == 404, (method, path, response.text)
 
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", OTHER)
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", OTHER)
     for method, path in (("get", task_path), ("get", note_path), ("post", send_path)):
         response = client.request(method, path, headers=HEADERS)
         assert response.status_code == 403, (method, path, response.text)

@@ -3,12 +3,12 @@
 set -eu
 umask 077
 
-db_path=${FIONA_DB_PATH:-/var/lib/fiona/fiona.db}
-uploads_dir=${FIONA_UPLOADS_DIR:-/var/lib/fiona/uploads}
-studio_dir=${FIONA_STUDIO_DIR:-/var/lib/fiona/studio}
-song_dir=${FIONA_SONG_DIR:-/var/lib/fiona/songs}
-backup_dir=${FIONA_BACKUP_DIR:-/var/backups/fiona}
-retention_days=${FIONA_BACKUP_RETENTION_DAYS:-14}
+db_path=${CHLOE_DB_PATH:-/var/lib/chloe/chloe.db}
+uploads_dir=${CHLOE_UPLOADS_DIR:-/var/lib/chloe/uploads}
+studio_dir=${CHLOE_STUDIO_DIR:-/var/lib/chloe/studio}
+song_dir=${CHLOE_SONG_DIR:-/var/lib/chloe/songs}
+backup_dir=${CHLOE_BACKUP_DIR:-/var/backups/chloe}
+retention_days=${CHLOE_BACKUP_RETENTION_DAYS:-14}
 
 case "$retention_days" in
     ''|*[!0-9]*) echo '备份保留天数必须是正整数' >&2; exit 2 ;;
@@ -36,14 +36,14 @@ db_name=$(basename "$db_path")
 db_parent=$(dirname "$db_path")
 db_path=$(cd "$db_parent" && pwd -P)/$db_name
 stamp=$(date -u '+%Y%m%dT%H%M%SZ')-$$
-db_backup=$backup_dir/fiona-db-$stamp.sqlite3
-uploads_backup=$backup_dir/fiona-uploads-$stamp.tar.gz
-studio_backup=$backup_dir/fiona-studio-$stamp.tar.gz
-song_backup=$backup_dir/fiona-songs-$stamp.tar.gz
-db_temp=$backup_dir/.fiona-db-$stamp.tmp
-uploads_temp=$backup_dir/.fiona-uploads-$stamp.tmp
-studio_temp=$backup_dir/.fiona-studio-$stamp.tmp
-song_temp=$backup_dir/.fiona-songs-$stamp.tmp
+db_backup=$backup_dir/chloe-db-$stamp.sqlite3
+uploads_backup=$backup_dir/chloe-uploads-$stamp.tar.gz
+studio_backup=$backup_dir/chloe-studio-$stamp.tar.gz
+song_backup=$backup_dir/chloe-songs-$stamp.tar.gz
+db_temp=$backup_dir/.chloe-db-$stamp.tmp
+uploads_temp=$backup_dir/.chloe-uploads-$stamp.tmp
+studio_temp=$backup_dir/.chloe-studio-$stamp.tmp
+song_temp=$backup_dir/.chloe-songs-$stamp.tmp
 published=0
 cleanup() {
     rm -f "$db_temp" "$db_temp-wal" "$db_temp-shm" "$uploads_temp" "$studio_temp" "$song_temp"
@@ -55,7 +55,7 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
 # .backup 目标只用生成的安全文件名；路径中的空格/引号由 shell 的 cd 处理。
-(cd "$backup_dir" && sqlite3 -cmd '.timeout 30000' "$db_path" ".backup '.fiona-db-$stamp.tmp'")
+(cd "$backup_dir" && sqlite3 -cmd '.timeout 30000' "$db_path" ".backup '.chloe-db-$stamp.tmp'")
 # 快照转为独立的非 WAL 文件，避免移动主文件后遗漏快照自己的侧文件。
 sqlite3 -cmd '.timeout 30000' "$db_temp" 'PRAGMA journal_mode=DELETE;' >/dev/null
 if [ "$(sqlite3 -cmd '.timeout 30000' "$db_temp" 'PRAGMA integrity_check;')" != 'ok' ]; then
@@ -63,8 +63,8 @@ if [ "$(sqlite3 -cmd '.timeout 30000' "$db_temp" 'PRAGMA integrity_check;')" != 
     exit 1
 fi
 # 固定 uploads/ 前缀；源目录可重命名，恢复时仍能明确 strip-components=1。
-mkdir "$backup_dir/.fiona-media-$stamp"
-media_stage=$backup_dir/.fiona-media-$stamp
+mkdir "$backup_dir/.chloe-media-$stamp"
+media_stage=$backup_dir/.chloe-media-$stamp
 trap 'cleanup; rm -rf "$media_stage"' EXIT
 ln -s "$uploads_dir" "$media_stage/uploads"
 tar_status=0
@@ -140,14 +140,14 @@ esac
 
 # -mtime 使用完整的 24 小时；+N-1 删除达到 N 天的历史备份。
 older_than=$((retention_days - 1))
-find "$backup_dir" -maxdepth 1 -type f \( -name 'fiona-db-*.sqlite3' -o -name 'fiona-uploads-*.tar.gz' \) \
+find "$backup_dir" -maxdepth 1 -type f \( -name 'chloe-db-*.sqlite3' -o -name 'chloe-uploads-*.tar.gz' \) \
     -mtime +"$older_than" -exec rm -f {} +
 if [ "$studio_tar_status" -eq 0 ]; then
-    find "$backup_dir" -maxdepth 1 -type f -name 'fiona-studio-*.tar.gz' \
+    find "$backup_dir" -maxdepth 1 -type f -name 'chloe-studio-*.tar.gz' \
         -mtime +"$older_than" -exec rm -f {} +
 fi
 if [ "$song_tar_status" -eq 0 ]; then
-    find "$backup_dir" -maxdepth 1 -type f -name 'fiona-songs-*.tar.gz' \
+    find "$backup_dir" -maxdepth 1 -type f -name 'chloe-songs-*.tar.gz' \
         -mtime +"$older_than" -exec rm -f {} +
 fi
 if [ "$tar_status" -eq 1 ] || [ "$studio_tar_status" -ne 0 ] || [ "$song_tar_status" -ne 0 ]; then

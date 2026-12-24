@@ -33,8 +33,8 @@ def forbid_network(monkeypatch):
         monkeypatch.setattr(target, name, blocked)
     monkeypatch.setattr(httpcore2.SyncBackend, "connect_tcp", blocked)
     monkeypatch.setattr(httpcore2.SyncBackend, "connect_unix_socket", blocked)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", SECRET)
-    monkeypatch.delenv("FIONA_BYOK_SECRET_PREVIOUS", raising=False)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", SECRET)
+    monkeypatch.delenv("CHLOE_BYOK_SECRET_PREVIOUS", raising=False)
     for name in crypto.FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
     yield
@@ -75,15 +75,15 @@ def test_previous_key_and_reencrypt_on_save(config_db, monkeypatch):
     async def scenario():
         await store.save_config("alice", provider="deepseek", model="deepseek-v4-pro", api_key="sk-secret-a123")
         old = await store._read_row("alice")
-        monkeypatch.setenv("FIONA_BYOK_SECRET", NEW_SECRET)
+        monkeypatch.setenv("CHLOE_BYOK_SECRET", NEW_SECRET)
         with pytest.raises(NeedsReentryError):
             await store.get_internal_config("alice")
-        monkeypatch.setenv("FIONA_BYOK_SECRET_PREVIOUS", SECRET)
+        monkeypatch.setenv("CHLOE_BYOK_SECRET_PREVIOUS", SECRET)
         assert (await store.get_internal_config("alice"))["api_key"] == "sk-secret-a123"
         await store.save_config("alice", provider="deepseek", model="deepseek-v4-pro")
         new = await store._read_row("alice")
         assert old["key_id"] != new["key_id"]
-        monkeypatch.delenv("FIONA_BYOK_SECRET_PREVIOUS")
+        monkeypatch.delenv("CHLOE_BYOK_SECRET_PREVIOUS")
         assert (await store.get_internal_config("alice"))["api_key"] == "sk-secret-a123"
     asyncio.run(scenario())
 
@@ -91,9 +91,9 @@ def test_previous_key_and_reencrypt_on_save(config_db, monkeypatch):
 @pytest.mark.parametrize("value", [None, "", "not-base64", base64.urlsafe_b64encode(b"short").decode()])
 def test_secret_unavailable_without_import_failure(monkeypatch, value):
     if value is None:
-        monkeypatch.delenv("FIONA_BYOK_SECRET")
+        monkeypatch.delenv("CHLOE_BYOK_SECRET")
     else:
-        monkeypatch.setenv("FIONA_BYOK_SECRET", value)
+        monkeypatch.setenv("CHLOE_BYOK_SECRET", value)
     assert crypto.availability() == (False, "服务器暂未开启自带模型")
     with pytest.raises(ByokUnavailableError):
         crypto.encrypt_key("key12345", "alice", "deepseek")
@@ -101,8 +101,8 @@ def test_secret_unavailable_without_import_failure(monkeypatch, value):
 
 def test_key_id_selects_matching_key(monkeypatch):
     ciphertext, identifier = crypto.encrypt_key("key12345", "alice", "deepseek")
-    monkeypatch.setenv("FIONA_BYOK_SECRET", NEW_SECRET)
-    monkeypatch.setenv("FIONA_BYOK_SECRET_PREVIOUS", f"invalid,{SECRET}")
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", NEW_SECRET)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET_PREVIOUS", f"invalid,{SECRET}")
     assert crypto.decrypt_key(ciphertext, identifier, "alice", "deepseek") == "key12345"
     with pytest.raises(NeedsReentryError):
         crypto.decrypt_key(ciphertext, "0" * 16, "alice", "deepseek")
@@ -139,7 +139,7 @@ def test_public_fields_patch_delete_and_bad_ciphertext(config_db):
 def test_enabled_config_errors_do_not_become_unconfigured(config_db, monkeypatch):
     async def scenario():
         await store.save_config("alice", provider="deepseek", model="deepseek-v4-pro", api_key="sk-secret-a123")
-        monkeypatch.delenv("FIONA_BYOK_SECRET")
+        monkeypatch.delenv("CHLOE_BYOK_SECRET")
         assert await store.has_enabled_config("alice")
         with pytest.raises(ByokUnavailableError) as exc:
             await store.get_internal_config("alice")

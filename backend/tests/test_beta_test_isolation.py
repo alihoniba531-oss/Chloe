@@ -11,8 +11,8 @@ def test_import_time_paths_use_session_temporary_directory():
     from utils import media
 
     backend_dir = Path(__file__).resolve().parents[1]
-    assert database.DB_PATH == os.environ["FIONA_DB_PATH"]
-    assert media.UPLOADS_DIR == os.environ["FIONA_UPLOADS_DIR"]
+    assert database.DB_PATH == os.environ["CHLOE_DB_PATH"]
+    assert media.UPLOADS_DIR == os.environ["CHLOE_UPLOADS_DIR"]
     assert not Path(database.DB_PATH).is_relative_to(backend_dir)
     assert not Path(media.UPLOADS_DIR).is_relative_to(backend_dir)
 

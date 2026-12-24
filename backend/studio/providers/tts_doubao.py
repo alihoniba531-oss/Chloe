@@ -114,7 +114,7 @@ def _request_body(text: str, *, voice: str, rate: float, pitch: int, direction: 
     if additions:
         # 官方要求：additions 是 JSON 字符串，不能直接传对象。
         req_params["additions"] = json.dumps(additions, ensure_ascii=False)
-    return {"user": {"uid": "fiona-studio"}, "req_params": req_params}
+    return {"user": {"uid": "chloe-studio"}, "req_params": req_params}
 
 
 def _decode_audio(value: Any) -> bytes:

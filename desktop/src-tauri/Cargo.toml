@@ -1,13 +1,13 @@
 [package]
-name = "fiona-desktop"
+name = "chloe-desktop"
 version = "0.1.0"
 description = "Chloe桌面客户端"
-authors = ["fiona"]
+authors = ["chloe"]
 edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "fiona_desktop_lib"
+name = "chloe_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

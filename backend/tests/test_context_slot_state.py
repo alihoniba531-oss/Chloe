@@ -25,7 +25,7 @@ _COLUMNS = "state_key, kind, owner_username, payload_json, expires_at"
 
 @pytest.fixture(autouse=True)
 def slot_db(tmp_path, monkeypatch):
-    """临时库隔离：绝不碰 backend/fiona.db。
+    """临时库隔离：绝不碰 backend/chloe.db。
 
     走一遍真正的 init_db()，顺带端到端验证 T4.1 的建表确实在里面。
     """

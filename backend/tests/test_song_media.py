@@ -2,7 +2,7 @@
 """写歌媒体（``song.media``）的离线测试。
 
 所有供应商交互走 ``httpx.MockTransport``；测试音频由本机 ffmpeg 用 lavfi
-正弦波现场合成。每个用例都把 ``FIONA_SONG_DIR`` / ``database.DB_PATH`` 指到
+正弦波现场合成。每个用例都把 ``CHLOE_SONG_DIR`` / ``database.DB_PATH`` 指到
 ``tmp_path``，不读写仓库内文件、不访问真实网络。
 """
 from __future__ import annotations
@@ -40,8 +40,8 @@ def anyio_backend():
 def _isolated_song_env(monkeypatch, tmp_path):
     """每个用例都隔离音频根目录与数据库，绝不在仓库内产生文件。"""
     root = tmp_path / "songs"
-    monkeypatch.setenv("FIONA_SONG_DIR", str(root))
-    monkeypatch.setenv("FIONA_AIGC_PRODUCER", "Fiona")
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(root))
+    monkeypatch.setenv("CHLOE_AIGC_PRODUCER", "Chloe")
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "song.db"))
     return root
 
@@ -104,7 +104,7 @@ def _assert_tagged_mp3(path: Path, version_id: str, title: str) -> None:
     parsed = json.loads(tags["AIGC"])
     assert parsed["ProduceID"] == version_id
     assert parsed["Label"] == "1"
-    assert parsed["ContentProducer"] == "Fiona"
+    assert parsed["ContentProducer"] == "Chloe"
     assert list(parsed) == [
         "Label", "ContentProducer", "ProduceID", "ReservedCode1",
         "ContentPropagator", "PropagateID", "ReservedCode2",
@@ -130,7 +130,7 @@ def _mock_response(data: bytes = b"", *, status: int = 200, headers: dict | None
 
 # ---------------------------------------------------------------- AIGC 标识
 def test_aigc_metadata_json_exact_key_order(monkeypatch, song_dir):
-    monkeypatch.setenv("FIONA_AIGC_PRODUCER", "Acme")
+    monkeypatch.setenv("CHLOE_AIGC_PRODUCER", "Acme")
     assert media.aigc_metadata_json("abc123") == (
         '{"Label":"1","ContentProducer":"Acme","ProduceID":"abc123",'
         '"ReservedCode1":"","ContentPropagator":"","PropagateID":"",'

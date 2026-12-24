@@ -245,5 +245,5 @@
   "status": "succeeded",
   "exit_code": 0,
   "elapsed_s": 11.078184,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/brain-20261016-131240.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/brain-20261016-131240.json"
 }

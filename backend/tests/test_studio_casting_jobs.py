@@ -43,10 +43,10 @@ class Processed:
 def casting_db(tmp_path, monkeypatch):
     import database
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "casting.db"))
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "media"))
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "media"))
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
 
     async def initialize():
         async with store.connection(transaction=True) as db:
@@ -587,7 +587,7 @@ def test_create_jobs_budget_and_entry_overrides(casting_db, paid, monkeypatch):
             assert job["status"] == "queued"
 
         # 报价上限：写行事务里直接 409，不留任务。
-        monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "0.5")
+        monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "0.5")
         with pytest.raises(Exception) as error:
             await casting_jobs.create_jobs(project, "author", kind="image", media_provider="seedream",
                                            quote_id=None, entries=[image_entry(item_id, reserved="1.00")])

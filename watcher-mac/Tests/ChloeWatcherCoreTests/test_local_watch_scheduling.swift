@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import FionaWatcherCore
+@testable import ChloeWatcherCore
 
 struct LocalWatchSchedulingTests {
     @Test

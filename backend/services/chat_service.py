@@ -202,7 +202,7 @@ def _byok_slot(username: str | None = None):
         if _BYOK_ACTIVE == 0 and (_BYOK_POOL is None or _BYOK_POOL_SIZE != limit):
             if _BYOK_POOL is not None:
                 _BYOK_POOL.shutdown(wait=False)
-            _BYOK_POOL = ThreadPoolExecutor(max_workers=limit, thread_name_prefix="fiona-byok")
+            _BYOK_POOL = ThreadPoolExecutor(max_workers=limit, thread_name_prefix="chloe-byok")
             _BYOK_POOL_SIZE = limit
         if _BYOK_ACTIVE >= min(limit, _BYOK_POOL_SIZE):
             raise _ByokBusyError("自带模型通道繁忙，请稍后再试")
@@ -285,11 +285,11 @@ def _chat_vision_model() -> str:
 def _image_tool_enabled(ctx: "ChatContext", state: "ChatState") -> bool:
     """Single routing decision; read the rollout switch for every turn."""
     global _IMAGE_TOOL_ENV_WARNED
-    value = os.getenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    value = os.getenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     if value == "0":
         return False
     if value != "1" and not _IMAGE_TOOL_ENV_WARNED:
-        logging.getLogger(__name__).warning("FIONA_CHAT_IMAGE_TOOL 非法值，按 1 处理")
+        logging.getLogger(__name__).warning("CHLOE_CHAT_IMAGE_TOOL 非法值，按 1 处理")
         _IMAGE_TOOL_ENV_WARNED = True
     if (ctx.request_mode != "chat" or ctx.has_image or state.crisis_level is not None
         or ctx.byok_unreserved or ctx.byok_error is not None):
@@ -300,11 +300,11 @@ def _image_tool_enabled(ctx: "ChatContext", state: "ChatState") -> bool:
 def _claude_agent_enabled(ctx: "ChatContext", state: "ChatState") -> bool:
     """Read the Claude rollout switch once, before entering legacy routing."""
     global _CLAUDE_AGENT_ENV_WARNED
-    value = os.getenv("FIONA_CLAUDE_AGENT", "1")
+    value = os.getenv("CHLOE_CLAUDE_AGENT", "1")
     if value == "0":
         return False
     if value != "1" and not _CLAUDE_AGENT_ENV_WARNED:
-        logging.getLogger(__name__).warning("FIONA_CLAUDE_AGENT 非法值，按 1 处理")
+        logging.getLogger(__name__).warning("CHLOE_CLAUDE_AGENT 非法值，按 1 处理")
         _CLAUDE_AGENT_ENV_WARNED = True
     config = ctx.byok_config
     return bool(
@@ -325,11 +325,11 @@ async def stream_claude_agent(ctx: "ChatContext", state: "ChatState"):
 def _domestic_agent_enabled(ctx: "ChatContext", state: "ChatState") -> bool:
     """Read the domestic agent switch once, after the Claude route is excluded."""
     global _DOMESTIC_AGENT_ENV_WARNED
-    value = os.getenv("FIONA_DOMESTIC_AGENT", "1")
+    value = os.getenv("CHLOE_DOMESTIC_AGENT", "1")
     if value == "0":
         return False
     if value != "1" and not _DOMESTIC_AGENT_ENV_WARNED:
-        logging.getLogger(__name__).warning("FIONA_DOMESTIC_AGENT 非法值，按 1 处理")
+        logging.getLogger(__name__).warning("CHLOE_DOMESTIC_AGENT 非法值，按 1 处理")
         _DOMESTIC_AGENT_ENV_WARNED = True
     if ctx.request_mode != "chat" or ctx.has_image or state.crisis_level is not None:
         return False
@@ -1302,7 +1302,7 @@ async def stream_mirror(ctx: ChatContext, state: ChatState, *, preserve_pending:
 
 
 async def stream_image(ctx: ChatContext, state: ChatState):
-    """有图片：用看图模型（FIONA_CHAT_VISION_MODEL，默认 qwen3.8-omni-flash）看图，跳过意图识别。"""
+    """有图片：用看图模型（CHLOE_CHAT_VISION_MODEL，默认 qwen3.8-omni-flash）看图，跳过意图识别。"""
     if ctx.byok_unreserved:
         async for event in _unreserved_error(ctx, state):
             yield event

@@ -486,7 +486,7 @@ async def provider_options(username: str) -> list[dict]:
     claude = {"id": "claude", "label": "Claude", "available": False, "builtin": False, "overseas": True}
     available, _ = crypto.availability()
     if not available:
-        claude["reason"] = "服务器自带模型加密配置不可用，请检查 FIONA_BYOK_SECRET"
+        claude["reason"] = "服务器自带模型加密配置不可用，请检查 CHLOE_BYOK_SECRET"
     else:
         try:
             config = await byok_store.get_public_status(username)

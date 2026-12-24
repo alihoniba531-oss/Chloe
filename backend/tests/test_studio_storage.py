@@ -20,8 +20,8 @@ def anyio_backend():
 @pytest.fixture
 def media_root(monkeypatch, tmp_path):
     root = tmp_path / "studio"
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(root))
-    monkeypatch.setenv("FIONA_STUDIO_VIDEO_HOSTS", "*.oss-accelerate.aliyuncs.com,video.example.test")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(root))
+    monkeypatch.setenv("CHLOE_STUDIO_VIDEO_HOSTS", "*.oss-accelerate.aliyuncs.com,video.example.test")
     return root
 
 

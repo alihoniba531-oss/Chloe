@@ -25,8 +25,8 @@ def forbid_network(monkeypatch):
     monkeypatch.setattr(requests, "get", blocked)
     monkeypatch.setattr(safe_http, "_open_pinned", blocked)
     monkeypatch.setenv("DASHSCOPE_API_KEY", "  test-amap-key  ")
-    monkeypatch.setenv("FIONA_AMAP_ENABLED", "1")
-    monkeypatch.setenv("FIONA_AMAP_TIMEOUT_SECONDS", "8")
+    monkeypatch.setenv("CHLOE_AMAP_ENABLED", "1")
+    monkeypatch.setenv("CHLOE_AMAP_TIMEOUT_SECONDS", "8")
     yield
     assert not attempted, "network"
 
@@ -72,7 +72,7 @@ def _stub_response(monkeypatch, build, *, content_type="application/json;charset
 
 
 def test_request_contract_and_unique_ids(monkeypatch):
-    monkeypatch.setenv("FIONA_AMAP_MCP_URL", "https://untrusted.example.org/")
+    monkeypatch.setenv("CHLOE_AMAP_MCP_URL", "https://untrusted.example.org/")
     calls, responses = _stub_response(monkeypatch, _rpc)
 
     assert amap_mcp.call_tool("maps_weather", {"city": "杭州"}) == {
@@ -197,14 +197,14 @@ def test_exhausted_budget_does_not_open_network(monkeypatch):
                                                ("1", "", "missing_key"),
                                                ("1", " \t\n", "missing_key")])
 def test_local_configuration_failures_do_not_request(monkeypatch, enabled, key, error):
-    monkeypatch.setenv("FIONA_AMAP_ENABLED", enabled)
+    monkeypatch.setenv("CHLOE_AMAP_ENABLED", enabled)
     monkeypatch.setenv("DASHSCOPE_API_KEY", key)
     assert amap_mcp.call_tool("maps_weather", {}) == {"ok": False, "error": error}
 
 
 @pytest.mark.parametrize("enabled", ["", "false", "broken", " 0", "0 ", "1"])
 def test_only_literal_zero_disables(monkeypatch, enabled):
-    monkeypatch.setenv("FIONA_AMAP_ENABLED", enabled)
+    monkeypatch.setenv("CHLOE_AMAP_ENABLED", enabled)
     calls, _ = _stub_response(monkeypatch, _rpc)
     assert amap_mcp.call_tool("maps_weather", {})["ok"] is True
     assert len(calls) == 1
@@ -214,7 +214,7 @@ def test_only_literal_zero_disables(monkeypatch, enabled):
                                          ("0.99", 8), ("30.01", 8), ("-2", 8),
                                          ("1", 1), ("30", 30), ("3.5", 3.5)])
 def test_timeout_configuration_fallback(monkeypatch, raw, expected):
-    monkeypatch.setenv("FIONA_AMAP_TIMEOUT_SECONDS", raw)
+    monkeypatch.setenv("CHLOE_AMAP_TIMEOUT_SECONDS", raw)
     assert amap_mcp._timeout_seconds() == expected
     calls, _ = _stub_response(monkeypatch, _rpc)
     assert amap_mcp.call_tool("maps_weather", {})["ok"] is True

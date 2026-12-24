@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-菲欧娜使用数据分析。扫 events 表，按维度给出 CLI 报告。
+Chloe 使用数据分析。扫 events 表，按维度给出 CLI 报告。
 
 设计原则：原始事件存在 events 表，本脚本只负责聚合 + 呈现，
 不预设结论，方便随时加新维度。
@@ -19,11 +19,11 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from statistics import mean, median
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "fiona.db")
+DB_PATH = os.path.join(os.path.dirname(__file__), "chloe.db")
 
 
 def parse_args():
-    ap = argparse.ArgumentParser(description="菲欧娜使用数据分析")
+    ap = argparse.ArgumentParser(description="Chloe 使用数据分析")
     ap.add_argument("--days", type=int, default=30, help="统计窗口（天），默认 30")
     ap.add_argument("--raw", action="store_true", help="额外打印原始事件抽样")
     ap.add_argument("--user", type=str, default=None, help="只看指定用户")
@@ -126,7 +126,7 @@ def main():
             match_events.append(rec)
 
     # ── 总览 ──────────────────────────────────────────
-    print(f"\n菲欧娜使用数据 · 最近 {args.days} 天")
+    print(f"\nChloe 使用数据 · 最近 {args.days} 天")
     print(f"窗口起点：{since_ts}")
     if args.user:
         print(f"用户过滤：{args.user}")

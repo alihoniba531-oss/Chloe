@@ -39,13 +39,13 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
 
 
 def enabled() -> bool:
-    """FIONA_DISCUSS 只有字面 "1" 为真。"""
-    return os.getenv("FIONA_DISCUSS") == "1"
+    """CHLOE_DISCUSS 只有字面 "1" 为真。"""
+    return os.getenv("CHLOE_DISCUSS") == "1"
 
 
 def allowed_users() -> set[str]:
-    """FIONA_DISCUSS_USERS：逗号分隔的精确用户名。"""
-    raw = os.getenv("FIONA_DISCUSS_USERS") or ""
+    """CHLOE_DISCUSS_USERS：逗号分隔的精确用户名。"""
+    raw = os.getenv("CHLOE_DISCUSS_USERS") or ""
     return {part.strip() for part in raw.split(",") if part.strip()}
 
 
@@ -57,31 +57,31 @@ def chat_enabled(username: str | None, crisis: bool = False) -> bool:
     """聊天看讨论群：非危机、账号在白名单、两个讨论群开关都开启。"""
     if crisis or not username:
         return False
-    if os.getenv("FIONA_DISCUSS") != "1":
+    if os.getenv("CHLOE_DISCUSS") != "1":
         return False
     if username not in allowed_users():
         return False
-    return os.getenv("FIONA_DISCUSS_CHAT") == "1"
+    return os.getenv("CHLOE_DISCUSS_CHAT") == "1"
 
 
 def chat_cards_enabled(username: str | None) -> bool:
     """任务卡与意见卡：在聊天看讨论群的基础上再加卡片开关。"""
-    return os.getenv("FIONA_DISCUSS_CHAT_CARDS") == "1" and chat_enabled(username)
+    return os.getenv("CHLOE_DISCUSS_CHAT_CARDS") == "1" and chat_enabled(username)
 
 
 def max_running() -> int:
-    """FIONA_DISCUSS_MAX_RUNNING：全站同时在跑的群数，默认 2。"""
-    return _bounded_int("FIONA_DISCUSS_MAX_RUNNING", 2, 1, 10)
+    """CHLOE_DISCUSS_MAX_RUNNING：全站同时在跑的群数，默认 2。"""
+    return _bounded_int("CHLOE_DISCUSS_MAX_RUNNING", 2, 1, 10)
 
 
 def daily_groups() -> int:
-    """FIONA_DAILY_DISCUSS_GROUPS：每人每个上海自然日新建群数，默认 5。"""
-    return _bounded_int("FIONA_DAILY_DISCUSS_GROUPS", 5, 1, 50)
+    """CHLOE_DAILY_DISCUSS_GROUPS：每人每个上海自然日新建群数，默认 5。"""
+    return _bounded_int("CHLOE_DAILY_DISCUSS_GROUPS", 5, 1, 50)
 
 
 def search_strawberries() -> int:
-    """FIONA_DISCUSS_SEARCH_STRAWBERRIES：每次联网搜索的草莓数，默认 2。"""
-    return _bounded_int("FIONA_DISCUSS_SEARCH_STRAWBERRIES", 2, 0, 50)
+    """CHLOE_DISCUSS_SEARCH_STRAWBERRIES：每次联网搜索的草莓数，默认 2。"""
+    return _bounded_int("CHLOE_DISCUSS_SEARCH_STRAWBERRIES", 2, 0, 50)
 
 
 def today_beijing() -> str:

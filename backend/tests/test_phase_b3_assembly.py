@@ -189,16 +189,16 @@ def b3(client, monkeypatch, tmp_path):
     import auth
     import database
 
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner,other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_DEFAULT", "qwen")
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen3-vl-plus")
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "songs"))
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner,other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_DEFAULT", "qwen")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen3-vl-plus")
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "songs"))
     (tmp_path / "songs").mkdir(parents=True, exist_ok=True)
     (tmp_path / "studio").mkdir(parents=True, exist_ok=True)
 

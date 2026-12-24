@@ -22,7 +22,7 @@ from novel.fake_llm import FakeLLM
 def offline(monkeypatch):
     monkeypatch.setenv("DEV_MODE", "0")
     monkeypatch.setenv("STRAWBERRY_DAILY_REFILL", "0")
-    monkeypatch.delenv("FIONA_NOVEL_PRICE_JSON", raising=False)
+    monkeypatch.delenv("CHLOE_NOVEL_PRICE_JSON", raising=False)
     def forbidden(*args, **kwargs):
         raise AssertionError("network access is forbidden")
     monkeypatch.setattr(socket.socket, "connect", forbidden)
@@ -72,7 +72,7 @@ def test_author_prices_and_decimal_rounding():
 def test_invalid_price_override_falls_back_warns_once(monkeypatch, caplog, override):
     import novel.billing as billing
     monkeypatch.setattr(billing, "_warned_bad_price", False)
-    monkeypatch.setenv("FIONA_NOVEL_PRICE_JSON", override)
+    monkeypatch.setenv("CHLOE_NOVEL_PRICE_JSON", override)
     assert get_prices() == DEFAULT_PRICES
     assert get_prices() == DEFAULT_PRICES
     assert len(caplog.records) == 1
@@ -82,7 +82,7 @@ def test_invalid_price_override_falls_back_warns_once(monkeypatch, caplog, overr
 
 def test_price_override_and_estimate_use_recent_history(monkeypatch):
     replacement = {model: {"input": 2, "output": 3} for model in DEFAULT_PRICES}
-    monkeypatch.setenv("FIONA_NOVEL_PRICE_JSON", json.dumps(replacement))
+    monkeypatch.setenv("CHLOE_NOVEL_PRICE_JSON", json.dumps(replacement))
     assert get_prices() == replacement
     agents = {"editor": "dashscope:qwen3.8-max", "writer": "deepseek:deepseek-flash",
               "archivist": "ark:doubao-seed-2-1-pro-260915", "twist_designer": "dashscope:qwen3.8-max"}
@@ -280,7 +280,7 @@ async def _runner_book(monkeypatch, tmp_path, *, balance=100000, budget=100000,
                        chapters=3, automation="per_batch"):
     from novel import runner
     await _book(monkeypatch, tmp_path, balance=balance, budget=budget)
-    monkeypatch.setenv("FIONA_DAILY_NOVEL_CHAPTERS", "1000")
+    monkeypatch.setenv("CHLOE_DAILY_NOVEL_CHAPTERS", "1000")
     config = {"agents": {"editor": "dashscope:qwen3.8-max", "writer": "deepseek:deepseek-flash",
                           "archivist": "dashscope:qwen3.8-max"},
               "panel_mode": "solo", "automation": automation, "batch_size": 5,
@@ -422,7 +422,7 @@ def test_budget_exact_79_and_80_percent_boundary(monkeypatch, tmp_path, percenta
         _, billing = await _book(monkeypatch, tmp_path, balance=100000, budget=10000)
         # 1000 output tokens at exactly 79/80 strawberries per thousand.
         prices = {model: {"input": 0, "output": percentage * 100} for model in DEFAULT_PRICES}
-        monkeypatch.setenv("FIONA_NOVEL_PRICE_JSON", json.dumps(prices))
+        monkeypatch.setenv("CHLOE_NOVEL_PRICE_JSON", json.dumps(prices))
         call = _call(messages=[{"role": "user", "content": "x"}])
         assert calculate_cost(call["model"], 1, 1000) == percentage * 100
         if percentage == 80:

@@ -15,7 +15,7 @@ from persona import BASE_SAFETY_RULES
 
 @pytest.fixture(autouse=True)
 def offline_image_tool(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     monkeypatch.delenv("ARK_API_KEY", raising=False)
     monkeypatch.setattr(byok_client, "ensure_available", lambda: None)
 
@@ -315,7 +315,7 @@ def test_actual_claude_sdk_bad_sse_without_tool_use_raises_in_tool_mode(monkeypa
 
 @pytest.mark.parametrize("provider,model", [("anthropic", "claude-opus-5-5"), ("dashscope", "qwen3.8-flash")])
 def test_default_and_none_tool_match_baseline_request_and_ignore_fake_calls(monkeypatch, baseline_client, provider, model):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "0")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "0")
     captured, _ = install_sdk(monkeypatch, provider=provider, text=["好"],
         final=NS(stop_reason="tool_use", content=[tool_block()]),
         chunks=[delta(text="好", calls=[call_part(identity="id", name="generate_image", arguments='{"prompt":"猫"}')], finish="tool_calls")])

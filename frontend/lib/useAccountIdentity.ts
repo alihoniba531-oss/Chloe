@@ -5,13 +5,13 @@ import { ensureAccountIdentity, getUsername } from "@/lib/auth";
 
 function subscribeAccount(onChange: () => void) {
   const onStorage = (event: StorageEvent) => {
-    if (!event.key || event.key === "fiona_user") onChange();
+    if (!event.key || event.key === "chloe_user") onChange();
   };
   window.addEventListener("storage", onStorage);
-  window.addEventListener("fiona-user-changed", onChange);
+  window.addEventListener("chloe-user-changed", onChange);
   return () => {
     window.removeEventListener("storage", onStorage);
-    window.removeEventListener("fiona-user-changed", onChange);
+    window.removeEventListener("chloe-user-changed", onChange);
   };
 }
 

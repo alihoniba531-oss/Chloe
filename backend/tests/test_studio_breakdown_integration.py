@@ -33,7 +33,7 @@ NEW_ROUTES = [
 
 @pytest.mark.parametrize("method,path,body", NEW_ROUTES)
 def test_all_new_endpoints_are_hidden_from_non_authors(client, monkeypatch, method, path, body):
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "wo3c-author")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "wo3c-author")
     account = asyncio.run(database.get_or_create_user("wo3c-outsider"))
     headers = {"Authorization": "Bearer " + auth.create_token("wo3c-outsider", account["session_version"])}
     response = client.request(method, path, headers=headers, **({"json": body} if body is not None else {}))
@@ -55,7 +55,7 @@ SCENES = [
 @pytest.fixture
 def assembled(client, monkeypatch):
     owner = 'wo3c-integration-author'
-    monkeypatch.setenv('FIONA_STUDIO_OWNERS', owner)
+    monkeypatch.setenv('CHLOE_STUDIO_OWNERS', owner)
     account = asyncio.run(database.get_or_create_user(owner))
     headers = {'Authorization': 'Bearer ' + auth.create_token(owner, account['session_version'])}
     queued, calls = [], []

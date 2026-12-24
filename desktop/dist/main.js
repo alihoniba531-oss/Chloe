@@ -43,7 +43,7 @@ async function getDiag() {
 async function waitAndRedirect() {
   const diag = await getDiag();
 
-  // 用户模式：不给内测者发 fiona.config.json。无配置时不建 SSH 隧道，
+  // 用户模式：不给内测者发 chloe.config.json。无配置时不建 SSH 隧道，
   // 直接进入公网同源部署；有配置才按开发者模式等 localhost 隧道。
   if (diag && !diag.config_path && !diag.config_loaded) {
     window.location.replace(PUBLIC_TARGET);
@@ -86,7 +86,7 @@ function formatDiag(d) {
 function inferReason(d) {
   if (!d) return "无法连接到云端（127.0.0.1:3000），且诊断不可读。";
   if (!d.config_loaded) {
-    return "检测到配置文件但无法解析 fiona.config.json——请检查 JSON 格式，或删除配置文件进入公网用户模式。";
+    return "检测到配置文件但无法解析 chloe.config.json——请检查 JSON 格式，或删除配置文件进入公网用户模式。";
   }
   if (d.ssh_pid == null) {
     return "SSH 进程未能启动——这台机器可能没装 ssh，或 PATH 里找不到。";

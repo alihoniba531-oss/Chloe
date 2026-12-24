@@ -1,5 +1,5 @@
 import Testing
-@testable import FionaWatcherCore
+@testable import ChloeWatcherCore
 
 struct LocalWatchNormalizationTests {
     @Test

@@ -18,7 +18,7 @@ DEFAULT_SONG_DIR = BACKEND_DIR / "song_data"
 DEFAULT_SONG_STRAWBERRIES = 30
 DEFAULT_DAILY_SONGS = 10
 DEFAULT_SONG_MAX_INFLIGHT = 2
-DEFAULT_AIGC_PRODUCER = "Fiona"
+DEFAULT_AIGC_PRODUCER = "Chloe"
 
 _DIGITS = re.compile(r"[0-9]+")
 _INVALID_SETTINGS_WARNED: set[str] = set()
@@ -66,13 +66,13 @@ def _bounded_int(name: str, default: int, minimum: int, maximum: int) -> int:
 
 
 def song_agent_enabled() -> bool:
-    """FIONA_SONG_AGENT 默认关闭；只有字面 1 开启。"""
-    return _flag("FIONA_SONG_AGENT", default=False)
+    """CHLOE_SONG_AGENT 默认关闭；只有字面 1 开启。"""
+    return _flag("CHLOE_SONG_AGENT", default=False)
 
 
 def song_users() -> tuple[str, ...]:
-    """FIONA_SONG_USERS：逗号分隔的精确用户名，空表示没人可用。"""
-    raw = _value("FIONA_SONG_USERS")
+    """CHLOE_SONG_USERS：逗号分隔的精确用户名，空表示没人可用。"""
+    raw = _value("CHLOE_SONG_USERS")
     if raw is None:
         return ()
     return tuple(
@@ -89,23 +89,23 @@ def song_enabled_for(user: str | None) -> bool:
 
 def song_price_strawberries() -> int:
     return _bounded_int(
-        "FIONA_SONG_STRAWBERRIES", DEFAULT_SONG_STRAWBERRIES, 1, 500
+        "CHLOE_SONG_STRAWBERRIES", DEFAULT_SONG_STRAWBERRIES, 1, 500
     )
 
 
 def song_daily_limit() -> int:
-    return _bounded_int("FIONA_DAILY_SONGS", DEFAULT_DAILY_SONGS, 1, 100)
+    return _bounded_int("CHLOE_DAILY_SONGS", DEFAULT_DAILY_SONGS, 1, 100)
 
 
 def song_max_inflight() -> int:
     return _bounded_int(
-        "FIONA_SONG_MAX_INFLIGHT", DEFAULT_SONG_MAX_INFLIGHT, 1, 5
+        "CHLOE_SONG_MAX_INFLIGHT", DEFAULT_SONG_MAX_INFLIGHT, 1, 5
     )
 
 
 def song_dir() -> Path:
     """音频根目录，返回 resolve 后的绝对路径；绝不创建目录。"""
-    raw = _value("FIONA_SONG_DIR")
+    raw = _value("CHLOE_SONG_DIR")
     if raw is None:
         return DEFAULT_SONG_DIR.resolve()
     try:
@@ -114,18 +114,18 @@ def song_dir() -> Path:
             path = BACKEND_DIR / path
         return path.resolve()
     except (OSError, RuntimeError, ValueError):
-        _warn("FIONA_SONG_DIR")
+        _warn("CHLOE_SONG_DIR")
         return DEFAULT_SONG_DIR.resolve()
 
 
 def song_explicit_watermark() -> bool:
-    """FIONA_SONG_EXPLICIT_WATERMARK 默认开启；只有字面 0 关闭。"""
-    return _flag("FIONA_SONG_EXPLICIT_WATERMARK", default=True)
+    """CHLOE_SONG_EXPLICIT_WATERMARK 默认开启；只有字面 0 关闭。"""
+    return _flag("CHLOE_SONG_EXPLICIT_WATERMARK", default=True)
 
 
 def aigc_producer() -> str:
     """隐式标识里的服务提供者名称：1–40 个可见字符。"""
-    raw = _value("FIONA_AIGC_PRODUCER")
+    raw = _value("CHLOE_AIGC_PRODUCER")
     if raw is None:
         return DEFAULT_AIGC_PRODUCER
     if (
@@ -134,7 +134,7 @@ def aigc_producer() -> str:
         and all(char.isprintable() for char in raw)
     ):
         return raw
-    _warn("FIONA_AIGC_PRODUCER")
+    _warn("CHLOE_AIGC_PRODUCER")
     return DEFAULT_AIGC_PRODUCER
 
 

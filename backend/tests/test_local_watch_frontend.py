@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LOGIC = ROOT / "frontend/lib/localWatch.ts"
 PAGE = ROOT / "frontend/app/page.tsx"
 SETTINGS = ROOT / "frontend/components/LocalWatchSection.tsx"
-PRIVACY = "监控程序只在你的 Mac 上截图并识别文字，截图和整页文字不会上传；只有窗口里新出现的文字会发给 Fiona 用于判断，不落日志。AI 判断规则会把新出现的文字发给阿里云千问（选 Claude 时发给 Anthropic）。只会保存提醒摘要。"
+PRIVACY = "监控程序只在你的 Mac 上截图并识别文字，截图和整页文字不会上传；只有窗口里新出现的文字会发给 Chloe 用于判断，不落日志。AI 判断规则会把新出现的文字发给阿里云千问（选 Claude 时发给 Anthropic）。只会保存提醒摘要。"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -193,7 +193,7 @@ def test_current_conversation_alert_inserted_once_and_busy_reply_kept_safe():
 def test_settings_privacy_and_notification_opt_in_and_claude_gate():
     source = SETTINGS.read_text(encoding="utf-8")
     assert PRIVACY in source
-    assert "mkdir -p ~/.fiona && umask 077 && pbpaste > ~/.fiona/watcher.token" in source
+    assert "mkdir -p ~/.chloe && umask 077 && pbpaste > ~/.chloe/watcher.token" in source
     assert 'Notification.requestPermission()' in source
     assert "允许浏览器通知" in source
     assert 'disabled={!claudeAvailable}' in source

@@ -61,11 +61,11 @@ def _setting(name: str, default: float, minimum: float, maximum: float, *, integ
 
 
 def max_streams() -> int:
-    return _setting("FIONA_BYOK_MAX_STREAMS", 8, 1, 64, integer=True)
+    return _setting("CHLOE_BYOK_MAX_STREAMS", 8, 1, 64, integer=True)
 
 
 def total_seconds() -> float:
-    return _setting("FIONA_BYOK_TOTAL_SECONDS", 120.0, 10, 240)
+    return _setting("CHLOE_BYOK_TOTAL_SECONDS", 120.0, 10, 240)
 
 
 def convert_messages(provider: str, messages: list[dict], username: str, *, preserve_blocks: bool = False, preserve_tool_messages: bool = False) -> tuple[str, list[dict]]:

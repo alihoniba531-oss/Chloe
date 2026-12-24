@@ -14,7 +14,7 @@ def _run(coroutine):
 @pytest.fixture
 def song_db(tmp_path, monkeypatch):
     """临时库 + 临时音频目录；所有用例都从这里起步。"""
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "song_data"))
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "song_data"))
     import database
 
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "song.db"))

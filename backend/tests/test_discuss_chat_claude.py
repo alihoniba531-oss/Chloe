@@ -106,15 +106,15 @@ TOOL_ERROR_RESULT = "本轮工具调用次数已用完，请直接回答主人"
 @pytest.fixture
 def discuss_enabled(monkeypatch):
     """聊天看讨论群开启；卡片开关由各用例显式控制。"""
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", USER)
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT", "1")
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT_CARDS", raising=False)
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", USER)
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT", "1")
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT_CARDS", raising=False)
 
 
 @pytest.fixture
 def discuss_cards_enabled(discuss_enabled, monkeypatch):
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT_CARDS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT_CARDS", "1")
 
 
 @pytest.fixture
@@ -233,8 +233,8 @@ def _turn_context():
 def test_all_switches_off_return_the_constant_object(monkeypatch):
     import services.claude_agent as agent
 
-    for name in ("FIONA_NOVEL_CHAT", "FIONA_DISCUSS", "FIONA_DISCUSS_CHAT",
-                 "FIONA_DISCUSS_CHAT_CARDS", "FIONA_SONG_AGENT"):
+    for name in ("CHLOE_NOVEL_CHAT", "CHLOE_DISCUSS", "CHLOE_DISCUSS_CHAT",
+                 "CHLOE_DISCUSS_CHAT_CARDS", "CHLOE_SONG_AGENT"):
         monkeypatch.delenv(name, raising=False)
     ctx = _turn_context()
     tools = agent.client_tools_for_turn(ctx, _state())
@@ -284,9 +284,9 @@ def test_discuss_read_then_cards_then_song_keep_the_exact_order(
 ):
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", USER)
-    monkeypatch.delenv("FIONA_NOVEL_CHAT", raising=False)
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", USER)
+    monkeypatch.delenv("CHLOE_NOVEL_CHAT", raising=False)
     tools = agent.client_tools_for_turn(_turn_context(), _state())
     assert [tool["name"] for tool in tools] == (
         CONSTANT_TOOL_NAMES + READ_TOOL_NAMES + CARD_TOOL_NAMES + SONG_TOOL_NAMES
@@ -296,11 +296,11 @@ def test_discuss_read_then_cards_then_song_keep_the_exact_order(
 def test_novel_then_discuss_then_song_keep_the_exact_order(discuss_cards_enabled, monkeypatch):
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", USER)
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", USER)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", USER)
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", USER)
     tools = agent.client_tools_for_turn(_turn_context(), _state())
     assert [tool["name"] for tool in tools] == (
         CONSTANT_TOOL_NAMES
@@ -314,7 +314,7 @@ def test_novel_then_discuss_then_song_keep_the_exact_order(discuss_cards_enabled
 def test_chat_cards_off_keeps_only_the_two_read_tools(discuss_enabled, monkeypatch):
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT_CARDS", "0")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT_CARDS", "0")
     tools = agent.client_tools_for_turn(_turn_context(), _state())
     assert [tool["name"] for tool in tools] == CONSTANT_TOOL_NAMES + READ_TOOL_NAMES
 
@@ -322,9 +322,9 @@ def test_chat_cards_off_keeps_only_the_two_read_tools(discuss_enabled, monkeypat
 def test_only_novel_keeps_todays_ordered_list(monkeypatch):
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", USER)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", USER)
     tools = agent.client_tools_for_turn(_turn_context(), _state())
     assert [tool["name"] for tool in tools] == CONSTANT_TOOL_NAMES + ["list_novels", "read_novel"]
     assert tools is not agent.CLAUDE_CLIENT_TOOLS
@@ -334,8 +334,8 @@ def test_only_song_keeps_todays_ordered_list(monkeypatch):
     import services.claude_agent as agent
     from song.tools import SONG_TOOLS
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", USER)
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", USER)
     tools = agent.client_tools_for_turn(_turn_context(), _state())
     assert [tool["name"] for tool in tools] == CONSTANT_TOOL_NAMES + [tool["name"] for tool in SONG_TOOLS]
     assert tools is not agent.CLAUDE_CLIENT_TOOLS
@@ -345,11 +345,11 @@ def test_novel_and_song_keep_todays_ordered_list(monkeypatch):
     import services.claude_agent as agent
     from song.tools import SONG_TOOLS
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", USER)
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", USER)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", USER)
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", USER)
     tools = agent.client_tools_for_turn(_turn_context(), _state())
     assert [tool["name"] for tool in tools] == (
         CONSTANT_TOOL_NAMES + ["list_novels", "read_novel"] + [tool["name"] for tool in SONG_TOOLS]

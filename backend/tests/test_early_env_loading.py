@@ -13,10 +13,10 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 def _child_environment(env_file: str) -> dict[str, str]:
     child_env = os.environ.copy()
-    for name in ("FIONA_DB_PATH", "FIONA_UPLOADS_DIR", "PYTHON_DOTENV_DISABLED"):
+    for name in ("CHLOE_DB_PATH", "CHLOE_UPLOADS_DIR", "PYTHON_DOTENV_DISABLED"):
         child_env.pop(name, None)
-    child_env["FIONA_ENV_FILE"] = env_file
-    child_env["JWT_SECRET"] = "fiona-isolated-test-secret-0123456789"
+    child_env["CHLOE_ENV_FILE"] = env_file
+    child_env["JWT_SECRET"] = "chloe-isolated-test-secret-0123456789"
     child_env["DASHSCOPE_API_KEY"] = "sk-isolated-test-not-real"
     return child_env
 
@@ -26,7 +26,7 @@ def test_selected_dotenv_is_loaded_before_database_and_uploads_import(tmp_path):
     uploads_path = tmp_path / "from-dotenv-uploads"
     env_file = tmp_path / "isolated.env"
     env_file.write_text(
-        f"FIONA_DB_PATH={db_path}\nFIONA_UPLOADS_DIR={uploads_path}\n",
+        f"CHLOE_DB_PATH={db_path}\nCHLOE_UPLOADS_DIR={uploads_path}\n",
         encoding="utf-8",
     )
     child_env = _child_environment(str(env_file))
@@ -52,7 +52,7 @@ def test_tilde_dotenv_path_is_expanded_in_subprocess(tmp_path, entrypoint):
     db_path = tmp_path / "from-tilde.db"
     uploads_path = tmp_path / "from-tilde-uploads"
     (isolated_home / "selected.env").write_text(
-        f"FIONA_DB_PATH={db_path}\nFIONA_UPLOADS_DIR={uploads_path}\n",
+        f"CHLOE_DB_PATH={db_path}\nCHLOE_UPLOADS_DIR={uploads_path}\n",
         encoding="utf-8",
     )
     child_env = _child_environment("~/selected.env")
@@ -78,8 +78,8 @@ def test_tilde_dotenv_path_is_expanded_in_subprocess(tmp_path, entrypoint):
 def test_explicit_missing_dotenv_fails_before_database_import(tmp_path, entrypoint):
     missing = tmp_path / "missing.env"
     child_env = _child_environment(str(missing))
-    child_env["FIONA_DB_PATH"] = str(tmp_path / "must-not-create.db")
-    child_env["FIONA_UPLOADS_DIR"] = str(tmp_path / "must-not-create-uploads")
+    child_env["CHLOE_DB_PATH"] = str(tmp_path / "must-not-create.db")
+    child_env["CHLOE_UPLOADS_DIR"] = str(tmp_path / "must-not-create-uploads")
     script = (
         "import main"
         if entrypoint == "service" else
@@ -97,7 +97,7 @@ def test_explicit_missing_dotenv_fails_before_database_import(tmp_path, entrypoi
 
 def test_explicit_unreadable_dotenv_fails_service_startup(tmp_path):
     unreadable = tmp_path / "unreadable.env"
-    unreadable.write_text("FIONA_DB_PATH=should-not-load\n", encoding="utf-8")
+    unreadable.write_text("CHLOE_DB_PATH=should-not-load\n", encoding="utf-8")
     unreadable.chmod(0o000)
     try:
         result = subprocess.run(
@@ -114,6 +114,6 @@ def test_explicit_unreadable_dotenv_fails_service_startup(tmp_path):
 def test_absent_default_dotenv_is_optional(tmp_path, monkeypatch):
     from utils.dotenv_config import select_dotenv_path
 
-    monkeypatch.delenv("FIONA_ENV_FILE", raising=False)
+    monkeypatch.delenv("CHLOE_ENV_FILE", raising=False)
     monkeypatch.delenv("PYTHON_DOTENV_DISABLED", raising=False)
     assert select_dotenv_path(backend_dir=tmp_path) is None

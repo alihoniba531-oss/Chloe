@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """写歌歌词结构校验与纯代码自检的离线单测。
 
-只测 song.lyrics_check 的纯函数；所有用例把 FIONA_SONG_DIR 指到临时目录，
+只测 song.lyrics_check 的纯函数；所有用例把 CHLOE_SONG_DIR 指到临时目录，
 不读写仓库文件、不访问数据库和网络。
 """
 
@@ -13,7 +13,7 @@ from song import lyrics_check as lc
 
 @pytest.fixture(autouse=True)
 def _isolated_song_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "song_data"))
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "song_data"))
 
 
 def _vocal(

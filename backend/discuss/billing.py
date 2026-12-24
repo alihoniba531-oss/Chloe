@@ -48,7 +48,7 @@ class DiscussBudgetExceeded(NovelBudgetExceeded):
 def get_prices():
     """A whole-table override is validated without echoing its contents."""
     global _warned_bad_price
-    raw = os.getenv("FIONA_DISCUSS_PRICE_JSON")
+    raw = os.getenv("CHLOE_DISCUSS_PRICE_JSON")
     if raw is not None:
         try:
             parsed = json.loads(raw)

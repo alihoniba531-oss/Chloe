@@ -10,9 +10,9 @@ from rate_limit import limiter
 
 
 async def discuss_user(user: str = Depends(get_current_user)):
-    if os.getenv('FIONA_DISCUSS', '0') != '1':
+    if os.getenv('CHLOE_DISCUSS', '0') != '1':
         raise HTTPException(404, 'Not Found')
-    allowed = {name.strip() for name in os.getenv('FIONA_DISCUSS_USERS', '').split(',')
+    allowed = {name.strip() for name in os.getenv('CHLOE_DISCUSS_USERS', '').split(',')
                if name.strip()}
     if user not in allowed:
         raise HTTPException(403, '讨论群暂未对该账号开放')

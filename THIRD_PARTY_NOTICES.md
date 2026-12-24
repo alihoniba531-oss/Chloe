@@ -1,8 +1,8 @@
 # Third-Party Notices
 
-The Fiona source code is licensed under the repository's MIT License. The
+The Chloe source code is licensed under the repository's MIT License. The
 following media assets retain their original licenses and attribution
-requirements and are not relicensed by Fiona's MIT License.
+requirements and are not relicensed by Chloe's MIT License.
 
 ## Solar System Scope textures
 
@@ -44,7 +44,7 @@ License: [Three.js MIT License](https://github.com/mrdoob/three.js/blob/dev/LICE
 
 `frontend/public/textures/match_bg.jpg` is NASA Artemis II Earth imagery.
 NASA should be acknowledged as the source. Its use does not imply NASA's
-endorsement of Fiona or any product or service.
+endorsement of Chloe or any product or service.
 
 Source and usage terms:
 

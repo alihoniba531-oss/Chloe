@@ -19,7 +19,7 @@ def _login_response(user: dict, balance: int) -> JSONResponse:
     token = create_token(username, int(user.get("session_version", 0)))
     response = JSONResponse({"username": username, "balance": balance})
     response.set_cookie(
-        key="fiona_token",
+        key="chloe_token",
         value=token,
         max_age=TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/",
@@ -103,5 +103,5 @@ async def logout_api(user: str = Depends(get_current_user)):
     from routers.peer import ws_manager
     await ws_manager.disconnect_user(user)
     response = JSONResponse({"status": "logged_out"})
-    response.delete_cookie("fiona_token", path="/")
+    response.delete_cookie("chloe_token", path="/")
     return response

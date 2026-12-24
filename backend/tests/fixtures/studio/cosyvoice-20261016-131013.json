@@ -1127,7 +1127,7 @@
     }
   ],
   "has_timestamps": true,
-  "media_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/c20e1f9415f9475ebf6c366e9b61f31f.wav",
+  "media_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/c20e1f9415f9475ebf6c366e9b61f31f.wav",
   "media_bytes": 438764,
   "ffprobe": {
     "available": true,
@@ -1188,7 +1188,7 @@
         }
       ],
       "format": {
-        "filename": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/c20e1f9415f9475ebf6c366e9b61f31f.wav",
+        "filename": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/c20e1f9415f9475ebf6c366e9b61f31f.wav",
         "nb_streams": 1,
         "nb_programs": 0,
         "nb_stream_groups": 0,
@@ -1207,5 +1207,5 @@
   "status": "succeeded",
   "exit_code": 0,
   "elapsed_s": 3.157742,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/cosyvoice-20261016-131013.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/cosyvoice-20261016-131013.json"
 }

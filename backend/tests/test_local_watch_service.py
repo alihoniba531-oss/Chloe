@@ -119,14 +119,14 @@ def test_cooldown_and_daily_quota_even_dev_mode(client, monkeypatch, service):
     assert asyncio.run(service.process_observation("watch_user", item, ["done again"]))["alert"] is False
     assert len(calls) == 1
     with sqlite3.connect(database.DB_PATH) as connection: connection.execute("DELETE FROM watch_alerts")
-    monkeypatch.setenv("FIONA_DAILY_WATCH_JUDGE", "1")
+    monkeypatch.setenv("CHLOE_DAILY_WATCH_JUDGE", "1")
     rate_limit.limiter._storage.reset()
     qwen_stub(service, monkeypatch, '{"alert":false,"summary":"无需提醒"}')
     assert asyncio.run(service.process_observation("watch_user", item, ["one"]))["alert"] is False
     quota_calls, _, _ = qwen_stub(service, monkeypatch, '{"alert":true,"summary":"不得调用"}')
     assert asyncio.run(service.process_observation("watch_user", item, ["two"]))["alert"] is False
     assert quota_calls == []
-    assert rate_limit._DAILY_SETTINGS["watch_judge"] == ("FIONA_DAILY_WATCH_JUDGE", 500)
+    assert rate_limit._DAILY_SETTINGS["watch_judge"] == ("CHLOE_DAILY_WATCH_JUDGE", 500)
 
 @pytest.mark.parametrize("payload", ['{"alert":true,"summary":"bad"}', '{"alert":true,"summary":"ok"}'])
 def test_claude_exception_invalid_output_and_logs(service, monkeypatch, caplog, payload):

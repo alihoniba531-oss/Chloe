@@ -40,8 +40,8 @@ def forbid_network(monkeypatch):
         (httpx2.HTTPTransport, "handle_request"), (httpx2.AsyncHTTPTransport, "handle_async_request"),
     ):
         monkeypatch.setattr(target, name, blocked)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"e" * 32).decode())
-    monkeypatch.delenv("FIONA_BYOK_SECRET_PREVIOUS", raising=False)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"e" * 32).decode())
+    monkeypatch.delenv("CHLOE_BYOK_SECRET_PREVIOUS", raising=False)
     for name in crypto.FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
     from rate_limit import limiter

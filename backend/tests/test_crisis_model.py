@@ -62,9 +62,9 @@ def _stub_provider(monkeypatch, *, content='{"level":"none"}', failure=None):
 def enabled_stub_model(monkeypatch):
     from rate_limit import limiter
 
-    monkeypatch.setenv("FIONA_CRISIS_MODEL_ENABLED", "1")
+    monkeypatch.setenv("CHLOE_CRISIS_MODEL_ENABLED", "1")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "crisis-unit-test-placeholder")
-    monkeypatch.delenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", raising=False)
     monkeypatch.setattr(limiter, "enabled", False)
     _stub_provider(monkeypatch)
 
@@ -218,9 +218,9 @@ def test_classifier_request_and_safe_success_log(monkeypatch, capsys, level):
 @pytest.mark.parametrize("setting", [None, "1", "false", "", " 0 "])
 def test_only_literal_zero_disables_model(monkeypatch, setting):
     if setting is None:
-        monkeypatch.delenv("FIONA_CRISIS_MODEL_ENABLED", raising=False)
+        monkeypatch.delenv("CHLOE_CRISIS_MODEL_ENABLED", raising=False)
     else:
-        monkeypatch.setenv("FIONA_CRISIS_MODEL_ENABLED", setting)
+        monkeypatch.setenv("CHLOE_CRISIS_MODEL_ENABLED", setting)
     calls = _stub_provider(monkeypatch)
     assert asyncio.run(crisis_model.classify("正常的测试内容")) == "none"
     assert len(calls["requests"]) == 1
@@ -228,12 +228,12 @@ def test_only_literal_zero_disables_model(monkeypatch, setting):
 
 def test_disabled_never_builds_client_and_switch_is_read_per_call(monkeypatch):
     calls = _stub_provider(monkeypatch)
-    monkeypatch.setenv("FIONA_CRISIS_MODEL_ENABLED", "0")
+    monkeypatch.setenv("CHLOE_CRISIS_MODEL_ENABLED", "0")
     assert asyncio.run(crisis_model.classify("有文字")) is None
     assert calls["clients"] == calls["requests"] == []
-    monkeypatch.setenv("FIONA_CRISIS_MODEL_ENABLED", "1")
+    monkeypatch.setenv("CHLOE_CRISIS_MODEL_ENABLED", "1")
     assert asyncio.run(crisis_model.classify("有文字")) == "none"
-    monkeypatch.setenv("FIONA_CRISIS_MODEL_ENABLED", "0")
+    monkeypatch.setenv("CHLOE_CRISIS_MODEL_ENABLED", "0")
     assert asyncio.run(crisis_model.classify("又有文字")) is None
     assert len(calls["clients"]) == len(calls["requests"]) == 1
 
@@ -245,7 +245,7 @@ def test_disabled_never_builds_client_and_switch_is_read_per_call(monkeypatch):
 ])
 def test_timeout_config_range_and_fallback(monkeypatch, setting, expected):
     if setting is not None:
-        monkeypatch.setenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", setting)
+        monkeypatch.setenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", setting)
     calls = _stub_provider(monkeypatch)
     assert asyncio.run(crisis_model.classify("测试调用配置")) == "none"
     assert calls["clients"][0]["timeout"] == expected
@@ -256,9 +256,9 @@ def test_timeout_is_read_per_call_and_client_is_reused(monkeypatch):
     calls = _stub_provider(monkeypatch)
 
     async def scenario():
-        monkeypatch.setenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", "0.75")
+        monkeypatch.setenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", "0.75")
         assert await crisis_model.classify("第一次") == "none"
-        monkeypatch.setenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", "3.5")
+        monkeypatch.setenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", "3.5")
         assert await crisis_model.classify("第二次") == "none"
 
     asyncio.run(scenario())
@@ -297,7 +297,7 @@ def test_failed_model_keeps_rule_level_and_never_logs_text(
         "timeout" if failure == "timeout" else None
     )
     calls = _stub_provider(monkeypatch, content=content, failure=provider_failure)
-    monkeypatch.setenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", "0.5")
+    monkeypatch.setenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", "0.5")
     conversation = _conversation(client, dev_headers)
     routes = _route_spies(monkeypatch)
     capsys.readouterr()
@@ -756,9 +756,9 @@ def test_http_transport_limits_timeout_and_reuse(monkeypatch):
     calls = _stub_provider(monkeypatch)
 
     async def scenario():
-        monkeypatch.setenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", "0.75")
+        monkeypatch.setenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", "0.75")
         assert await crisis_model.classify("第一条测试消息") == "none"
-        monkeypatch.setenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", "3.5")
+        monkeypatch.setenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", "3.5")
         assert await crisis_model.classify("第二条测试消息") == "none"
 
     asyncio.run(scenario())

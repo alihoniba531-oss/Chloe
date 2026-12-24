@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """写歌工具与 Claude 智能体接入的离线回归测试。
 
-全部用例使用临时数据库与临时 FIONA_SONG_DIR；供应商流用
+全部用例使用临时数据库与临时 CHLOE_SONG_DIR；供应商流用
 ``test_claude_agent_runtime`` 的 FakeStream，不访问真实网络。
 """
 import asyncio
@@ -25,14 +25,14 @@ from services.chat_service import _save_response as _REAL_SAVE_RESPONSE
 def song_dir(tmp_path, monkeypatch):
     """每个用例都指定临时音频目录，仓库里不产生任何文件。"""
     path = tmp_path / "song_data"
-    monkeypatch.setenv("FIONA_SONG_DIR", str(path))
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(path))
     return path
 
 
 @pytest.fixture(autouse=True)
 def song_switch_off(monkeypatch):
     """默认关闭写歌；需要正控的用例在自己的用例体里显式打开。"""
-    monkeypatch.delenv("FIONA_SONG_AGENT", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_AGENT", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -681,9 +681,9 @@ def test_switch_off_has_zero_impact_on_claude_turn(harness, monkeypatch):
     import services.chat_service as chat
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
-    monkeypatch.delenv("FIONA_SONG_AGENT", raising=False)
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
+    monkeypatch.delenv("CHLOE_SONG_AGENT", raising=False)
 
     h = harness
     assert agent.client_tools_for_turn(h.ctx, h.state) is agent.CLAUDE_CLIENT_TOOLS
@@ -710,9 +710,9 @@ def test_song_tools_are_not_offered_on_crisis_turns(monkeypatch):
     import services.chat_service as chat
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "0")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "0")
     ctx = chat.ChatContext(
         "agent-user", "帮我写首歌", False, None, "帮我写首歌", [], 0, "persona", [],
         conversation_id="conversation",
@@ -738,8 +738,8 @@ def test_switch_on_changes_tools_prompt_and_user_message(song_db, harness, monke
     from persona import BASE_SAFETY_RULES
     from song.tools import SONG_MODE_PROMPT
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 
     h = harness
     conversation_id = asyncio.run(_new_conversation("agent-user"))
@@ -806,8 +806,8 @@ def test_song_mode_prompt_stays_before_trailing_safety_rules(song_db, harness, m
     from persona import BASE_SAFETY_RULES
     from song.tools import SONG_MODE_PROMPT
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 
     h = harness
     # 真实 persona 提示末尾已经带一次基础安全规则，_final_system_prompt 会去掉后重放。
@@ -829,8 +829,8 @@ def test_song_mode_prompt_stays_before_trailing_system_safety(song_db, harness, 
     from persona import BASE_SAFETY_RULES
     from song.tools import SONG_MODE_PROMPT
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 
     h = harness
     safety = BASE_SAFETY_RULES.strip()
@@ -863,8 +863,8 @@ def test_layout_check_rejects_song_prompt_appended_after_safety(song_db, harness
     with pytest.raises(AssertionError):
         _assert_song_prompt_before_safety([wrong])
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
     h = harness
     h.ctx.system_prompt = "人设提示\n\n" + safety
     h.streams.append(FakeStream(message(text="收到"), "收到"))
@@ -877,8 +877,8 @@ def test_full_fake_stream_dispatches_song_tools_and_delivers_one_card(song_db, h
     import database
     from song import store
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 
     h = harness
     conversation_id = asyncio.run(_new_conversation("agent-user"))
@@ -965,8 +965,8 @@ def test_mirror_turn_does_not_add_song_mode_prompt(song_db, harness, monkeypatch
     """R2：镜子轮不拼写歌提示，system 与写歌关闭时逐字节相同。"""
     from song.tools import SONG_MODE_PROMPT
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 
     h = harness
     conversation_id = asyncio.run(_new_conversation("agent-user"))
@@ -989,7 +989,7 @@ def test_mirror_turn_does_not_add_song_mode_prompt(song_db, harness, monkeypatch
     assert not h.requests
 
     # 同一 harness、同一输入，只把开关关掉：system 文本必须逐字节相同。
-    monkeypatch.setenv("FIONA_SONG_AGENT", "0")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "0")
     assert run(h) == [{"text": "mirror"}, {"done": True}]
     assert systems[-1] == song_on_system
     assert not h.requests
@@ -999,8 +999,8 @@ def test_friend_turn_with_song_on_contains_mode_prompt_once(song_db, harness, mo
     """正控：同样的写歌开关下，friend 轮确实带上写歌提示恰好一次。"""
     from song.tools import SONG_MODE_PROMPT
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
-    monkeypatch.setenv("FIONA_SONG_USERS", "agent-user")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 
     h = harness
     h.monkeypatch.setattr(h.chat, "detect_mode", lambda *args: "friend")

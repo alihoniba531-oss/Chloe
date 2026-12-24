@@ -96,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.db is not None:
-            os.environ["FIONA_DB_PATH"] = str(args.db.expanduser().resolve())
+            os.environ["CHLOE_DB_PATH"] = str(args.db.expanduser().resolve())
         # 管理脚本的配置诊断包含路径；本工具只输出结构、计数和安全失败提示。
         with redirect_stderr(io.StringIO()):
             original = configure_database(args.env_file, init_db=False)
@@ -106,8 +106,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.in_place:
             _migrate(original)
         else:
-            with tempfile.TemporaryDirectory(prefix="fiona-migration-") as directory:
-                copied = Path(directory) / "fiona.db"
+            with tempfile.TemporaryDirectory(prefix="chloe-migration-") as directory:
+                copied = Path(directory) / "chloe.db"
                 shutil.copy2(original, copied)
                 for suffix in ("-wal", "-shm"):
                     sidecar = Path(str(original) + suffix)

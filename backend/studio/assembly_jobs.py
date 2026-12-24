@@ -501,7 +501,7 @@ async def execute_render(render_id: str) -> bool:
                 bgm_volume = 0.18
             raw_timeout = params.get("timeout_s", 300.0)
             timeout_s = 300.0 if raw_timeout is None else float(raw_timeout)
-            with tempfile.TemporaryDirectory(prefix="fiona-render-") as tmpdir:
+            with tempfile.TemporaryDirectory(prefix="chloe-render-") as tmpdir:
                 result = await render_engine.render_episode(
                     clips=clips,
                     aspect=aspect,

@@ -48,7 +48,7 @@ def offline(monkeypatch):
             pass
 
     monkeypatch.setattr(client, "Timer", Timer)
-    monkeypatch.setenv("FIONA_BYOK_TOTAL_SECONDS", "120")
+    monkeypatch.setenv("CHLOE_BYOK_TOTAL_SECONDS", "120")
 
 
 def config(model="claude-opus-5-5", effort="low"):

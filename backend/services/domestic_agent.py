@@ -30,7 +30,7 @@ from utils.beijing_time import beijing_now
 _now = time.monotonic
 _SLOT_WAIT_SECONDS = 10.0
 _TOOL_HEARTBEAT_SECONDS = 10.0
-_TOTAL_SECONDS_ENV = "FIONA_DOMESTIC_AGENT_TOTAL_SECONDS"
+_TOTAL_SECONDS_ENV = "CHLOE_DOMESTIC_AGENT_TOTAL_SECONDS"
 _TOTAL_SECONDS_DEFAULT = 240.0
 _TOTAL_SECONDS_WARNED = False
 _MAX_VISIBLE_CHARS = 8000
@@ -658,7 +658,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                     task = asyncio.create_task(chat._byok_call(pool, open_call, control=control))
                 else:
                     platform_client = _platform_client()
-                    platform_model = os.getenv("FIONA_CHAT_AGENT_MODEL", llm.MAIN_MODEL)
+                    platform_model = os.getenv("CHLOE_CHAT_AGENT_MODEL", llm.MAIN_MODEL)
                     open_call = partial(
                         open_openai_agent_stream, {}, messages,
                         username=ctx.user, tools=turn_tools, deadline_seconds=remaining, control=control,

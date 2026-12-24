@@ -54,13 +54,13 @@ def test_production_authentication_still_accepts_valid_cookie_from_remote(client
 
     response = client.post("/auth/test-login", json={"username": "remote_real_session"})
     assert response.status_code == 200
-    token = client.cookies.get("fiona_token")
+    token = client.cookies.get("chloe_token")
     assert token
     monkeypatch.setenv("DEV_MODE", "0")
     remote = TestClient(main.app, client=("203.0.113.17", 45678))
     local = TestClient(main.app, client=("127.0.0.1", 45678))
     try:
-        remote.cookies.set("fiona_token", token)
+        remote.cookies.set("chloe_token", token)
         assert remote.get("/profile").status_code == 200
         assert local.get("/profile", headers={"X-Dev-User": "remote_real_session"}).status_code == 401
         assert local.post("/auth/test-login", json={"username": "nope"}).status_code == 404

@@ -1,11 +1,11 @@
 import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV === "development";
-const backendOrigin = (process.env.FIONA_BACKEND_ORIGIN || "http://localhost:8000").replace(/\/+$/, "");
+const backendOrigin = (process.env.CHLOE_BACKEND_ORIGIN || "http://localhost:8000").replace(/\/+$/, "");
 const allowedDevOrigins = [
   "127.0.0.1",
   "localhost",
-  ...(process.env.FIONA_ALLOWED_DEV_ORIGINS || "")
+  ...(process.env.CHLOE_ALLOWED_DEV_ORIGINS || "")
     .split(",")
     .map(origin => origin.trim())
     .filter(Boolean),

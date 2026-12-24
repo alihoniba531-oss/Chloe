@@ -8,7 +8,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WATCHER = ROOT / "watcher-mac/Sources/FionaWatcherCore/Watcher.swift"
+WATCHER = ROOT / "watcher-mac/Sources/ChloeWatcherCore/Watcher.swift"
 SOURCES = ROOT / "watcher-mac/Sources"
 
 

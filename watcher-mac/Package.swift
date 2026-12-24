@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "FionaWatcher",
+    name: "ChloeWatcher",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "fiona-watcher", targets: ["fiona-watcher"])],
+    products: [.executable(name: "chloe-watcher", targets: ["chloe-watcher"])],
     targets: [
-        .target(name: "FionaWatcherCore"),
-        .executableTarget(name: "fiona-watcher", dependencies: ["FionaWatcherCore"]),
-        .testTarget(name: "FionaWatcherCoreTests", dependencies: ["FionaWatcherCore"]),
-        .testTarget(name: "FionaWatcherCaptureStatusTests", dependencies: ["FionaWatcherCore"],
+        .target(name: "ChloeWatcherCore"),
+        .executableTarget(name: "chloe-watcher", dependencies: ["ChloeWatcherCore"]),
+        .testTarget(name: "ChloeWatcherCoreTests", dependencies: ["ChloeWatcherCore"]),
+        .testTarget(name: "ChloeWatcherCaptureStatusTests", dependencies: ["ChloeWatcherCore"],
                     path: "CaptureStatusTests")
     ]
 )

@@ -42,7 +42,7 @@ def validate_effort(value: object) -> str:
 
 
 def public_provider_metadata(*, include_overseas: bool | None = None) -> list[dict]:
-    include = os.getenv("FIONA_BYOK_INCLUDE_OVERSEAS") == "1" if include_overseas is None else bool(include_overseas)
+    include = os.getenv("CHLOE_BYOK_INCLUDE_OVERSEAS") == "1" if include_overseas is None else bool(include_overseas)
     return [{"id": provider, "name": data["name"], "kind": data["kind"], "base_url": data["base_url"],
              "recommended_models": list(data["recommended_models"]), "allowed_models": deepcopy(data.get("allowed_models")),
              "default_model": data.get("default_model"),

@@ -877,10 +877,10 @@ def test_step_failure_without_recovery_pauses_with_step_failed(world, monkeypatc
 
 
 def test_max_running_limits_concurrent_planning(world, monkeypatch):
-    """X20 / 规格 4.2、4.12：FIONA_DISCUSS_MAX_RUNNING=1 时第二个群等槽位。"""
+    """X20 / 规格 4.2、4.12：CHLOE_DISCUSS_MAX_RUNNING=1 时第二个群等槽位。"""
     from discuss import engine
 
-    monkeypatch.setenv("FIONA_DISCUSS_MAX_RUNNING", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_MAX_RUNNING", "1")
     entered = []
     first_entered, second_entered = asyncio.Event(), asyncio.Event()
     release = asyncio.Event()

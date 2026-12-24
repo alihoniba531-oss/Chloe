@@ -5,7 +5,7 @@
 所有命令在仓库 `backend/` 目录执行，解释器固定为：
 
 ```bash
-PY=/Users/yangjing/Desktop/ai-workspace/Fiona/backend/.venv/bin/python
+PY=/Users/yangjing/Desktop/ai-workspace/Chloe/backend/.venv/bin/python
 PYTHONDONTWRITEBYTECODE=1 "$PY" -m pytest -q -p no:cacheprovider tests/test_novel_*.py
 "$PY" -m novel.pilot run --config novel/pilot_configs/expA.json --out /tmp/novel-p0-A --dry-run
 "$PY" -m novel.pilot run --config novel/pilot_configs/expB.json --out /tmp/novel-p0-B --dry-run

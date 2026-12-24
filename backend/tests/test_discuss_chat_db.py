@@ -127,8 +127,8 @@ def _init_fresh(monkeypatch, tmp_path, name="discuss-chat-db.db"):
 
 def test_init_db_creates_card_tables_columns_and_owner_indexes(monkeypatch, tmp_path):
     """规格 4.7.1：两张表按 owner_username 建索引，列与规格完全一致。"""
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT", raising=False)
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT_CARDS", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT_CARDS", raising=False)
     database = _init_fresh(monkeypatch, tmp_path)
 
     assert re.search(r"CREATE TABLE IF NOT EXISTS discuss_task_cards", database.DISCUSS_TASK_CARDS_DDL)
@@ -183,11 +183,11 @@ def test_messages_card_columns_do_not_depend_on_switches(monkeypatch, tmp_path, 
     """规格 4.7.2：messages 两列由 init_db 无条件补上，与两个开关无关。"""
     import database
 
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT", raising=False)
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT_CARDS", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT_CARDS", raising=False)
     if switch is not None:
-        monkeypatch.setenv("FIONA_DISCUSS_CHAT", switch)
-        monkeypatch.setenv("FIONA_DISCUSS_CHAT_CARDS", switch)
+        monkeypatch.setenv("CHLOE_DISCUSS_CHAT", switch)
+        monkeypatch.setenv("CHLOE_DISCUSS_CHAT_CARDS", switch)
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / f"switch-{switch}.db"))
     asyncio.run(database.init_db())
 
@@ -214,8 +214,8 @@ def test_init_db_upgrades_old_messages_with_discuss_columns(monkeypatch, tmp_pat
         )
         db.execute("INSERT INTO users (username) VALUES (?)", (USER,))
         db.execute("INSERT INTO messages (username, role, content) VALUES (?, 'user', '旧消息')", (USER,))
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT", raising=False)
-    monkeypatch.delenv("FIONA_DISCUSS_CHAT_CARDS", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_CHAT_CARDS", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(path))
     asyncio.run(database.init_db())
     asyncio.run(database.init_db())

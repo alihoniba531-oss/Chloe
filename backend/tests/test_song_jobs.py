@@ -50,15 +50,15 @@ def _good_check() -> dict:
 @pytest.fixture
 def song_env(tmp_path, monkeypatch):
     """临时库 + 临时音频目录 + 假 AK/SK；非 DEV_MODE。"""
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "songs"))
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "songs"))
     monkeypatch.setenv("VOLC_MUSIC_ACCESS_KEY", "test-ak")
     monkeypatch.setenv("VOLC_MUSIC_SECRET_KEY", "test-sk")
-    monkeypatch.delenv("FIONA_SONG_AGENT", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_AGENT", raising=False)
     monkeypatch.delenv("DEV_MODE", raising=False)
     monkeypatch.delenv("STRAWBERRY_DAILY_REFILL", raising=False)
-    monkeypatch.delenv("FIONA_SONG_STRAWBERRIES", raising=False)
-    monkeypatch.delenv("FIONA_DAILY_SONGS", raising=False)
-    monkeypatch.delenv("FIONA_SONG_MAX_INFLIGHT", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_STRAWBERRIES", raising=False)
+    monkeypatch.delenv("CHLOE_DAILY_SONGS", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_MAX_INFLIGHT", raising=False)
 
     import database
 
@@ -391,7 +391,7 @@ def test_create_generation_inflight_and_daily_limits(song_env, scheduled, monkey
         project, _lyrics = await _seed_project()
         await _seed_user("alice", balance=500)
 
-        monkeypatch.setenv("FIONA_SONG_MAX_INFLIGHT", "1")
+        monkeypatch.setenv("CHLOE_SONG_MAX_INFLIGHT", "1")
         ok = await jobs.create_generation(
             "alice", project["id"], 1, "idem_inflight_1"
         )
@@ -414,8 +414,8 @@ def test_create_generation_daily_limit(song_env, scheduled, monkeypatch):
         project, _lyrics = await _seed_project()
         await _seed_user("alice", balance=500)
 
-        monkeypatch.setenv("FIONA_SONG_MAX_INFLIGHT", "5")
-        monkeypatch.setenv("FIONA_DAILY_SONGS", "1")
+        monkeypatch.setenv("CHLOE_SONG_MAX_INFLIGHT", "5")
+        monkeypatch.setenv("CHLOE_DAILY_SONGS", "1")
         await jobs.create_generation("alice", project["id"], 1, "idem_daily_0001")
         with pytest.raises(jobs.SongError) as daily:
             await jobs.create_generation(
@@ -1167,12 +1167,12 @@ def test_lifespan_song_wiring_only_when_enabled(monkeypatch, tmp_path):
         async with main.lifespan(main.app):
             pass
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "0")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "0")
     _run(run_once())
     assert calls == []
     assert "song-poller" not in labels
 
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
     _run(run_once())
     assert calls == ["drain", "orphans", "recover", "reconcile"]
     assert labels.count("song-poller") == 1
@@ -1210,7 +1210,7 @@ def test_lifespan_reconcile_refunds_after_recover(song_env, monkeypatch):
         coroutine.close()
 
     monkeypatch.setattr(main, "create_background_task", fake_task)
-    monkeypatch.setenv("FIONA_SONG_AGENT", "1")
+    monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
 
     async def scenario():
         project, _lyrics = await _seed_project()

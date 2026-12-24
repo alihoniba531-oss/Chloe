@@ -25,12 +25,12 @@ def offline(monkeypatch):
 
 @pytest.fixture
 def enabled(monkeypatch):
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", "author, agent-user")
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "author, agent-user")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", "author, agent-user")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "author, agent-user")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
 
 
 @pytest.fixture
@@ -105,8 +105,8 @@ def test_name_resolution_missing_ambiguous_and_list_limit(catalog):
 
 @pytest.mark.parametrize("method,owner,jwt_required,allowed", [(None, True, True, False), ("dev", True, True, False), ("jwt", False, True, False), ("jwt", True, True, True), ("dev", True, False, True)])
 def test_film_admission_and_reuses_project(catalog, monkeypatch, method, owner, jwt_required, allowed):
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "author" if owner else "somebody")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1" if jwt_required else "0")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "author" if owner else "somebody")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1" if jwt_required else "0")
     catalog.books[0]["projects"] = [{"id": "existing", "snapshot_no": 2}]
     async def no_creation(*args, **kwargs):
         pytest.fail("Must reuse an existing project without a provider or project creation")
@@ -152,7 +152,7 @@ def test_daily_cap_counts_only_successful_reads(catalog, monkeypatch):
 def test_real_daily_read_limit(monkeypatch, enabled):
     import rate_limit
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_DAILY_NOVEL_READS", "2")
+    monkeypatch.setenv("CHLOE_DAILY_NOVEL_READS", "2")
     monkeypatch.setattr(rate_limit.limiter, "enabled", True)
     rate_limit.limiter.limiter.storage.reset()
     assert rate_limit.daily_cap("novel_read") == 2
@@ -164,8 +164,8 @@ def test_real_daily_read_limit(monkeypatch, enabled):
 @pytest.mark.parametrize("switch,users,crisis,allowed", [("0", "author", False, False), ("true", "author", False, False), ("1", "other", False, False), ("1", "author", True, False), ("1", "author", False, True)])
 def test_prompt_and_normalization_gated(monkeypatch, enabled, switch, users, crisis, allowed):
     import intent_router as router
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", switch)
-    monkeypatch.setenv("FIONA_NOVEL_USERS", users)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", switch)
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", users)
     requests = []
     def create(**kwargs):
         requests.append(kwargs)
@@ -258,10 +258,10 @@ def test_novel_tools_retain_four_call_budget(harness, enabled, monkeypatch):
 @pytest.mark.parametrize("switch,users", [("0", "agent-user"), ("1", "someone-else")])
 def test_claude_disabled_or_excluded_bytes_history_refund(harness, monkeypatch, switch, users):
     h = harness
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "1")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "1")
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", users)
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", users)
     monkeypatch.setattr(h.agent, "beijing_now", lambda: datetime(2026, 10, 16, 12, 0))
     refunded = []
     async def refund(*args):
@@ -272,7 +272,7 @@ def test_claude_disabled_or_excluded_bytes_history_refund(harness, monkeypatch, 
     monkeypatch.setattr(h.chat, "log_event", log)
     captures = []
     for flag in ("0", switch):
-        monkeypatch.setenv("FIONA_NOVEL_CHAT", flag)
+        monkeypatch.setenv("CHLOE_NOVEL_CHAT", flag)
         h.streams.append(FakeStream(message(text="旧版回复"), "旧版回复"))
         async def collect():
             return [event async for event in h.chat.run_chat(h.ctx, reserved=True, crisis=False)]
@@ -292,10 +292,10 @@ def test_platform_disabled_or_excluded_prompt_events_history_refund(client, monk
     from test_claude_agent_routing import collect, context, isolate
     import intent_router as router
     chat, saved, traces, refunded = isolate(monkeypatch)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     monkeypatch.setenv("DEV_MODE", "0")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", users)
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", users)
     requests = []
     def create(**kwargs):
         requests.append(json.dumps(kwargs, ensure_ascii=False).encode())
@@ -306,7 +306,7 @@ def test_platform_disabled_or_excluded_prompt_events_history_refund(client, monk
     monkeypatch.setattr(chat, "execute_intent", lambda intent, params: "现在是中午。")
     captures = []
     for flag in ("0", switch):
-        monkeypatch.setenv("FIONA_NOVEL_CHAT", flag)
+        monkeypatch.setenv("CHLOE_NOVEL_CHAT", flag)
         events = asyncio.run(collect(chat.run_chat(context(user="author", byok_config=None), reserved=True, crisis=False)))
         captures.append((requests[-1], events, saved[-1], list(refunded)))
     assert captures[0][:3] == captures[1][:3]
@@ -336,7 +336,7 @@ def test_platform_read_persists_and_continues_and_refunds(client, enabled, monke
     from test_claude_agent_routing import collect, context, isolate, parse
     from studio import sources
     chat, saved, traces, refunded = isolate(monkeypatch)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     monkeypatch.setenv("DEV_MODE", "0")
     calls = []
     async def read(user, title, start, end, offset):
@@ -365,7 +365,7 @@ def test_platform_missing_book_pending_and_free_film_denial(client, enabled, mon
     from test_claude_agent_routing import collect, context, isolate, parse
     from intent_router import get_pending
     chat, saved, traces, refunded = isolate(monkeypatch)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     monkeypatch.setenv("DEV_MODE", "0")
     ctx = context(user="author", byok_config=None, auth_method=None)
     state = chat.ChatState(trace={})
@@ -385,7 +385,7 @@ def test_crisis_turn_never_exposes_novel_intents_or_uses_continuation(client, en
     from test_claude_agent_routing import collect, context, isolate
     from intent_router import set_novel_read_position
     chat, saved, traces, refunded = isolate(monkeypatch)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     ctx = context(user="author", byok_config=None, message="我很难受", user_content="我很难受")
     set_novel_read_position(ctx.state_key, {"book": "春山", "chapter": "2", "offset": 40})
     calls = []

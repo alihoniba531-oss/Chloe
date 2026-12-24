@@ -115,7 +115,7 @@ async def delete_account(
         "deleted_files": len(deleted_files),
         "file_cleanup_complete": not failed_files,
     })
-    response.delete_cookie("fiona_token", path="/")
+    response.delete_cookie("chloe_token", path="/")
     return response
 
 

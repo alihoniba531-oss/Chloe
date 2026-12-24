@@ -559,7 +559,7 @@ def test_deleted_conversation_keeps_platform_resource_not_found_handler(harness,
 @pytest.mark.parametrize("value,expected", [(None, 240), ("59", 240), ("60", 60), ("290", 290), ("291", 240), ("garbage", 240), ("NaN", 240)])
 def test_total_seconds_range(harness, value, expected):
     if value is None:
-        harness.monkeypatch.delenv("FIONA_CLAUDE_AGENT_TOTAL_SECONDS", raising=False)
+        harness.monkeypatch.delenv("CHLOE_CLAUDE_AGENT_TOTAL_SECONDS", raising=False)
     else:
-        harness.monkeypatch.setenv("FIONA_CLAUDE_AGENT_TOTAL_SECONDS", value)
+        harness.monkeypatch.setenv("CHLOE_CLAUDE_AGENT_TOTAL_SECONDS", value)
     assert harness.agent.agent_total_seconds() == expected

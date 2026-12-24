@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
-@testable import FionaWatcherCore
+@testable import ChloeWatcherCore
 
 struct LocalWatchOCRTests {
     @Test

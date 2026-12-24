@@ -29,7 +29,7 @@ _client: AsyncOpenAI | None = None
 
 def _timeout_seconds() -> float:
     try:
-        timeout = float(os.getenv("FIONA_CRISIS_MODEL_TIMEOUT_SECONDS", "2.0"))
+        timeout = float(os.getenv("CHLOE_CRISIS_MODEL_TIMEOUT_SECONDS", "2.0"))
     except (TypeError, ValueError):
         return _DEFAULT_TIMEOUT_SECONDS
     return timeout if 0.5 <= timeout <= 10.0 else _DEFAULT_TIMEOUT_SECONDS
@@ -57,7 +57,7 @@ def _get_client(timeout: float) -> AsyncOpenAI:
 
 async def classify(text: str) -> CrisisLevel | None:
     """返回模型档位；关闭、空输入或失败均返回 None，不记录原文。"""
-    if os.getenv("FIONA_CRISIS_MODEL_ENABLED", "1") == "0":
+    if os.getenv("CHLOE_CRISIS_MODEL_ENABLED", "1") == "0":
         return None
     submitted_text = text.strip()
     if not submitted_text:

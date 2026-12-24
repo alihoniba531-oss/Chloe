@@ -55,17 +55,17 @@ def offline(monkeypatch):
 @pytest.fixture
 def enabled(monkeypatch):
     """小说聊天与工作室门控打开；新开关由各用例显式控制。"""
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", f"author, {USER}, {OTHER}")
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", f"author, {USER}, {OTHER}")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", f"author, {USER}, {OTHER}")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", f"author, {USER}, {OTHER}")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
 
 
 @pytest.fixture
 def create_enabled(enabled, monkeypatch):
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "1")
 
 
 @pytest.fixture
@@ -176,9 +176,9 @@ def test_switch_matrix_keeps_original_sets_and_object_identity(enabled, monkeypa
 
     for value in ("0", None, "true"):
         if value is None:
-            monkeypatch.delenv("FIONA_NOVEL_CHAT_CREATE", raising=False)
+            monkeypatch.delenv("CHLOE_NOVEL_CHAT_CREATE", raising=False)
         else:
-            monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", value)
+            monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", value)
         tools = agent.client_tools_for_turn(ctx, state)
         assert {tool["name"] for tool in tools} - constant_names == base
         if not base:
@@ -186,7 +186,7 @@ def test_switch_matrix_keeps_original_sets_and_object_identity(enabled, monkeypa
         else:
             assert tools is not agent.CLAUDE_CLIENT_TOOLS
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "1")
     tools = agent.client_tools_for_turn(ctx, state)
     expected = set(base)
     if crisis is None:
@@ -204,8 +204,8 @@ def test_create_switch_still_requires_novel_chat_and_whitelist(enabled, monkeypa
     import services.chat_service as chat
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", novel_chat)
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", novel_chat)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "1")
     ctx = chat.ChatContext(user, "建书", False, None, "建书", [], 0, "persona", [])
     state = chat.ChatState(trace={})
     assert agent.client_tools_for_turn(ctx, state) is agent.CLAUDE_CLIENT_TOOLS
@@ -244,10 +244,10 @@ def test_invalid_arguments_are_tool_results_and_create_nothing(
 
 
 def test_init_db_creates_draft_table_without_switch(tmp_path, monkeypatch):
-    """T1.1 / R1：novel_drafts 不随 FIONA_NOVEL_CHAT_CREATE 变化。"""
+    """T1.1 / R1：novel_drafts 不随 CHLOE_NOVEL_CHAT_CREATE 变化。"""
     import database
 
-    monkeypatch.delenv("FIONA_NOVEL_CHAT_CREATE", raising=False)
+    monkeypatch.delenv("CHLOE_NOVEL_CHAT_CREATE", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "unconditional.db"))
     asyncio.run(database.init_db())
     with sqlite3.connect(database.DB_PATH) as db:
@@ -475,8 +475,8 @@ def workshop(client, monkeypatch):
     from novel.llm_router import LLMRouter
     from rate_limit import limiter
 
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", "novel_author,other")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", "novel_author,other")
     monkeypatch.setattr(limiter, "enabled", False)
     fake = FakeLLM()
     monkeypatch.setattr(
@@ -586,7 +586,7 @@ def test_bad_switch_copy_is_caught(enabled, monkeypatch):
     marker = "if novel_create_enabled(ctx.user):"
     assert marker in source, "开关判断的实现标记消失，无法做坏副本自检"
     bad = _load_module("bad_agent_switch", source.replace(marker, "if True:", 1))
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", "0")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "0")
     ctx = chat.ChatContext(USER, "建书", False, None, "建书", [], 0, "persona", [])
     state = chat.ChatState(trace={})
     constant_names = {tool["name"] for tool in agent.CLAUDE_CLIENT_TOOLS}

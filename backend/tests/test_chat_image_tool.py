@@ -9,7 +9,7 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def tool_environment(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     monkeypatch.setenv("ARK_API_KEY", "fake-ark-key")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "fake-qwen-key")
     def blocked_connect(*args, **kwargs):
@@ -353,7 +353,7 @@ def test_r1_planner_error_executes_legacy_route_byte_behavior(chat_harness, monk
     monkeypatch.setattr(chat, "_create_stream_with_fallback", lambda *a, **kw: (iter([block("旧回复"), block(finish="stop")]), False))
     outputs = []
     for enabled in ("0", "1"):
-        monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", enabled)
+        monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", enabled)
         calls.clear()
         saves.clear()
         clears.clear()
@@ -381,7 +381,7 @@ def test_platform_disabled_request_identical_and_crisis_ignores_unsolicited_tool
     chat, ctx, state, saves, calls, *_ = chat_harness
     ctx.message = ctx.user_content = "你好" if crisis is False else "我有点想消失"
     ctx.messages = [{"role": "user", "content": ctx.message}]
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", enabled)
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", enabled)
     kwargs = []
     def open_stream(*args, **kw):
         kwargs.append(kw)
@@ -478,7 +478,7 @@ def test_r0_possible_information_pending_matches_disabled_route(chat_harness, mo
     monkeypatch.setattr(chat, "_create_stream_with_fallback", opened)
     outcomes = []
     for enabled in ('0', '1'):
-        monkeypatch.setenv('FIONA_CHAT_IMAGE_TOOL', enabled)
+        monkeypatch.setenv('CHLOE_CHAT_IMAGE_TOOL', enabled)
         cleared.clear()
         outcomes.append((asyncio.run(collect(chat.run_chat(ctx, crisis="possible"))), list(cleared)))
     assert outcomes[0] == outcomes[1]
@@ -505,7 +505,7 @@ def test_unique_gate_has_no_provider_allowlist(chat_harness, provider, model, en
 @pytest.mark.parametrize('condition', ['off', 'image', 'has_image', 'high', 'possible', 'unreserved', 'error'])
 def test_unique_gate_guards(chat_harness, monkeypatch, condition):
     chat, ctx, state, *_ = chat_harness
-    if condition == 'off': monkeypatch.setenv('FIONA_CHAT_IMAGE_TOOL', '0')
+    if condition == 'off': monkeypatch.setenv('CHLOE_CHAT_IMAGE_TOOL', '0')
     elif condition == 'image': ctx.request_mode = 'image'
     elif condition == 'has_image': ctx.has_image = True
     elif condition in ('high', 'possible'): state.crisis_level = condition
@@ -516,15 +516,15 @@ def test_unique_gate_guards(chat_harness, monkeypatch, condition):
 
 def test_gate_reads_env_each_call_and_warns_only_once(chat_harness, monkeypatch, caplog):
     chat, ctx, state, *_ = chat_harness
-    monkeypatch.delenv('FIONA_CHAT_IMAGE_TOOL')
+    monkeypatch.delenv('CHLOE_CHAT_IMAGE_TOOL')
     monkeypatch.setattr(chat, '_IMAGE_TOOL_ENV_WARNED', False)
     assert chat._image_tool_enabled(ctx, state)
-    monkeypatch.setenv('FIONA_CHAT_IMAGE_TOOL', '0')
+    monkeypatch.setenv('CHLOE_CHAT_IMAGE_TOOL', '0')
     assert not chat._image_tool_enabled(ctx, state)
-    monkeypatch.setenv('FIONA_CHAT_IMAGE_TOOL', 'invalid')
+    monkeypatch.setenv('CHLOE_CHAT_IMAGE_TOOL', 'invalid')
     assert chat._image_tool_enabled(ctx, state)
     assert chat._image_tool_enabled(ctx, state)
-    assert len([r for r in caplog.records if 'FIONA_CHAT_IMAGE_TOOL' in r.message]) == 1
+    assert len([r for r in caplog.records if 'CHLOE_CHAT_IMAGE_TOOL' in r.message]) == 1
 
 @pytest.mark.parametrize('kind', ['candidate', 'intent', 'intent_error', 'pending'])
 def test_native_tool_route_uses_reply_model_only(chat_harness, monkeypatch, kind):
@@ -612,7 +612,7 @@ def test_disallowed_byok_route_keeps_old_request(chat_harness, monkeypatch, prov
 def test_switch_off_route_keeps_requests_unchanged(chat_harness, monkeypatch, byok):
     chat, ctx, state, saves, calls, *_ = chat_harness
     ctx.message = ctx.user_content = '你好'
-    monkeypatch.setenv('FIONA_CHAT_IMAGE_TOOL', '0')
+    monkeypatch.setenv('CHLOE_CHAT_IMAGE_TOOL', '0')
     requests = []
     if byok:
         ctx.byok_config = {'enabled': True, 'provider': 'anthropic', 'model': 'claude-sonnet-5-5', 'api_key': 'fake'}
@@ -931,7 +931,7 @@ def test_r0_information_crisis_reaches_reply_without_tools(chat_harness, monkeyp
     monkeypatch.setattr(chat, 'open_reply_stream', own)
     outcomes = []
     for enabled in ('0', '1'):
-        monkeypatch.setenv('FIONA_CHAT_IMAGE_TOOL', enabled)
+        monkeypatch.setenv('CHLOE_CHAT_IMAGE_TOOL', enabled)
         cleared.clear()
         current_pending[0] = pending.copy()
         outcomes.append((asyncio.run(collect(chat.run_chat(ctx, crisis='possible'))), list(cleared)))

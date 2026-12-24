@@ -101,7 +101,7 @@ def offline(monkeypatch):
         ])
     for target, name in targets:
         monkeypatch.setattr(target, name, blocked)
-    monkeypatch.delenv("FIONA_BYOK_SECRET", raising=False)
+    monkeypatch.delenv("CHLOE_BYOK_SECRET", raising=False)
     for name in FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
     yield
@@ -230,7 +230,7 @@ class _Harness:
 def domestic(monkeypatch):
     h = _Harness()
     h.monkeypatch = monkeypatch
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"d" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"d" * 32).decode())
     message = "帮我查一下北京天气，再搜索今天的新闻"
     h.ctx = chat.ChatContext(
         user="dom-user",
@@ -359,7 +359,7 @@ def _registered_tools(request):
 
 
 def test_t1_provider_metadata_defaults_domestic_and_overseas(monkeypatch):
-    monkeypatch.delenv("FIONA_BYOK_INCLUDE_OVERSEAS", raising=False)
+    monkeypatch.delenv("CHLOE_BYOK_INCLUDE_OVERSEAS", raising=False)
     default = byok_providers.public_provider_metadata()
     assert [item["id"] for item in default] == ["dashscope", "deepseek", "ark", "moonshot", "zhipu", "custom"]
     assert "anthropic" not in {item["id"] for item in default}
@@ -384,7 +384,7 @@ def test_t1_provider_metadata_defaults_domestic_and_overseas(monkeypatch):
     assert byok_providers.validate_provider("anthropic") == "anthropic"
     assert byok_providers.provider_label("anthropic", "claude-opus-5-5") == "Claude · claude-opus-5-5"
 
-    monkeypatch.setenv("FIONA_BYOK_INCLUDE_OVERSEAS", "1")
+    monkeypatch.setenv("CHLOE_BYOK_INCLUDE_OVERSEAS", "1")
     from_env = byok_providers.public_provider_metadata()
     assert [item["id"] for item in from_env] == [
         "dashscope", "deepseek", "ark", "moonshot", "zhipu", "anthropic", "custom",
@@ -400,8 +400,8 @@ def test_t1_provider_metadata_defaults_domestic_and_overseas(monkeypatch):
 def test_t1_chat_model_api_default_six_overseas_flag_and_saved_anthropic(client, dev_headers, monkeypatch):
     from rate_limit import limiter
 
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"c" * 32).decode())
-    monkeypatch.delenv("FIONA_BYOK_INCLUDE_OVERSEAS", raising=False)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"c" * 32).decode())
+    monkeypatch.delenv("CHLOE_BYOK_INCLUDE_OVERSEAS", raising=False)
     limiter.reset()
     try:
         first = client.get("/chat-model", headers=dev_headers)
@@ -423,11 +423,11 @@ def test_t1_chat_model_api_default_six_overseas_flag_and_saved_anthropic(client,
         anthropic = next(item for item in query_true.json()["providers"] if item["id"] == "anthropic")
         assert anthropic["builtin"] is False and anthropic["overseas"] is True
 
-        monkeypatch.setenv("FIONA_BYOK_INCLUDE_OVERSEAS", "1")
+        monkeypatch.setenv("CHLOE_BYOK_INCLUDE_OVERSEAS", "1")
         env_payload = client.get("/chat-model", headers=dev_headers)
         assert env_payload.status_code == 200
         assert any(item["id"] == "anthropic" for item in env_payload.json()["providers"])
-        monkeypatch.delenv("FIONA_BYOK_INCLUDE_OVERSEAS")
+        monkeypatch.delenv("CHLOE_BYOK_INCLUDE_OVERSEAS")
 
         secret = "sk-c1-offline-key"
         saved = client.put("/chat-model", headers=dev_headers, json={
@@ -453,12 +453,12 @@ def test_t1_chat_model_api_default_six_overseas_flag_and_saved_anthropic(client,
 
 @pytest.fixture
 def studio_owner(client, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "c1-studio-owner")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.delenv("FIONA_STUDIO_BRAIN_DEFAULT", raising=False)
-    monkeypatch.delenv("FIONA_STUDIO_DEEPSEEK_MODEL", raising=False)
-    monkeypatch.delenv("FIONA_STUDIO_QWEN_MODEL", raising=False)
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "c1-studio-owner")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.delenv("CHLOE_STUDIO_BRAIN_DEFAULT", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_QWEN_MODEL", raising=False)
     user = asyncio.run(database.get_or_create_user("c1-studio-owner"))
     return {"Authorization": "Bearer " + auth.create_token("c1-studio-owner", user["session_version"])}
 
@@ -480,7 +480,7 @@ def test_t2_studio_defaults_and_qwen4_max_pricing(studio_owner, client, monkeypa
     assert str(price["input"]) == "10.2"
     assert str(price["output"]) == "30.6"
     assert str(price["cache_read"]) == "10.2"
-    monkeypatch.setenv("FIONA_STUDIO_PRICE_QWEN4_MAX", '{"input": 1, "output": 2, "cache_read": 0.5}')
+    monkeypatch.setenv("CHLOE_STUDIO_PRICE_QWEN4_MAX", '{"input": 1, "output": 2, "cache_read": 0.5}')
     overridden = pricing.brain_price("qwen4-max")
     assert overridden["currency"] == "CNY"
     assert [str(overridden[key]) for key in ("input", "output", "cache_read")] == ["1", "2", "0.5"]
@@ -491,26 +491,26 @@ def test_t2_qwen_model_validation_warn_once_and_dynamic_default_models(monkeypat
     from studio import cross_review, kb_trial
     from studio.brain import QwenProvider
 
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen3.8-max")
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen3.8-max")
     assert studio_config.get_settings().qwen_model == "qwen3.8-max"
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen4-max")
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen4-max")
     assert studio_config.get_settings().qwen_model == "qwen4-max"
-    monkeypatch.delenv("FIONA_STUDIO_QWEN_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_QWEN_MODEL", raising=False)
     assert studio_config.get_settings().qwen_model == "qwen4-max"
     provider = QwenProvider(api_key="offline-key")
     assert provider.model == "qwen4-max"
     assert set(QwenProvider.allowed_models) == {"qwen4-max", "qwen3.8-max"}
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen3.8-max")
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen3.8-max")
     assert QwenProvider(api_key="offline-key").model == "qwen3.8-max"
-    monkeypatch.delenv("FIONA_STUDIO_QWEN_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_QWEN_MODEL", raising=False)
 
-    studio_config._INVALID_SETTINGS_WARNED.discard("FIONA_STUDIO_QWEN_MODEL")
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen-illegal")
+    studio_config._INVALID_SETTINGS_WARNED.discard("CHLOE_STUDIO_QWEN_MODEL")
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen-illegal")
     assert studio_config.get_settings().qwen_model == "qwen4-max"
     assert studio_config.get_settings().qwen_model == "qwen4-max"
-    assert capsys.readouterr().out.count("FIONA_STUDIO_QWEN_MODEL") == 1
-    studio_config._INVALID_SETTINGS_WARNED.discard("FIONA_STUDIO_QWEN_MODEL")
-    monkeypatch.delenv("FIONA_STUDIO_QWEN_MODEL", raising=False)
+    assert capsys.readouterr().out.count("CHLOE_STUDIO_QWEN_MODEL") == 1
+    studio_config._INVALID_SETTINGS_WARNED.discard("CHLOE_STUDIO_QWEN_MODEL")
+    monkeypatch.delenv("CHLOE_STUDIO_QWEN_MODEL", raising=False)
 
     assert cross_review.DEFAULT_MODEL["qwen"] == "qwen4-max"
     assert kb_trial.DEFAULT_MODEL["qwen"] == "qwen4-max"
@@ -518,7 +518,7 @@ def test_t2_qwen_model_validation_warn_once_and_dynamic_default_models(monkeypat
     assert kb_trial._default_model("qwen") == "qwen4-max"
     assert cross_review._default_model("deepseek") == "deepseek-flash"
     assert kb_trial._default_model("deepseek") == "deepseek-flash"
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen3.8-max")
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen3.8-max")
     assert cross_review.DEFAULT_MODEL["qwen"] == "qwen3.8-max"
     assert kb_trial.DEFAULT_MODEL["qwen"] == "qwen3.8-max"
     assert cross_review.DEFAULT_MODEL.get("qwen") == "qwen3.8-max"
@@ -526,9 +526,9 @@ def test_t2_qwen_model_validation_warn_once_and_dynamic_default_models(monkeypat
     assert cross_review._default_model("qwen") == "qwen3.8-max"
     assert kb_trial._default_model("qwen") == "qwen3.8-max"
     from studio import storyboard
-    monkeypatch.delenv("FIONA_STUDIO_QWEN_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_QWEN_MODEL", raising=False)
     assert storyboard._require_provider_option({"qwen": {"available": True, "model": ""}}, "qwen") == "qwen4-max"
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen3.8-max")
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen3.8-max")
     assert storyboard._require_provider_option({"qwen": {"available": True, "model": ""}}, "qwen") == "qwen3.8-max"
 
 
@@ -540,8 +540,8 @@ def test_t2_provider_options_eval_provider_and_novel_router(monkeypatch):
     async def options_for(username):
         return await brain.provider_options(username)
 
-    monkeypatch.delenv("FIONA_BYOK_SECRET", raising=False)
-    monkeypatch.setenv("FIONA_STUDIO_QWEN_MODEL", "qwen3.8-max")
+    monkeypatch.delenv("CHLOE_BYOK_SECRET", raising=False)
+    monkeypatch.setenv("CHLOE_STUDIO_QWEN_MODEL", "qwen3.8-max")
     options = asyncio.run(options_for("c1-options-user"))
     assert [item["id"] for item in options] == ["claude", "qwen", "deepseek"]
     assert all(isinstance(item.get("builtin"), bool) and isinstance(item.get("overseas"), bool) for item in options)
@@ -646,7 +646,7 @@ def test_t3_all_calls_contract_and_legacy_result_preserved():
 def test_t3_openai_agent_stream_platform_mode_redaction_and_tools_shape(monkeypatch):
     recorder = _Recorder()
     platform = _FakeSDKClient(recorder)
-    monkeypatch.delenv("FIONA_BYOK_SECRET", raising=False)
+    monkeypatch.delenv("CHLOE_BYOK_SECRET", raising=False)
     monkeypatch.setattr(byok_client, "ensure_available", lambda: (_ for _ in ()).throw(AssertionError("must not decrypt")))
     messages = [
         {"role": "system", "content": "账号 alice 的分身设定"},
@@ -705,7 +705,7 @@ def test_t3_openai_agent_stream_platform_mode_redaction_and_tools_shape(monkeypa
 def test_t3_openai_agent_stream_byok_providers_and_custom_pinning(
     monkeypatch, provider, model, base_url, extra_body,
 ):
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
     recorder = _Recorder()
     recorder.rounds = [_final_round("好")]
     monkeypatch.setattr(byok_client.openai, "OpenAI", _fake_openai_constructor(recorder))
@@ -798,7 +798,7 @@ def test_t3_openai_agent_stream_byok_requires_available_config_and_platform_skip
     monkeypatch.setattr(byok_client.openai, "OpenAI", forbidden_constructor)
     config = _byok_config("deepseek", "deepseek-flash")
 
-    monkeypatch.delenv("FIONA_BYOK_SECRET", raising=False)
+    monkeypatch.delenv("CHLOE_BYOK_SECRET", raising=False)
     monkeypatch.delenv("OPENAI_ORG_ID", raising=False)
     with pytest.raises(ByokUnavailableError):
         byok_client.open_openai_agent_stream(
@@ -807,7 +807,7 @@ def test_t3_openai_agent_stream_byok_requires_available_config_and_platform_skip
         )
     assert constructed == []
 
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"b" * 32).decode())
     monkeypatch.setenv("OPENAI_ORG_ID", "org-forbidden")
     with pytest.raises(ByokUnavailableError):
         byok_client.open_openai_agent_stream(
@@ -816,7 +816,7 @@ def test_t3_openai_agent_stream_byok_requires_available_config_and_platform_skip
         )
     assert constructed == []
 
-    monkeypatch.delenv("FIONA_BYOK_SECRET", raising=False)
+    monkeypatch.delenv("CHLOE_BYOK_SECRET", raising=False)
     monkeypatch.delenv("OPENAI_ORG_ID", raising=False)
     monkeypatch.setattr(
         byok_client, "ensure_available",
@@ -856,7 +856,7 @@ def test_t3_reply_stream_agent_tool_calls_and_legacy_image_tool(monkeypatch):
 
     legacy_recorder = _Recorder()
     legacy_recorder.rounds = [_tool_round({"id": "img", "name": "generate_image", "arguments": {"prompt": "一只猫"}})]
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"t" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"t" * 32).decode())
     monkeypatch.setattr(byok_client.openai, "OpenAI", _fake_openai_constructor(legacy_recorder))
     config = _byok_config("dashscope", "qwen3.8-flash")
     legacy = byok_client.open_reply_stream(
@@ -876,7 +876,7 @@ def test_t3_reply_stream_agent_tool_calls_and_legacy_image_tool(monkeypatch):
 
 def test_t4_platform_domestic_agent_multistep_pairs_tool_calls(domestic, monkeypatch):
     h = domestic
-    monkeypatch.delenv("FIONA_CHAT_AGENT_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_CHAT_AGENT_MODEL", raising=False)
     web_queries = []
 
     def fake_web_search(query):
@@ -942,7 +942,7 @@ def test_t4_platform_domestic_agent_multistep_pairs_tool_calls(domestic, monkeyp
 def test_t4_platform_agent_model_env_override(domestic, monkeypatch):
     h = domestic
     _set_message(h, "帮我查一下北京天气")
-    monkeypatch.setenv("FIONA_CHAT_AGENT_MODEL", "qwen-agent-custom")
+    monkeypatch.setenv("CHLOE_CHAT_AGENT_MODEL", "qwen-agent-custom")
     h.queue(_final_round("好"))
     events = h.run()
     assert not any("error" in event for event in events if isinstance(event, dict))
@@ -1049,9 +1049,9 @@ def test_t4_list_studio_projects_guard_and_slim_owner_only_summary(domestic, mon
     from studio import store as studio_store
 
     h = domestic
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "dom-user,other-user")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "dom-user,other-user")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
     h.ctx.auth_method = "jwt"
     _set_message(h, "帮我列出我的短片工作室项目")
     owners_seen = []
@@ -1092,9 +1092,9 @@ def test_t4_list_studio_projects_direct_guard_denies_execution(domestic, monkeyp
     from studio import store as studio_store
 
     h2 = domestic
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "dom-user,other-user")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "dom-user,other-user")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
     h2.ctx.auth_method = "dev"
     _set_message(h2, "帮我列出我的短片工作室项目")
     denied_tools = [item["function"]["name"] for item in agent.domestic_tools_for_turn(h2.ctx, h2.state)]
@@ -1131,14 +1131,14 @@ def test_t4_draft_cards_are_free_and_do_not_create_paid_rows(client, domestic, m
         balance_before = db.execute(
             "SELECT strawberry_balance FROM users WHERE username=?", (user,),
         ).fetchone()[0]
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", user)
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", "1")
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", user)
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT_CARDS", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", user)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", user)
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT_CARDS", "1")
     h.ctx.byok_config = _byok_config("deepseek", "deepseek-flash")
     _set_message(h, "帮我准备建书草稿和讨论群任务卡")
     monkeypatch.setattr(
@@ -1238,7 +1238,7 @@ def test_t5_mirror_never_calls_agent_stream(domestic, monkeypatch):
 
 def test_t5_has_image_direct_domestic_stream_releases_lock_and_delegates_to_stream_image(domestic, monkeypatch):
     h = domestic
-    monkeypatch.setenv("FIONA_DOMESTIC_AGENT", "1")
+    monkeypatch.setenv("CHLOE_DOMESTIC_AGENT", "1")
     h.ctx.has_image = True
     h.ctx.image_base64 = "data:image/png;base64,AAAA"
     h.ctx.byok_config = _byok_config("deepseek", "deepseek-flash")
@@ -1509,8 +1509,8 @@ def _routing_ctx_state(*, request_mode="chat", crisis_level=None, byok_config=No
 
 
 def test_t7_routing_mutual_exclusion_and_conditions(monkeypatch):
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "1")
-    monkeypatch.setenv("FIONA_DOMESTIC_AGENT", "1")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "1")
+    monkeypatch.setenv("CHLOE_DOMESTIC_AGENT", "1")
     configs = [
         None,
         {"enabled": False, "provider": "anthropic"},
@@ -1545,11 +1545,11 @@ def test_t7_routing_mutual_exclusion_and_conditions(monkeypatch):
     ctx, state = _routing_ctx_state(byok_config={"enabled": False, "provider": "anthropic"})
     assert chat._claude_agent_enabled(ctx, state) is False
     assert chat._domestic_agent_enabled(ctx, state) is True
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     ctx, state = _routing_ctx_state(byok_config={"enabled": True, "provider": "anthropic"})
     assert chat._claude_agent_enabled(ctx, state) is False
     assert chat._domestic_agent_enabled(ctx, state) is False
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "1")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "1")
     ctx, state = _routing_ctx_state(has_image=True)
     assert chat._domestic_agent_enabled(ctx, state) is False
     ctx, state = _routing_ctx_state(has_image=True, byok_config={"enabled": True, "provider": "anthropic"})
@@ -1569,21 +1569,21 @@ def test_t7_routing_mutual_exclusion_and_conditions(monkeypatch):
 
 def test_t7_switch_default_invalid_warn_once_and_fallback(monkeypatch, caplog):
     monkeypatch.setattr(chat, "_DOMESTIC_AGENT_ENV_WARNED", False)
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     ctx, state = _routing_ctx_state()
-    monkeypatch.delenv("FIONA_DOMESTIC_AGENT", raising=False)
+    monkeypatch.delenv("CHLOE_DOMESTIC_AGENT", raising=False)
     assert chat._domestic_agent_enabled(ctx, state) is True
-    monkeypatch.setenv("FIONA_DOMESTIC_AGENT", "1")
+    monkeypatch.setenv("CHLOE_DOMESTIC_AGENT", "1")
     assert chat._domestic_agent_enabled(ctx, state) is True
-    monkeypatch.setenv("FIONA_DOMESTIC_AGENT", "0")
+    monkeypatch.setenv("CHLOE_DOMESTIC_AGENT", "0")
     assert chat._domestic_agent_enabled(ctx, state) is False
-    monkeypatch.setenv("FIONA_DOMESTIC_AGENT", "invalid-value")
+    monkeypatch.setenv("CHLOE_DOMESTIC_AGENT", "invalid-value")
     with caplog.at_level(logging.WARNING, logger="services.chat_service"):
         assert chat._domestic_agent_enabled(ctx, state) is True
         assert chat._domestic_agent_enabled(ctx, state) is True
     warnings = [
         record for record in caplog.records
-        if record.name == "services.chat_service" and "FIONA_DOMESTIC_AGENT" in record.getMessage()
+        if record.name == "services.chat_service" and "CHLOE_DOMESTIC_AGENT" in record.getMessage()
     ]
     assert len(warnings) == 1
     assert "按 1 处理" in warnings[0].getMessage()
@@ -1593,11 +1593,11 @@ def test_t7_conftest_default_env_and_chat_branch_order():
     import os
 
     conftest_text = (Path(__file__).resolve().parent / "conftest.py").read_text(encoding="utf-8")
-    assert 'os.environ.setdefault("FIONA_DOMESTIC_AGENT", "0")' in conftest_text
-    assert conftest_text.index('os.environ.setdefault("FIONA_CLAUDE_AGENT", "0")') < conftest_text.index(
-        'os.environ.setdefault("FIONA_DOMESTIC_AGENT", "0")'
-    ) < conftest_text.index('os.environ.setdefault("FIONA_NOVEL_CHAT", "0")')
-    assert os.environ.get("FIONA_DOMESTIC_AGENT") == "0"
+    assert 'os.environ.setdefault("CHLOE_DOMESTIC_AGENT", "0")' in conftest_text
+    assert conftest_text.index('os.environ.setdefault("CHLOE_CLAUDE_AGENT", "0")') < conftest_text.index(
+        'os.environ.setdefault("CHLOE_DOMESTIC_AGENT", "0")'
+    ) < conftest_text.index('os.environ.setdefault("CHLOE_NOVEL_CHAT", "0")')
+    assert os.environ.get("CHLOE_DOMESTIC_AGENT") == "0"
 
     service_source = (BACKEND / "services/chat_service.py").read_text(encoding="utf-8")
     branch = re.compile(
@@ -1626,10 +1626,10 @@ def test_t7_has_image_chat_e2e_calls_vision_and_bills_under_domestic_default(cli
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42Y"
         "AAAAASUVORK5CYII="
     )
-    monkeypatch.setenv("FIONA_DOMESTIC_AGENT", "1")
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "0")
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"i" * 32).decode())
-    monkeypatch.setenv("FIONA_CHAT_VISION_MODEL", "qwen3-vl-c1-test")
+    monkeypatch.setenv("CHLOE_DOMESTIC_AGENT", "1")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"i" * 32).decode())
+    monkeypatch.setenv("CHLOE_CHAT_VISION_MODEL", "qwen3-vl-c1-test")
     for name in FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
     captured = []

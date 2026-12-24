@@ -23,13 +23,13 @@ RESULT_URL = "https://offline.oss-accelerate.aliyuncs.com/result.mp4"
 def studio_db(tmp_path, monkeypatch):
     import database
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "studio.db"))
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "media"))
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_INFLIGHT_WAN", "3")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_INFLIGHT_SEEDANCE", "3")
-    monkeypatch.setenv("FIONA_STUDIO_POLL_TIMEOUT_MIN", "30")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "media"))
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_INFLIGHT_WAN", "3")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_INFLIGHT_SEEDANCE", "3")
+    monkeypatch.setenv("CHLOE_STUDIO_POLL_TIMEOUT_MIN", "30")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "offline-wan-key")
     monkeypatch.setenv("DASHSCOPE_WORKSPACE_ID", "offline-workspace")
     monkeypatch.setenv("ARK_API_KEY", "offline-ark-key")
@@ -120,7 +120,7 @@ def test_paid_attempt_never_repeats_and_reservation_follows_certainty(studio_db,
 
 
 def test_two_schedulers_obey_separate_provider_limits(studio_db, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_MAX_INFLIGHT_SEEDANCE", "2")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_INFLIGHT_SEEDANCE", "2")
     calls = []
 
     def handler(request):
@@ -221,7 +221,7 @@ def test_recovery_tolerates_database_before_schema_creation(tmp_path, monkeypatc
 
 
 def test_poll_intervals_timeout_and_manual_recheck_are_get_only(studio_db, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_POLL_TIMEOUT_MIN", "3")
+    monkeypatch.setenv("CHLOE_STUDIO_POLL_TIMEOUT_MIN", "3")
     clock = [datetime.now(timezone.utc)]
     calls = []
 
@@ -483,7 +483,7 @@ def test_disabled_scheduler_keeps_reservation_without_requests(studio_db, monkey
 
     async def scenario():
         job = await _job()
-        monkeypatch.setenv("FIONA_STUDIO", "0")
+        monkeypatch.setenv("CHLOE_STUDIO", "0")
         await StudioScheduler(transport=transport).tick()
         result = await store.get_job(job["id"])
         assert result["status"] == "queued" and result["reserved_cny"] == 1.5
@@ -563,7 +563,7 @@ def test_job_guard_logs_only_error_code_id_and_exception_type(caplog):
 def test_succeeded_without_result_url_stops_at_timeout_and_allows_manual_get(
     studio_db, monkeypatch, provider, initial_status,
 ):
-    monkeypatch.setenv("FIONA_STUDIO_POLL_TIMEOUT_MIN", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_POLL_TIMEOUT_MIN", "1")
     monkeypatch.setattr(storage, "probe_video", lambda path: {
         "width": 852, "height": 480, "duration_s": 5, "fps": 24, "has_audio": True,
     })

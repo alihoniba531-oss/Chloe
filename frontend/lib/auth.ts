@@ -1,7 +1,65 @@
 import { API_BASE as API } from "@/lib/config";
 
-const USER_KEY    = "fiona_user";
-const BALANCE_KEY = "fiona_balance";
+// BEGIN legacy storage migration compatibility
+// 仅用于一次性迁移老浏览器 localStorage：把旧版固定键与前缀键迁移到新的 chloe 键。
+const LEGACY_FIXED_KEYS: Record<string, string> = {
+  "fiona_user": "chloe_user",
+  "fiona_balance": "chloe_balance",
+  "fiona_image_model": "chloe_image_model",
+  "fiona_chat_model_rev": "chloe_chat_model_rev",
+};
+
+const LEGACY_PREFIX_MAP: Record<string, string> = {
+  "fiona.desk.v1:": "chloe.desk.v1:",
+  "fiona_conversation:": "chloe_conversation:",
+  "fiona_cost_hint_seen:": "chloe_cost_hint_seen:",
+  "fiona_local_watch_notifications:": "chloe_local_watch_notifications:",
+};
+
+let legacyStorageMigrated = false;
+
+export function migrateLegacyStorageKeys(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (typeof localStorage === "undefined") return;
+    const previouslyMigrated = legacyStorageMigrated;
+    legacyStorageMigrated = true;
+
+    const migrateEntry = (oldKey: string, newKey: string): void => {
+      const oldValue = localStorage.getItem(oldKey);
+      if (oldValue === null) return;
+      if (localStorage.getItem(newKey) === null) localStorage.setItem(newKey, oldValue);
+      localStorage.removeItem(oldKey);
+    };
+
+    for (const [oldKey, newKey] of Object.entries(LEGACY_FIXED_KEYS)) {
+      migrateEntry(oldKey, newKey);
+    }
+
+    const legacyPrefixKeys: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key === null) continue;
+      if (Object.keys(LEGACY_PREFIX_MAP).some(prefix => key.startsWith(prefix))) {
+        legacyPrefixKeys.push(key);
+      }
+    }
+    for (const oldKey of legacyPrefixKeys) {
+      const prefix = Object.keys(LEGACY_PREFIX_MAP).find(item => oldKey.startsWith(item));
+      if (!prefix) continue;
+      migrateEntry(oldKey, LEGACY_PREFIX_MAP[prefix] + oldKey.slice(prefix.length));
+    }
+    // 无参调用始终扫描当前 localStorage；该标记只记录迁移状态，不能作为提前返回条件，
+    // 确保测试替换 localStorage 后再次无参调用仍能迁移。
+    void previouslyMigrated;
+  } catch {
+    // 无痕模式或 localStorage 抛异常时跳过迁移，不影响页面继续使用。
+  }
+}
+// END legacy storage migration compatibility
+
+const USER_KEY    = "chloe_user";
+const BALANCE_KEY = "chloe_balance";
 let authRedirectStarted = false;
 let identityRecoveryAttempted = false;
 let identityRecovery: Promise<string> | null = null;
@@ -33,6 +91,7 @@ function redirectExpiredSession() {
 
 export function ensureAccountIdentity(): Promise<string> {
   if (typeof window === "undefined") return Promise.resolve("");
+  migrateLegacyStorageKeys();
   const stored = localStorage.getItem(USER_KEY) || "";
   if (stored) return Promise.resolve(stored);
   if (identityRecovery) return identityRecovery;
@@ -53,7 +112,7 @@ export function ensureAccountIdentity(): Promise<string> {
       if (username && !localStorage.getItem(USER_KEY) && !authRedirectStarted) {
         localStorage.setItem(USER_KEY, username);
         observedUsername = username;
-        window.dispatchEvent(new Event("fiona-user-changed"));
+        window.dispatchEvent(new Event("chloe-user-changed"));
       }
       return localStorage.getItem(USER_KEY) || "";
     })
@@ -67,6 +126,7 @@ export function ensureAccountIdentity(): Promise<string> {
 
 export function getUsername(): string {
   if (typeof window === "undefined") return "";
+  migrateLegacyStorageKeys();
   const username = localStorage.getItem(USER_KEY) || "";
   if (observedUsername && !username) {
     // Another tab removed the local identity. A previous successful recovery
@@ -82,6 +142,7 @@ export function getUsername(): string {
 
 export function getBalance(): number {
   if (typeof window === "undefined") return 0;
+  migrateLegacyStorageKeys();
   return parseInt(localStorage.getItem(BALANCE_KEY) || "0", 10);
 }
 
@@ -95,7 +156,7 @@ export function setAuth(username: string, balance: number) {
   // JWT 由后端写入 HttpOnly Cookie，前端 JavaScript 不再读取或持久化 token。
   // 通知监听者（TopBar 等）身份变了
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new Event("fiona-user-changed"));
+    window.dispatchEvent(new Event("chloe-user-changed"));
   }
 }
 
@@ -112,8 +173,8 @@ export function clearAuth() {
   localStorage.removeItem(BALANCE_KEY);
   // 清理由旧版本前端写入的非 HttpOnly cookie；新会话 Cookie 必须由后端
   // /auth/logout、/account 或 401 响应清除。
-  document.cookie = "fiona_token=; path=/; max-age=0";
-  window.dispatchEvent(new Event("fiona-user-changed"));
+  document.cookie = "chloe_token=; path=/; max-age=0";
+  window.dispatchEvent(new Event("chloe-user-changed"));
 }
 
 export function isLoggedIn(): boolean {
@@ -129,7 +190,7 @@ export async function apiFetch(
 ): Promise<Response> {
   const headers = new Headers(init.headers || {});
   if (typeof window !== "undefined" && process.env.NODE_ENV !== "production") {
-    // dev 兜底：未登录但 localStorage 里有 fiona_user，给后端走 DEV_MODE 通道
+    // dev 兜底：未登录但 localStorage 里有 chloe_user，给后端走 DEV_MODE 通道
     // HTTP header 值只能是 ISO-8859-1，中文用户名必须 encodeURIComponent；后端 unquote 还原
     const user = getUsername();
     if (user) headers.set("X-Dev-User", encodeURIComponent(user));

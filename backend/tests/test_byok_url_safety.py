@@ -28,7 +28,7 @@ def forbid_network(monkeypatch):
         monkeypatch.setattr(target, name, blocked)
     monkeypatch.setattr(httpcore2.SyncBackend, "connect_tcp", blocked)
     monkeypatch.setattr(httpcore2.SyncBackend, "connect_unix_socket", blocked)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"a" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"a" * 32).decode())
     for name in crypto.FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
     yield

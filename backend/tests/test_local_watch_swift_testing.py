@@ -8,7 +8,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-TEST_DIRECTORY = ROOT / "watcher-mac/Tests/FionaWatcherCoreTests"
+TEST_DIRECTORY = ROOT / "watcher-mac/Tests/ChloeWatcherCoreTests"
 FILES_AND_METHODS = {
     "test_local_watch_logic.swift": (
         "testTrimsAndCollapsesWhitespaceAndDropsNoise",
@@ -142,4 +142,4 @@ def test_every_swift_test_uses_the_clt_testing_framework_without_dependencies():
         assert "import Testing" in file.read_text(encoding="utf-8")
     package = (ROOT / "watcher-mac/Package.swift").read_text(encoding="utf-8")
     assert ".package(" not in package
-    assert '.testTarget(name: "FionaWatcherCoreTests", dependencies: ["FionaWatcherCore"])' in package
+    assert '.testTarget(name: "ChloeWatcherCoreTests", dependencies: ["ChloeWatcherCore"])' in package

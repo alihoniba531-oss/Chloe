@@ -22,7 +22,7 @@ def payload(chapters=3,mode='critique',automation='per_batch',batch=5):
 
 @pytest.fixture
 def workshop(client,monkeypatch):
-    monkeypatch.setenv('FIONA_NOVEL','1'); monkeypatch.setenv('FIONA_NOVEL_USERS',USER+',other')
+    monkeypatch.setenv('CHLOE_NOVEL','1'); monkeypatch.setenv('CHLOE_NOVEL_USERS',USER+',other')
     monkeypatch.setattr(limiter,'enabled',False)
     fake=FakeLLM()
     monkeypatch.setattr(runner,'router_factory',lambda store,username,novel_id,run_token: LLMRouter(store,dry_run=True,fake=fake))
@@ -96,11 +96,11 @@ def test_three_chapter_fake_e2e_and_per_chapter_gates(workshop):
 
 def test_gate_whitelist_inputs_catalog_and_health(workshop,monkeypatch):
     client,_=workshop
-    monkeypatch.setenv('FIONA_NOVEL','0'); assert client.get('/novels',headers=HEADERS).status_code==404
-    monkeypatch.setenv('FIONA_NOVEL','true'); assert client.get('/novels',headers=HEADERS).status_code==404
-    monkeypatch.setenv('FIONA_NOVEL','1'); monkeypatch.setenv('FIONA_NOVEL_USERS',''); assert client.get('/novels',headers=HEADERS).status_code==403
-    monkeypatch.setenv('FIONA_NOVEL_USERS','other'); assert client.get('/novels',headers=HEADERS).status_code==403
-    monkeypatch.setenv('FIONA_NOVEL_USERS',USER)
+    monkeypatch.setenv('CHLOE_NOVEL','0'); assert client.get('/novels',headers=HEADERS).status_code==404
+    monkeypatch.setenv('CHLOE_NOVEL','true'); assert client.get('/novels',headers=HEADERS).status_code==404
+    monkeypatch.setenv('CHLOE_NOVEL','1'); monkeypatch.setenv('CHLOE_NOVEL_USERS',''); assert client.get('/novels',headers=HEADERS).status_code==403
+    monkeypatch.setenv('CHLOE_NOVEL_USERS','other'); assert client.get('/novels',headers=HEADERS).status_code==403
+    monkeypatch.setenv('CHLOE_NOVEL_USERS',USER)
     cat=client.get('/novels/catalog',headers=HEADERS).json()
     assert len(cat['models'])==3 and 'system_prompt' not in json.dumps(cat)
     assert '自带 Claude' in cat['notice']

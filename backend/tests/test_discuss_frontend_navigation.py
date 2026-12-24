@@ -275,7 +275,7 @@ def test_page_discuss_close_message_checks_origin_and_source():
     for contract in (
         "event.origin !== window.location.origin",
         "event.source !== discussFrameRef.current?.contentWindow",
-        'event.data?.type !== "fiona-discuss-close"',
+        'event.data?.type !== "chloe-discuss-close"',
         'setDrawer(current => current === "discuss" ? null : current)',
         'focusVisibleDrawerTrigger("discuss-drawer")',
     ):

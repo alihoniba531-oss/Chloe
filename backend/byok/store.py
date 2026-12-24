@@ -95,7 +95,7 @@ async def get_public_status(username: str) -> dict | None:
         return result
     try:
         keys = [crypto.current_secret()]
-        for raw in os.getenv("FIONA_BYOK_SECRET_PREVIOUS", "").split(","):
+        for raw in os.getenv("CHLOE_BYOK_SECRET_PREVIOUS", "").split(","):
             if raw.strip():
                 try:
                     keys.append(crypto._decode_secret(raw.strip()))

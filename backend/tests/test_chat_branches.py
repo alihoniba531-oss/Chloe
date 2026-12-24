@@ -47,7 +47,7 @@ def test_chat_mirror_branch(client, dev_headers, monkeypatch):
 
 def test_chat_image_branch(client, dev_headers, monkeypatch):
     """带图片 → 走看图分支（直接用 QWEN_CLIENT，默认 qwen3.8-omni-flash）。"""
-    monkeypatch.delenv("FIONA_CHAT_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_CHAT_VISION_MODEL", raising=False)
     import services.chat_service as chat
     from _fakes import FakeStream
 

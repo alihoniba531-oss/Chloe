@@ -142,10 +142,10 @@ export function appendLocalWatchMessages(messages: Message[], alerts: LocalWatch
 }
 
 export function localWatchNotificationsEnabled(username: string): boolean {
-  try { return localStorage.getItem(`fiona_local_watch_notifications:${encodeURIComponent(username)}`) === "1"; }
+  try { return localStorage.getItem(`chloe_local_watch_notifications:${encodeURIComponent(username)}`) === "1"; }
   catch { return false; }
 }
 
 export function setLocalWatchNotifications(username: string, enabled: boolean): void {
-  localStorage.setItem(`fiona_local_watch_notifications:${encodeURIComponent(username)}`, enabled ? "1" : "0");
+  localStorage.setItem(`chloe_local_watch_notifications:${encodeURIComponent(username)}`, enabled ? "1" : "0");
 }

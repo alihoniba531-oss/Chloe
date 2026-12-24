@@ -23,9 +23,9 @@ def _args(tmp_path, *extra):
 def test_eval_plan_and_provider_read_configured_vision_model(runtime, monkeypatch, tmp_path, override):
     fake_brain, events = runtime
     if override is None:
-        monkeypatch.delenv("FIONA_STUDIO_VISION_MODEL", raising=False)
+        monkeypatch.delenv("CHLOE_STUDIO_VISION_MODEL", raising=False)
     else:
-        monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", override)
+        monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", override)
         monkeypatch.setenv(pricing.brain_price_env(override), json.dumps({"input": 1, "output": 10}))
     args = _args(tmp_path)
     model = get_settings().vision_model
@@ -48,7 +48,7 @@ def test_eval_reads_changed_vision_config_on_next_plan_and_provider(runtime, mon
     first_model = "qwen3-vl-first-r2"
     second_model = "qwen3-vl-second-r2"
     for model in (first_model, second_model):
-        monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", model)
+        monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", model)
         monkeypatch.setenv(pricing.brain_price_env(model), json.dumps({"input": 1, "output": 10}))
         plan, _totals, _cap = evaluation.build_plan(args, args.text)
         assert plan[-1]["model"] == get_settings().vision_model == model
@@ -57,14 +57,14 @@ def test_eval_reads_changed_vision_config_on_next_plan_and_provider(runtime, mon
 
 def test_missing_vision_price_rejects_quote_before_any_provider(runtime, monkeypatch, tmp_path, capsys):
     calls = []
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen3-vl-unpriced-r2")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen3-vl-unpriced-r2")
     monkeypatch.delenv(pricing.brain_price_env(get_settings().vision_model), raising=False)
     monkeypatch.setattr(evaluation, "_provider", lambda *args: calls.append(args))
     args = _args(tmp_path, "--providers", "deepseek")
     with pytest.raises(HTTPException) as caught:
         evaluation.build_plan(args, args.text)
     assert caught.value.status_code == 409 and "单价" in caught.value.detail
-    assert "FIONA_STUDIO_PRICE_" in caught.value.detail
+    assert "CHLOE_STUDIO_PRICE_" in caught.value.detail
     assert evaluation.main(["--text", args.text, "--image", str(args.image), "--providers", "deepseek",
         "--yes-spend", "100", "--output-dir", str(args.output_dir)]) == 1
     assert calls == [] and not args.output_dir.exists()
@@ -73,7 +73,7 @@ def test_missing_vision_price_rejects_quote_before_any_provider(runtime, monkeyp
 
 def test_missing_vision_price_defensively_prevents_provider_construction(runtime, monkeypatch, tmp_path):
     fake_brain, _events = runtime
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "qwen3-vl-unpriced-r2")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "qwen3-vl-unpriced-r2")
     monkeypatch.delenv(pricing.brain_price_env(get_settings().vision_model), raising=False)
     monkeypatch.setattr(fake_brain, "QwenProvider", lambda **kwargs: pytest.fail("unpriced model must not construct provider"))
     with pytest.raises(HTTPException) as caught:
@@ -82,7 +82,7 @@ def test_missing_vision_price_defensively_prevents_provider_construction(runtime
 
 
 def test_configured_vision_quote_without_authorization_makes_zero_requests(runtime, monkeypatch, tmp_path):
-    monkeypatch.delenv("FIONA_STUDIO_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_VISION_MODEL", raising=False)
     args = _args(tmp_path)
     monkeypatch.setattr(evaluation, "_provider", lambda *args: pytest.fail("quote must not construct provider"))
     assert evaluation.main(["--text", args.text, "--image", str(args.image), "--output-dir", str(args.output_dir)]) == 2
@@ -90,7 +90,7 @@ def test_configured_vision_quote_without_authorization_makes_zero_requests(runti
 
 
 def test_report_names_actual_vision_model_in_warning_and_attempt(runtime, monkeypatch, tmp_path):
-    monkeypatch.delenv("FIONA_STUDIO_VISION_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_VISION_MODEL", raising=False)
     args = _args(tmp_path, "--providers", "deepseek")
     plan, totals, cap = evaluation.build_plan(args, args.text)
     actual = get_settings().vision_model + "-snapshot"
@@ -119,10 +119,10 @@ def test_eval_pins_quoted_vision_model_when_environment_changes(runtime, monkeyp
     changed = "qwen3-vl-changed-r2"
     for model in (quoted, changed):
         monkeypatch.setenv(pricing.brain_price_env(model), json.dumps({"input": 1, "output": 10}))
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", quoted)
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", quoted)
     args = _args(tmp_path, "--providers", "deepseek")
     plan, _totals, _cap = evaluation.build_plan(args, args.text)
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", changed)
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", changed)
     result = asyncio.run(evaluation.evaluate(args, args.text, plan[-1:]))[0]
     assert len(events) == 1 and events[0]["model"] == quoted
     assert result["attempts"][0]["model"] == quoted
@@ -130,8 +130,8 @@ def test_eval_pins_quoted_vision_model_when_environment_changes(runtime, monkeyp
 
 
 def test_empty_vision_setting_uses_default_without_warning(runtime, monkeypatch, tmp_path, capsys):
-    monkeypatch.setenv("FIONA_STUDIO_VISION_MODEL", "")
+    monkeypatch.setenv("CHLOE_STUDIO_VISION_MODEL", "")
     args = _args(tmp_path, "--providers", "deepseek")
     plan, _totals, _cap = evaluation.build_plan(args, args.text)
     assert plan[-1]["model"] == get_settings().vision_model == "qwen3-vl-plus"
-    assert "FIONA_STUDIO_VISION_MODEL" not in capsys.readouterr().out
+    assert "CHLOE_STUDIO_VISION_MODEL" not in capsys.readouterr().out

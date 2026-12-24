@@ -32,7 +32,7 @@ def isolated(monkeypatch):
     from routers import local_watch as router
     from services import local_watch as service
 
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "1")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "1")
     for name in ("_windows", "_capture_states", "_recent_heartbeats", "_observation_rates", "_heartbeat_rates", "_authentication_failure_rates"):
         getattr(router, name, {}).clear()
     service._rule_locks.clear()

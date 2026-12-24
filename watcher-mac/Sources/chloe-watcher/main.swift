@@ -1,9 +1,9 @@
 import CoreGraphics
-import FionaWatcherCore
+import ChloeWatcherCore
 import Foundation
 
 @main
-struct FionaWatcherMain {
+struct ChloeWatcherMain {
     static func main() async {
         do {
             let arguments = Array(CommandLine.arguments.dropFirst())
@@ -23,7 +23,7 @@ struct FionaWatcherMain {
                 try outputJSON(["lines": OCRRecognizer.lines(in: image)])
             case "run":
                 var server = "http://127.0.0.1:8010"
-                var tokenFile = "~/.fiona/watcher.token"
+                var tokenFile = "~/.chloe/watcher.token"
                 var index = 1
                 while index < arguments.count {
                     guard index + 1 < arguments.count else { throw WatcherError.invalidArguments }

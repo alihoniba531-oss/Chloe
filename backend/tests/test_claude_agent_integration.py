@@ -30,7 +30,7 @@ def block_network():
 def lifecycle(monkeypatch, tmp_path):
     from byok import client as sdk_client
     import services.chat_service as chat
-    monkeypatch.setenv("FIONA_CLAUDE_AGENT", "1")
+    monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "1")
     monkeypatch.setenv("DEV_MODE", "0")
     monkeypatch.setattr(sdk_client, "ensure_available", lambda: None)
     monkeypatch.setattr(chat, "_BYOK_USERS", set())

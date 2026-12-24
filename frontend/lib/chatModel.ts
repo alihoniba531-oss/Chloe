@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/auth";
 import { API_BASE as API } from "@/lib/config";
 
-export const CHAT_MODEL_REV_KEY = "fiona_chat_model_rev";
+export const CHAT_MODEL_REV_KEY = "chloe_chat_model_rev";
 export const CLAUDE_EFFORTS = ["low", "medium", "high"] as const;
 export type ChatModelEffort = typeof CLAUDE_EFFORTS[number];
 export const CHAT_MODEL_EFFORT_LABELS: Record<ChatModelEffort, string> = { low: "低", medium: "中", high: "高" };

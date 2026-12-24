@@ -23,7 +23,7 @@ def configure_uploads(env_file: Path | None) -> Path:
     selected = select_dotenv_path(env_file, backend_dir=BACKEND_DIR)
     if selected is not None:
         load_dotenv(dotenv_path=selected, override=False)
-    return Path(os.environ.get("FIONA_UPLOADS_DIR") or BACKEND_DIR / "uploads").expanduser().resolve()
+    return Path(os.environ.get("CHLOE_UPLOADS_DIR") or BACKEND_DIR / "uploads").expanduser().resolve()
 
 
 def _eligible(path: Path) -> bool:
@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
             print("失败目录数：1")
             return 2
         # Configure before import: media reads its directory at import time.
-        os.environ["FIONA_UPLOADS_DIR"] = str(uploads)
+        os.environ["CHLOE_UPLOADS_DIR"] = str(uploads)
         from utils import media
 
         media.UPLOADS_DIR = str(uploads)

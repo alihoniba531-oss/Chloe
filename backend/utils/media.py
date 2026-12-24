@@ -17,7 +17,7 @@ from fastapi import HTTPException, UploadFile
 from PIL import Image, ImageOps
 
 # 本地开发默认写仓库内；生产可通过环境变量把可变数据移出只读代码目录。
-UPLOADS_DIR = os.getenv("FIONA_UPLOADS_DIR") or os.path.join(
+UPLOADS_DIR = os.getenv("CHLOE_UPLOADS_DIR") or os.path.join(
     os.path.dirname(os.path.dirname(__file__)), "uploads"
 )
 os.makedirs(UPLOADS_DIR, exist_ok=True)

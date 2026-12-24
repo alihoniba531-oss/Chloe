@@ -22,7 +22,7 @@ _loop_slots: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = W
 
 def _worker_count() -> int:
     try:
-        count = int(os.getenv("FIONA_SLOW_POOL_WORKERS", str(DEFAULT_SLOW_POOL_WORKERS)))
+        count = int(os.getenv("CHLOE_SLOW_POOL_WORKERS", str(DEFAULT_SLOW_POOL_WORKERS)))
     except ValueError:
         count = DEFAULT_SLOW_POOL_WORKERS
     return count if 1 <= count <= 128 else DEFAULT_SLOW_POOL_WORKERS
@@ -32,7 +32,7 @@ def _get_pool() -> ThreadPoolExecutor:
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ThreadPoolExecutor(max_workers=_worker_count(), thread_name_prefix="fiona-slow")
+            _pool = ThreadPoolExecutor(max_workers=_worker_count(), thread_name_prefix="chloe-slow")
         return _pool
 
 

@@ -11,7 +11,7 @@ import auth
 import database
 from studio import brain_jobs, pricing, spend, store
 
-PYTHON = "/Users/yangjing/Desktop/ai-workspace/Fiona/backend/.venv/bin/python"
+PYTHON = "/Users/yangjing/Desktop/ai-workspace/Chloe/backend/.venv/bin/python"
 
 
 def run(coro):
@@ -20,7 +20,7 @@ def run(coro):
 
 @pytest.fixture
 def owner(client, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "brain-author,brain-other")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "brain-author,brain-other")
     monkeypatch.setenv("DEV_MODE", "1")
     user = run(database.get_or_create_user("brain-author"))
     run(database.get_or_create_user("brain-other"))
@@ -92,7 +92,7 @@ def test_switch_group_owner_and_access(client, owner, options):
     assert client.get(url + "/jobs", headers=owner).json() == []
 
 
-@pytest.mark.parametrize("provider,setting", [("claude", "FIONA_STUDIO_BRAIN_MONTHLY_USD"), ("qwen", "FIONA_STUDIO_DAILY_CNY")])
+@pytest.mark.parametrize("provider,setting", [("claude", "CHLOE_STUDIO_BRAIN_MONTHLY_USD"), ("qwen", "CHLOE_STUDIO_DAILY_CNY")])
 def test_dev_mode_budget_blocks_before_jobs_or_requests(client, owner, options, monkeypatch, provider, setting):
     p = project(client, owner)
     client.patch(f"/studio/projects/{p['id']}", headers=owner, json={"brain_provider": provider})
@@ -109,7 +109,7 @@ def test_prices_cache_unknown_override_and_month_boundary(monkeypatch):
     assert cost == {"currency": "USD", "amount": .00170}
     with pytest.raises(Exception, match="409"):
         pricing.brain_price("claude-unknown")
-    monkeypatch.setenv("FIONA_STUDIO_PRICE_CLAUDE_UNKNOWN", '{"input":1,"output":2,"cache_read":0.1}')
+    monkeypatch.setenv("CHLOE_STUDIO_PRICE_CLAUDE_UNKNOWN", '{"input":1,"output":2,"cache_read":0.1}')
     assert pricing.estimate_brain("claude-unknown", 100, 200)["amount"] == .0005875
     assert spend.shanghai_month("2026-10-31T15:59:59+00:00") == "2026-10"
     assert spend.shanghai_month("2026-10-31T16:00:00+00:00") == "2026-11"
@@ -118,11 +118,11 @@ def test_prices_cache_unknown_override_and_month_boundary(monkeypatch):
 @pytest.mark.parametrize("value", ["0", "-1", "nan", "bad"])
 def test_monthly_setting_invalid_warns_once(monkeypatch, capsys, value):
     from studio import config
-    config._INVALID_SETTINGS_WARNED.discard("FIONA_STUDIO_BRAIN_MONTHLY_USD")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", value)
+    config._INVALID_SETTINGS_WARNED.discard("CHLOE_STUDIO_BRAIN_MONTHLY_USD")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", value)
     assert config.get_settings().brain_monthly_usd == 40
     assert config.get_settings().brain_monthly_usd == 40
-    assert capsys.readouterr().out.count("FIONA_STUDIO_BRAIN_MONTHLY_USD") == 1
+    assert capsys.readouterr().out.count("CHLOE_STUDIO_BRAIN_MONTHLY_USD") == 1
 
 
 def test_migration_only_adds_columns_and_preserves_old_check(tmp_path):

@@ -24,7 +24,7 @@ EXPECTED_PREFILTER = "画|绘|图|照片|相片|生成|出一张|来一张|风�
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "offline-planner-key")
     monkeypatch.delenv("ARK_API_KEY", raising=False)
 

@@ -11,7 +11,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-STATUS = ROOT / "watcher-mac/Sources/FionaWatcherCore/CaptureStatus.swift"
+STATUS = ROOT / "watcher-mac/Sources/ChloeWatcherCore/CaptureStatus.swift"
 
 
 @pytest.fixture(scope="module", autouse=True)

@@ -124,7 +124,7 @@ def test_embedded_shell_close_uses_native_dialog_guard_and_omits_navigation():
     assert probe(r"""
 let listener,sent=[];window.parent={postMessage:(message,origin)=>sent.push([message,origin])};window.addEventListener=(name,fn)=>{if(name==='keydown')listener=fn;};window.removeEventListener=()=>{};
 const embedded=mount(load('components/studio/StudioShell.tsx').default,{embedded:true,children:'工作室'});assert(!all(embedded.tree,n=>n.type?.name==='Framework').length);
-listener({key:'Escape',defaultPrevented:false,isComposing:false});assert.deepEqual(sent,[[{type:'fiona-studio-close'},'http://local.invalid']]);
+listener({key:'Escape',defaultPrevented:false,isComposing:false});assert.deepEqual(sent,[[{type:'chloe-studio-close'},'http://local.invalid']]);
 document.querySelector=()=>({});listener({key:'Escape'});assert.equal(sent.length,1);embedded.close();process.stdout.write('true');
 """) is True
 

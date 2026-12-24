@@ -24,7 +24,7 @@ if _selected_dotenv is not None:
         raise DotenvSelectionError(f"配置文件不存在或不可读：{_selected_dotenv}") from error
 # Legacy auth/llm imports also call load_dotenv at module scope. The selected
 # file is already loaded; disable those redundant reads (including a different
-# local .env when FIONA_ENV_FILE points at an isolated test or deployment file).
+# local .env when CHLOE_ENV_FILE points at an isolated test or deployment file).
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
 from fastapi import FastAPI, Request
@@ -56,7 +56,7 @@ if os.getenv("DEV_MODE", "0") == "1":
     import selectors as _selectors
     for _selector_name in ("EpollSelector", "PollSelector", "SelectSelector", "KqueueSelector", "DevpollSelector"):
         _selector_cls = getattr(_selectors, _selector_name, None)
-        if _selector_cls is None or getattr(_selector_cls, "_fiona_dev_select_clamped", False):
+        if _selector_cls is None or getattr(_selector_cls, "_chloe_dev_select_clamped", False):
             continue
         _orig_select = _selector_cls.select
         def _select_with_dev_timeout(self, timeout=None, _orig_select=_orig_select):
@@ -64,7 +64,7 @@ if os.getenv("DEV_MODE", "0") == "1":
                 timeout = 0.001
             return _orig_select(self, timeout)
         _selector_cls.select = _select_with_dev_timeout
-        _selector_cls._fiona_dev_select_clamped = True
+        _selector_cls._chloe_dev_select_clamped = True
 
 _UPLOAD_CLEANUP_INTERVAL_SECONDS = 15 * 60
 _UPLOAD_TEMP_MAX_AGE_SECONDS = 60 * 60
@@ -73,7 +73,7 @@ _HEALTH_TIMEOUT_SECONDS = 3.0
 
 def _default_pool_workers() -> int:
     try:
-        workers = int(os.getenv("FIONA_DEFAULT_POOL_WORKERS", "32"))
+        workers = int(os.getenv("CHLOE_DEFAULT_POOL_WORKERS", "32"))
     except ValueError:
         workers = 32
     return workers if 1 <= workers <= 256 else 32
@@ -121,7 +121,7 @@ async def _run_upload_cleanup_periodically() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     asyncio.get_running_loop().set_default_executor(
-        ThreadPoolExecutor(max_workers=_default_pool_workers(), thread_name_prefix="fiona-chat")
+        ThreadPoolExecutor(max_workers=_default_pool_workers(), thread_name_prefix="chloe-chat")
     )
     await asyncio.to_thread(_cleanup_stale_upload_temporaries)
     await init_db()
@@ -221,7 +221,7 @@ app.add_middleware(
 # ── 全局鉴权中间件 ────────────────────────────────────────────────
 # 默认所有 HTTP 请求都要鉴权，白名单放过；鉴权来源按优先级：
 #   1. Authorization: Bearer <jwt> 头        — 非浏览器客户端兼容入口
-#   2. cookie fiona_token=<jwt>              — Web、媒体和 WebSocket 的主入口
+#   2. cookie chloe_token=<jwt>              — Web、媒体和 WebSocket 的主入口
 #   3. X-Dev-User 头（仅 DEV_MODE=1）         — 本地切身份调试
 # WebSocket 握手不走 HTTP middleware，各 ws 端点用 ws_authenticate 单独鉴权。
 _AUTH_PUBLIC_PATHS = {
@@ -253,7 +253,7 @@ _PRIVATE_CHAT_PREFIXES = (
 _LEGACY_BARE_CHAT_IMAGE_NAME = re.compile(
     r"[0-9a-f]{32}\.(?:png|jpg|gif|webp)", re.IGNORECASE
 )
-_UPLOADS_AUTH_SCOPE_KEY = "_fiona_uploads_authorized_path"
+_UPLOADS_AUTH_SCOPE_KEY = "_chloe_uploads_authorized_path"
 
 
 def _request_route_path(request: Request) -> str:
@@ -386,7 +386,7 @@ async def require_auth(request: Request, call_next):
     if auth_header.startswith("Bearer "):
         user = await authenticate_token(auth_header[7:])
     if not user:
-        cookie_token = request.cookies.get("fiona_token")
+        cookie_token = request.cookies.get("chloe_token")
         if cookie_token:
             user = await authenticate_token(cookie_token)
     request.state.auth_method = "jwt" if user else None
@@ -409,7 +409,7 @@ async def require_auth(request: Request, call_next):
         chat_model_path = path.rstrip("/") in {"/chat-model", "/chat-model/test"}
         headers = {"Cache-Control": "private, no-store"} if chat_model_path else None
         response = JSONResponse({"detail": "未鉴权或鉴权失败"}, status_code=403 if chat_model_path else 401, headers=headers)
-        response.delete_cookie("fiona_token", path="/")
+        response.delete_cookie("chloe_token", path="/")
         return response
     # 把鉴权结果挂到 request.state，路由里 Depends(get_current_user) 直接读，避免重复解码。
     request.state.user = user
@@ -453,7 +453,7 @@ async def private_local_watch(request: Request, call_next):
     route_path = _request_route_path(request)
     if route_path == "/local-watch" or route_path.startswith("/local-watch/"):
         headers = {"Cache-Control": "private, no-store"}
-        if os.getenv("FIONA_LOCAL_WATCH", "1") == "0":
+        if os.getenv("CHLOE_LOCAL_WATCH", "1") == "0":
             return JSONResponse({"detail": "Not Found"}, status_code=404, headers=headers)
         response = await call_next(request)
         response.headers["Cache-Control"] = headers["Cache-Control"]

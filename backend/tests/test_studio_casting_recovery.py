@@ -18,14 +18,14 @@ from studio.scheduler import StudioScheduler
 def studio_db(tmp_path, monkeypatch):
     import database
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "recovery.db"))
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "media"))
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_INFLIGHT_WAN", "3")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_INFLIGHT_SEEDANCE", "3")
-    monkeypatch.setenv("FIONA_STUDIO_POLL_TIMEOUT_MIN", "30")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "media"))
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_INFLIGHT_WAN", "3")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_INFLIGHT_SEEDANCE", "3")
+    monkeypatch.setenv("CHLOE_STUDIO_POLL_TIMEOUT_MIN", "30")
 
     async def initialize():
         async with store.connection(transaction=True) as db:

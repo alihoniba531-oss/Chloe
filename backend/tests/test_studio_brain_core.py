@@ -309,7 +309,7 @@ def test_provider_availability_is_safe_and_unavailable_claude_has_no_fallback(mo
     monkeypatch.setattr(crypto, "availability", lambda: (False, "secret-error"))
     with pytest.raises(brain.BrainProviderError) as caught:
         asyncio.run(brain.get_provider("claude", "owner"))
-    assert caught.value.status == "rejected" and "FIONA_BYOK_SECRET" in caught.value.message
+    assert caught.value.status == "rejected" and "CHLOE_BYOK_SECRET" in caught.value.message
 
 
 @pytest.mark.parametrize("provider", ["claude", "qwen", "deepseek"])

@@ -16,18 +16,18 @@ from test_claude_agent_runtime import FakeStream, call, harness, message, run
 USER = "agent-user"
 OUTSIDER = "discuss-outsider"
 DISCUSS_ENV = (
-    "FIONA_DISCUSS",
-    "FIONA_DISCUSS_USERS",
-    "FIONA_DISCUSS_CHAT",
-    "FIONA_DISCUSS_CHAT_CARDS",
+    "CHLOE_DISCUSS",
+    "CHLOE_DISCUSS_USERS",
+    "CHLOE_DISCUSS_CHAT",
+    "CHLOE_DISCUSS_CHAT_CARDS",
 )
 # 同一组合直接断言常量对象时，小说与写歌都必须关着。
 OTHER_ENV = (
-    "FIONA_NOVEL_CHAT",
-    "FIONA_NOVEL",
-    "FIONA_NOVEL_USERS",
-    "FIONA_SONG_AGENT",
-    "FIONA_SONG_USERS",
+    "CHLOE_NOVEL_CHAT",
+    "CHLOE_NOVEL",
+    "CHLOE_NOVEL_USERS",
+    "CHLOE_SONG_AGENT",
+    "CHLOE_SONG_USERS",
 )
 # 合法任务卡参数；讨论群关着时 draft_discuss_task 不在本轮工具里。
 TASK_ARGS = {
@@ -41,28 +41,28 @@ FINAL_TEXT = "这是一轮正常文字回复。"
 OFF_COMBOS = [
     pytest.param(
         {
-            "FIONA_DISCUSS": "1",
-            "FIONA_DISCUSS_USERS": USER,
-            "FIONA_DISCUSS_CHAT": "0",
-            "FIONA_DISCUSS_CHAT_CARDS": "1",
+            "CHLOE_DISCUSS": "1",
+            "CHLOE_DISCUSS_USERS": USER,
+            "CHLOE_DISCUSS_CHAT": "0",
+            "CHLOE_DISCUSS_CHAT_CARDS": "1",
         },
         id="chat-0-cards-1-whitelisted",
     ),
     pytest.param(
         {
-            "FIONA_DISCUSS": "1",
-            "FIONA_DISCUSS_USERS": OUTSIDER,
-            "FIONA_DISCUSS_CHAT": "1",
-            "FIONA_DISCUSS_CHAT_CARDS": "1",
+            "CHLOE_DISCUSS": "1",
+            "CHLOE_DISCUSS_USERS": OUTSIDER,
+            "CHLOE_DISCUSS_CHAT": "1",
+            "CHLOE_DISCUSS_CHAT_CARDS": "1",
         },
         id="outside-whitelist",
     ),
     pytest.param(
         {
-            "FIONA_DISCUSS": "0",
-            "FIONA_DISCUSS_USERS": USER,
-            "FIONA_DISCUSS_CHAT": "1",
-            "FIONA_DISCUSS_CHAT_CARDS": "1",
+            "CHLOE_DISCUSS": "0",
+            "CHLOE_DISCUSS_USERS": USER,
+            "CHLOE_DISCUSS_CHAT": "1",
+            "CHLOE_DISCUSS_CHAT_CARDS": "1",
         },
         id="discuss-0",
     ),
@@ -127,7 +127,7 @@ def test_discuss_off_turn_matches_all_variables_absent(harness, monkeypatch, com
     monkeypatch.setattr(agent, "beijing_now", lambda: datetime(2026, 11, 16, 9, 30))
     h = harness
 
-    # 对照轮：FIONA_DISCUSS / USERS / CHAT / CHAT_CARDS 四个都不存在。
+    # 对照轮：CHLOE_DISCUSS / USERS / CHAT / CHAT_CARDS 四个都不存在。
     _reset_turn(h)
     baseline_events = _run_round(h)
     baseline = {

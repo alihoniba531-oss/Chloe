@@ -38,12 +38,12 @@ def _expected_item_amount(model: str, input_chars: int, task: str) -> float:
 
 
 def _make_quote_owner(client, monkeypatch, owner="x7-quote-owner"):
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", owner)
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_DEFAULT", "deepseek")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", owner)
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_DEFAULT", "deepseek")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-deepseek-key")
     monkeypatch.setattr(crypto, "availability", lambda: (False, "offline"))
     run(database.get_or_create_user(owner))
@@ -54,7 +54,7 @@ def _make_quote_owner(client, monkeypatch, owner="x7-quote-owner"):
 
 @pytest.mark.parametrize("model", ["deepseek-flash", "deepseek-v4-pro"])
 def test_configured_model_is_used_by_provider_and_options(monkeypatch, model):
-    monkeypatch.setenv("FIONA_STUDIO_DEEPSEEK_MODEL", model)
+    monkeypatch.setenv("CHLOE_STUDIO_DEEPSEEK_MODEL", model)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-deepseek-key")
     monkeypatch.setattr(crypto, "availability", lambda: (False, "offline"))
 
@@ -68,7 +68,7 @@ def test_configured_model_is_used_by_provider_and_options(monkeypatch, model):
 
 
 def test_default_deepseek_model_is_flash(monkeypatch):
-    monkeypatch.delenv("FIONA_STUDIO_DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_DEEPSEEK_MODEL", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-deepseek-key")
     monkeypatch.setattr(crypto, "availability", lambda: (False, "offline"))
 
@@ -81,15 +81,15 @@ def test_default_deepseek_model_is_flash(monkeypatch):
 
 def test_invalid_deepseek_model_warns_and_falls_back(monkeypatch):
     warnings = []
-    monkeypatch.setenv("FIONA_STUDIO_DEEPSEEK_MODEL", "deepseek-chat")
+    monkeypatch.setenv("CHLOE_STUDIO_DEEPSEEK_MODEL", "deepseek-chat")
     monkeypatch.setattr(config, "_warn", lambda name: warnings.append(name))
 
     assert config.get_settings().deepseek_model == "deepseek-flash"
-    assert warnings == ["FIONA_STUDIO_DEEPSEEK_MODEL"]
+    assert warnings == ["CHLOE_STUDIO_DEEPSEEK_MODEL"]
 
 
 def test_flash_price_can_be_overridden(monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_PRICE_DEEPSEEK_FLASH",
+    monkeypatch.setenv("CHLOE_STUDIO_PRICE_DEEPSEEK_FLASH",
                        '{"input":1,"output":4,"cache_read":0.02}')
     price = pricing.brain_price("deepseek-flash")
     assert price["currency"] == "CNY"
@@ -100,11 +100,11 @@ def test_flash_price_can_be_overridden(monkeypatch):
 
 def test_run_brain_deepseek_posts_default_flash_model(client, monkeypatch):
     owner = "x7-run-owner"
-    monkeypatch.delenv("FIONA_STUDIO_DEEPSEEK_MODEL", raising=False)
+    monkeypatch.delenv("CHLOE_STUDIO_DEEPSEEK_MODEL", raising=False)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "offline-deepseek-key")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
     monkeypatch.setattr(crypto, "availability", lambda: (False, "offline"))
     run(database.get_or_create_user(owner))
 
@@ -147,12 +147,12 @@ def test_quote_prices_director_and_review_with_configured_model(client, monkeypa
     scene = "面包房夜班。叶岚把钥匙放在操作台，周默说今晚他来收店。"
     tags = _quote_tags()
 
-    monkeypatch.setenv("FIONA_STUDIO_DEEPSEEK_MODEL", "deepseek-flash")
+    monkeypatch.setenv("CHLOE_STUDIO_DEEPSEEK_MODEL", "deepseek-flash")
     flash_quote = run(kb_trial.quote(project["id"], owner, scene, tags, 15, "wan",
                                     ["with_kb", "without_kb"]))
     flash_items = run(_quote_items(flash_quote["id"]))
 
-    monkeypatch.setenv("FIONA_STUDIO_DEEPSEEK_MODEL", "deepseek-v4-pro")
+    monkeypatch.setenv("CHLOE_STUDIO_DEEPSEEK_MODEL", "deepseek-v4-pro")
     pro_quote = run(kb_trial.quote(project["id"], owner, scene, tags, 15, "wan",
                                   ["with_kb", "without_kb"]))
     pro_items = run(_quote_items(pro_quote["id"]))

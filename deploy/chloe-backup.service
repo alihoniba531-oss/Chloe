@@ -1,0 +1,15 @@
+[Unit]
+Description=Chloe online database and uploads backup
+
+[Service]
+Type=oneshot
+User=chloe
+Group=chloe
+EnvironmentFile=/etc/chloe/chloe.env
+ExecStart=/opt/chloe/deploy/chloe-backup.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/chloe /var/backups/chloe

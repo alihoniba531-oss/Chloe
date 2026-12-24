@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 _NOMINATIM = "https://nominatim.openstreetmap.org/search"
 _OSRM = "https://router.project-osrm.org/route/v1/driving"
-_UA = "fiona-assistant/0.1 (chat-app)"
+_UA = "chloe-assistant/0.1 (chat-app)"
 
 
 def _geocode(addr: str):

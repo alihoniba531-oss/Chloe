@@ -12,7 +12,7 @@ export function proxy(req: NextRequest) {
   if (SKIP_AUTH) return NextResponse.next();
 
   const { pathname } = req.nextUrl;
-  const token = req.cookies.get("fiona_token")?.value;
+  const token = req.cookies.get("chloe_token")?.value;
   const isPublic = PUBLIC_PATHS.some(
     (p) => pathname === p || pathname.startsWith(p + "/"),
   );

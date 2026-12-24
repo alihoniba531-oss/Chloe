@@ -27,9 +27,9 @@ def sql(query, args=()):
 
 @pytest.fixture
 def project(client, monkeypatch):
-    monkeypatch.setenv('FIONA_STUDIO', '1')
-    monkeypatch.setenv('FIONA_STUDIO_OWNERS', 'owner,other')
-    monkeypatch.setenv('FIONA_STUDIO_REQUIRE_JWT', '1')
+    monkeypatch.setenv('CHLOE_STUDIO', '1')
+    monkeypatch.setenv('CHLOE_STUDIO_OWNERS', 'owner,other')
+    monkeypatch.setenv('CHLOE_STUDIO_REQUIRE_JWT', '1')
     from auth import create_token
     from database import get_or_create_user
     auths = {}

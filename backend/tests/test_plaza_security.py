@@ -9,7 +9,7 @@ def test_pseudonyms_are_stable_keyed_and_namespace_separated():
     post_id = anonymous_id("alice", "plaza-author")
     assert post_id == anonymous_id("alice", "plaza-author")
     assert post_id != anonymous_id("alice", "community-interest")
-    assert post_id != hashlib.md5(b"fiona_plaza_alice").hexdigest()[:12]
+    assert post_id != hashlib.md5(b"chloe_plaza_alice").hexdigest()[:12]
 
 
 def test_plaza_read_routes_are_really_public(client):

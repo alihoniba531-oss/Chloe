@@ -46,7 +46,7 @@ async def prepare(monkeypatch, tmp_path, *, balance=10000, budget=500, status="r
                   models=None, avatar=False, max_rounds=2):
     monkeypatch.setenv("DEV_MODE", "0")
     monkeypatch.setenv("STRAWBERRY_DAILY_REFILL", "0")
-    monkeypatch.delenv("FIONA_DISCUSS_PRICE_JSON", raising=False)
+    monkeypatch.delenv("CHLOE_DISCUSS_PRICE_JSON", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / f"discuss-billing-{status}.db"))
     await database.init_db()
     await database.get_or_create_user(USER)
@@ -549,7 +549,7 @@ def test_byok_self_steps_are_free(monkeypatch, tmp_path):
     async def scenario():
         models = {"host": "byok:self", "critic": "byok:self", "writer": "byok:self",
                   "acceptor": "byok:self", "market": "byok:self", "competitor": "byok:self"}
-        monkeypatch.setenv("FIONA_DISCUSS_SEARCH_STRAWBERRIES", "0")
+        monkeypatch.setenv("CHLOE_DISCUSS_SEARCH_STRAWBERRIES", "0")
         group_id, _fake = await run_paid_flow(monkeypatch, tmp_path, models=models)
         group, balance, steps = await snapshot(group_id)
         assert group["status"] == "done"
@@ -584,12 +584,12 @@ def test_price_override_and_invalid_fallback(monkeypatch, caplog):
         "deepseek:deepseek-flash": {"input": 1.0, "output": 2.0},
         "ark:doubao-seed-2-1-pro-260915": {"input": 3.0, "output": 6.0},
     }
-    monkeypatch.setenv("FIONA_DISCUSS_PRICE_JSON", json.dumps(prices))
+    monkeypatch.setenv("CHLOE_DISCUSS_PRICE_JSON", json.dumps(prices))
     assert discuss_billing.get_prices() == prices
     assert calculate_cost(QWEN, 1000, 1000,
                           prices=discuss_billing.get_prices()) == 6
 
-    monkeypatch.setenv("FIONA_DISCUSS_PRICE_JSON", '{"bad": true, "secret": "NO_ECHO"}')
+    monkeypatch.setenv("CHLOE_DISCUSS_PRICE_JSON", '{"bad": true, "secret": "NO_ECHO"}')
     assert discuss_billing.get_prices() == discuss_billing.DEFAULT_PRICES
     assert discuss_billing.get_prices() == discuss_billing.DEFAULT_PRICES
     assert len(caplog.records) == 1
@@ -667,7 +667,7 @@ def test_search_fixed_fee_respects_budget_without_reserving(monkeypatch, tmp_pat
 def test_search_budget_pause_via_runner(monkeypatch, tmp_path):
     """T9/B5：搜索固定预扣超预算时，runner 落 paused/budget，全程余额不动。"""
     async def scenario():
-        monkeypatch.setenv("FIONA_DISCUSS_SEARCH_STRAWBERRIES", "2")
+        monkeypatch.setenv("CHLOE_DISCUSS_SEARCH_STRAWBERRIES", "2")
         free_models = {role: "byok:self" for role in (
             "host", "critic", "writer", "acceptor", "market", "competitor")}
         group_id = await prepare(monkeypatch, tmp_path, balance=10000, budget=1,
@@ -750,7 +750,7 @@ def test_cancel_after_search_reservation_refunds_all_precharges(monkeypatch, tmp
     杀死「取消任务时不退还预扣」的变异。
     """
     async def scenario():
-        monkeypatch.setenv("FIONA_DISCUSS_SEARCH_STRAWBERRIES", "2")
+        monkeypatch.setenv("CHLOE_DISCUSS_SEARCH_STRAWBERRIES", "2")
         group_id = await prepare(monkeypatch, tmp_path, balance=10000, budget=500,
                                  status="planning")
         fake_results(monkeypatch, FakeLLM(passing_script()))

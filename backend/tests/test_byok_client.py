@@ -65,7 +65,7 @@ def forbid_network(monkeypatch, request):
                     return blocked()
                 return _original(self, request)
             monkeypatch.setattr(module.HTTPTransport, "handle_request", handle)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"a" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"a" * 32).decode())
     for name in crypto.FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
     yield
@@ -318,7 +318,7 @@ def test_polluted_environment_blocks_constructor(monkeypatch, name):
 
 @pytest.mark.parametrize("raw,expected", [("0", 8), ("65", 8), ("1", 1), ("64", 64), ("NaN", 8)])
 def test_max_stream_settings_are_read_each_call(monkeypatch, raw, expected):
-    monkeypatch.setenv("FIONA_BYOK_MAX_STREAMS", raw)
+    monkeypatch.setenv("CHLOE_BYOK_MAX_STREAMS", raw)
     assert client.max_streams() == expected
 
 
@@ -363,7 +363,7 @@ def test_custom_constructor_failure_closes_http_client(monkeypatch):
 
 @pytest.mark.parametrize("raw,expected", [("9", 120), ("241", 120), ("NaN", 120), ("inf", 120), ("10", 10), ("240", 240), ("", 120)])
 def test_total_seconds_settings_are_read_each_call(monkeypatch, raw, expected):
-    monkeypatch.setenv("FIONA_BYOK_TOTAL_SECONDS", raw)
+    monkeypatch.setenv("CHLOE_BYOK_TOTAL_SECONDS", raw)
     assert client.total_seconds() == expected
 
 

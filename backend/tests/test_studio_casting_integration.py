@@ -312,13 +312,13 @@ def casting(client, monkeypatch, tmp_path):
     import database
     from auth import create_token
 
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner,other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner,other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
     # 占位密钥：假传输下不出网，只为让适配器通过配置校验。
     monkeypatch.setenv("ARK_API_KEY", "offline-ark-key")
     monkeypatch.setenv("DASHSCOPE_API_KEY", "offline-dashscope-key")
@@ -352,7 +352,7 @@ def casting(client, monkeypatch, tmp_path):
     monkeypatch.setattr(brain, "provider_options", available)
 
     return {"client": client, "headers": accounts, "calls": calls, "gates": gates,
-            "studio_dir": Path(os.environ["FIONA_STUDIO_DIR"]).resolve()}
+            "studio_dir": Path(os.environ["CHLOE_STUDIO_DIR"]).resolve()}
 
 
 def auth(casting, name="owner"):

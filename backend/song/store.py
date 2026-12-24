@@ -347,7 +347,7 @@ async def list_versions(project_id, limit=10) -> list[dict]:
 
 
 async def queue_song_cleanup(db, paths) -> list[str]:
-    """把相对 ``FIONA_SONG_DIR`` 的路径登记进清理队列；不 commit。"""
+    """把相对 ``CHLOE_SONG_DIR`` 的路径登记进清理队列；不 commit。"""
     unique = list(dict.fromkeys(
         path for path in (paths or []) if isinstance(path, str) and path
     ))

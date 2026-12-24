@@ -139,7 +139,7 @@ function load(file) {
   }, mod);
   return mod.exports;
 }
-const store = new Map([['fiona.desk.v1:fixture-user', JSON.stringify({ open: true, novelId: A, stage: CHAPTER_STAGE ? 'chapters' : 'episodes' })]]);
+const store = new Map([['chloe.desk.v1:fixture-user', JSON.stringify({ open: true, novelId: A, stage: CHAPTER_STAGE ? 'chapters' : 'episodes' })]]);
 global.window = { localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: t => clearTimeout(t), addEventListener() {}, removeEventListener() {}, innerWidth: 1440, setTimeout, clearTimeout };
 global.HTMLElement = class HTMLElement {};
 global.document = { activeElement: null, hidden: false, addEventListener() {}, removeEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
@@ -384,7 +384,7 @@ function find(tree, name) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stage = LOCK || CONFLICT ? 'episodes' : 'chapters';
-const store = new Map([['fiona.desk.v1:fixture-user', JSON.stringify({ open: true, novelId: A, stage })]]);
+const store = new Map([['chloe.desk.v1:fixture-user', JSON.stringify({ open: true, novelId: A, stage })]]);
 global.window = { localStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) }, requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: t => clearTimeout(t), addEventListener() {}, removeEventListener() {}, innerWidth: 1280, setTimeout, clearTimeout };
 afterRender = tree => {
   const frame = find(tree, 'DeskFrame');

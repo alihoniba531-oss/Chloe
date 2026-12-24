@@ -16,8 +16,8 @@ BOOK = 'p2-complete-book'
 
 @pytest.fixture
 def complete_book(client, monkeypatch):
-    monkeypatch.setenv('FIONA_NOVEL', '1')
-    monkeypatch.setenv('FIONA_NOVEL_USERS', USER + ',' + OTHER)
+    monkeypatch.setenv('CHLOE_NOVEL', '1')
+    monkeypatch.setenv('CHLOE_NOVEL_USERS', USER + ',' + OTHER)
     compass = {
         'title': '六十章档案', 'logline': '修复师寻找六十封信的来处。',
         'theme': '记忆与选择', 'core_conflict': '真相与承诺',
@@ -136,7 +136,7 @@ def test_complete_read_does_not_reveal_another_accounts_book(complete_book, endp
 @pytest.mark.parametrize('endpoint', ['bible', 'notes'])
 def test_complete_read_is_hidden_when_workshop_is_disabled(complete_book, monkeypatch, endpoint):
     client, _, _ = complete_book
-    monkeypatch.setenv('FIONA_NOVEL', '0')
+    monkeypatch.setenv('CHLOE_NOVEL', '0')
     response = client.get(f'/novels/{BOOK}/{endpoint}', headers=HEADERS)
     assert response.status_code == 404
 
@@ -144,7 +144,7 @@ def test_complete_read_is_hidden_when_workshop_is_disabled(complete_book, monkey
 @pytest.mark.parametrize('endpoint', ['bible', 'notes'])
 def test_complete_read_requires_the_workshop_whitelist(complete_book, monkeypatch, endpoint):
     client, _, _ = complete_book
-    monkeypatch.setenv('FIONA_NOVEL_USERS', OTHER)
+    monkeypatch.setenv('CHLOE_NOVEL_USERS', OTHER)
     response = client.get(f'/novels/{BOOK}/{endpoint}', headers=HEADERS)
     assert response.status_code == 403
     assert response.json()['detail'] == '小说工坊暂未对该账号开放'

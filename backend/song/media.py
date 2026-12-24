@@ -4,7 +4,7 @@
 安全边界：
 - 只接受 https 且主机名属于火山结果域名的 AudioUrl；
 - 下载使用独立 httpx 客户端：不跟随重定向、不使用环境代理、不携带任何凭据；
-- 临时文件只落在 ``FIONA_SONG_DIR``，所有路径 ``resolve()`` 后必须仍在根目录内；
+- 临时文件只落在 ``CHLOE_SONG_DIR``，所有路径 ``resolve()`` 后必须仍在根目录内；
 - 对外只抛 ``MediaError(code)``，文案只含错误码，不含 URL、本地路径或上游正文。
 
 除 ``MediaError`` 外，``download_and_store`` 返回
@@ -56,7 +56,7 @@ class MediaError(Exception):
 
 # ---------------------------------------------------------------- 根目录与路径
 def song_root(create: bool = False) -> Path:
-    """返回写歌音频根目录（调用时读取 ``FIONA_SONG_DIR``）。"""
+    """返回写歌音频根目录（调用时读取 ``CHLOE_SONG_DIR``）。"""
     root = Path(config.song_dir())
     if create:
         root.mkdir(parents=True, exist_ok=True)

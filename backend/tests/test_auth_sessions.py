@@ -11,13 +11,13 @@ def test_logout_revokes_captured_cookie(client):
     asyncio.run(database.create_invite("SESSION1", "session_user"))
     login = client.post("/auth/redeem-invite", json={"code": "SESSION1"})
     assert login.status_code == 200
-    old_token = client.cookies.get("fiona_token")
+    old_token = client.cookies.get("chloe_token")
     assert old_token
     assert client.get("/profile").status_code == 200
 
     logout = client.post("/auth/logout")
     assert logout.status_code == 200
-    client.cookies.set("fiona_token", old_token)
+    client.cookies.set("chloe_token", old_token)
     assert client.get("/profile").status_code == 401
 
 
@@ -28,11 +28,11 @@ def test_invite_can_be_revoked_and_rotated(client):
     assert asyncio.run(database.rotate_invite("OLDINV1", "NEWINV1")) is True
     assert client.post("/auth/redeem-invite", json={"code": "OLDINV1"}).status_code == 401
     assert client.post("/auth/redeem-invite", json={"code": "NEWINV1"}).status_code == 200
-    captured_token = client.cookies.get("fiona_token")
+    captured_token = client.cookies.get("chloe_token")
 
     assert asyncio.run(database.revoke_invite("NEWINV1")) is True
     assert client.post("/auth/redeem-invite", json={"code": "NEWINV1"}).status_code == 401
-    client.cookies.set("fiona_token", captured_token)
+    client.cookies.set("chloe_token", captured_token)
     assert client.get("/profile").status_code == 401
 
 

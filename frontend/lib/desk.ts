@@ -79,7 +79,7 @@ export function deskAskPrefix(target: { title: string | null; chapter?: number; 
 }
 
 export function deskPrefsKey(username: string): string {
-  return "fiona.desk.v1:" + username;
+  return "chloe.desk.v1:" + username;
 }
 
 export function parseDeskPrefs(raw: string | null): DeskPrefs {

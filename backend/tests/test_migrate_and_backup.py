@@ -14,15 +14,15 @@ import pytest
 
 
 BACKEND = Path(__file__).resolve().parents[1]
-BACKUP_SCRIPT = BACKEND.parent / "deploy" / "fiona-backup.sh"
+BACKUP_SCRIPT = BACKEND.parent / "deploy" / "chloe-backup.sh"
 SQLITE_CLI = shutil.which("sqlite3")
 PRIVATE_TEXT = "private-message-content-should-not-be-printed"
 
 
 def _environment(**updates):
     env = os.environ.copy()
-    env.pop("FIONA_ENV_FILE", None)
-    env.pop("FIONA_DB_PATH", None)
+    env.pop("CHLOE_ENV_FILE", None)
+    env.pop("CHLOE_DB_PATH", None)
     env["PYTHON_DOTENV_DISABLED"] = "1"
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     env.update(updates)
@@ -99,10 +99,10 @@ def test_migration_explicit_db_wins_over_service_config_and_process_env(tmp_path
     _legacy_db(selected).close()
     ignored = tmp_path / "ignored.db"
     service_config = tmp_path / "service-config.txt"
-    service_config.write_text(f"FIONA_DB_PATH={ignored}\n", encoding="utf-8")
+    service_config.write_text(f"CHLOE_DB_PATH={ignored}\n", encoding="utf-8")
     result = _run_migration(
         "--env-file", service_config, "--db", selected, "--in-place",
-        env=_environment(FIONA_DB_PATH=str(tmp_path / "process.db")),
+        env=_environment(CHLOE_DB_PATH=str(tmp_path / "process.db")),
     )
     assert result.returncode == 0, result.stderr
     assert not ignored.exists()
@@ -118,14 +118,14 @@ def test_migration_supports_service_config(tmp_path, monkeypatch, capsys):
     selected = tmp_path / "selected.db"
     _legacy_db(selected).close()
     config = tmp_path / "service-config.txt"
-    config.write_text(f"FIONA_DB_PATH={selected}\n", encoding="utf-8")
+    config.write_text(f"CHLOE_DB_PATH={selected}\n", encoding="utf-8")
     def configure_explicit_file(env_file, *, init_db):
         # 只在明确的测试配置读取期间启用 dotenv，数据库模块导入继续禁用它。
         with monkeypatch.context() as local:
             local.delenv("PYTHON_DOTENV_DISABLED", raising=False)
             return admin_env.configure_database(env_file, init_db=init_db)
 
-    monkeypatch.delenv("FIONA_DB_PATH", raising=False)
+    monkeypatch.delenv("CHLOE_DB_PATH", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(selected))
     monkeypatch.setattr(migrate, "configure_database", configure_explicit_file)
     assert migrate.main(["--env-file", str(config)]) == 0
@@ -247,14 +247,14 @@ def test_online_backup_wal_integrity_uploads_permissions_and_retention(tmp_path)
     (nested_uploads / ".upload_hidden").write_bytes(PRIVATE_TEXT.encode())
     backups = tmp_path / "backup 'copies'"
     backups.mkdir()
-    old_db = backups / "fiona-db-old.sqlite3"
-    old_media = backups / "fiona-uploads-old.tar.gz"
-    retained = backups / "fiona-db-recent.sqlite3"
+    old_db = backups / "chloe-db-old.sqlite3"
+    old_media = backups / "chloe-uploads-old.tar.gz"
+    retained = backups / "chloe-db-recent.sqlite3"
     unrelated = backups / "unrelated.txt"
     nested_backups = backups / "long-term"
     nested_backups.mkdir()
-    nested_db = nested_backups / "fiona-db-old.sqlite3"
-    nested_media = nested_backups / "fiona-uploads-old.tar.gz"
+    nested_db = nested_backups / "chloe-db-old.sqlite3"
+    nested_media = nested_backups / "chloe-uploads-old.tar.gz"
     for path in (old_db, old_media, retained, unrelated, nested_db, nested_media):
         path.write_bytes(b"old backup")
     old_time = time.time() - 20 * 86400
@@ -265,18 +265,18 @@ def test_online_backup_wal_integrity_uploads_permissions_and_retention(tmp_path)
         result = subprocess.run(
             ["sh", str(BACKUP_SCRIPT)], capture_output=True, text=True, check=False,
             env=_environment(
-                FIONA_DB_PATH=str(source), FIONA_UPLOADS_DIR=str(uploads),
-                FIONA_BACKUP_DIR=str(backups), FIONA_BACKUP_RETENTION_DAYS="14",
+                CHLOE_DB_PATH=str(source), CHLOE_UPLOADS_DIR=str(uploads),
+                CHLOE_BACKUP_DIR=str(backups), CHLOE_BACKUP_RETENTION_DAYS="14",
             ),
         )
         assert result.returncode == 0, result.stderr
         assert not old_db.exists() and not old_media.exists()
         assert retained.exists() and unrelated.exists()
         assert nested_db.exists() and nested_media.exists()
-        copied = [path for path in backups.glob("fiona-db-*.sqlite3") if path != retained]
-        archives = list(backups.glob("fiona-uploads-*.tar.gz"))
+        copied = [path for path in backups.glob("chloe-db-*.sqlite3") if path != retained]
+        archives = list(backups.glob("chloe-uploads-*.tar.gz"))
         assert len(copied) == len(archives) == 1
-        assert copied[0].stem.removeprefix("fiona-db-") == archives[0].name.removeprefix("fiona-uploads-").removesuffix(".tar.gz")
+        assert copied[0].stem.removeprefix("chloe-db-") == archives[0].name.removeprefix("chloe-uploads-").removesuffix(".tar.gz")
         with sqlite3.connect(copied[0]) as backup:
             assert backup.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert backup.execute("SELECT COUNT(*) FROM messages").fetchone() == db.execute("SELECT COUNT(*) FROM messages").fetchone()
@@ -287,7 +287,7 @@ def test_online_backup_wal_integrity_uploads_permissions_and_retention(tmp_path)
             assert stat.S_IMODE(path.stat().st_mode) == 0o600
         owners_after = {path.name: path.stat().st_uid for path in tmp_path.glob(source.name + "*")}
         assert owners_after == owners_before
-        assert not list(backups.glob(".fiona-*"))
+        assert not list(backups.glob(".chloe-*"))
     finally:
         db.close()
 
@@ -306,14 +306,14 @@ def test_backup_tar_exit_one_preserves_verified_database(tmp_path, archive_creat
     stub = commands / "tar"
     real_tar = shutil.which("tar")
     assert real_tar is not None
-    invocation = '"$FIONA_TEST_REAL_TAR" "$@"\n' if archive_created else ""
+    invocation = '"$CHLOE_TEST_REAL_TAR" "$@"\n' if archive_created else ""
     stub.write_text("#!/bin/sh\n" + invocation + "exit 1\n", encoding="utf-8")
     stub.chmod(0o700)
     result = subprocess.run(
         ["sh", str(BACKUP_SCRIPT)], capture_output=True, text=True, check=False,
         env=_environment(
-            FIONA_DB_PATH=str(source), FIONA_UPLOADS_DIR=str(uploads),
-            FIONA_BACKUP_DIR=str(backups), FIONA_TEST_REAL_TAR=real_tar,
+            CHLOE_DB_PATH=str(source), CHLOE_UPLOADS_DIR=str(uploads),
+            CHLOE_BACKUP_DIR=str(backups), CHLOE_TEST_REAL_TAR=real_tar,
             PATH=str(commands) + os.pathsep + os.environ["PATH"],
         ),
     )
@@ -321,14 +321,14 @@ def test_backup_tar_exit_one_preserves_verified_database(tmp_path, archive_creat
     assert "数据库快照已保存" in result.stderr
     assert "媒体备份可能不完整" in result.stderr
     assert "备份以失败状态结束" in result.stderr
-    copied = list(backups.glob("fiona-db-*.sqlite3"))
+    copied = list(backups.glob("chloe-db-*.sqlite3"))
     assert len(copied) == 1
     with sqlite3.connect(copied[0]) as backup:
         assert backup.execute("PRAGMA integrity_check").fetchone() == ("ok",)
         assert backup.execute("SELECT COUNT(*) FROM messages").fetchone() == (1,)
     assert stat.S_IMODE(copied[0].stat().st_mode) == 0o600
-    assert len(list(backups.glob("fiona-uploads-*.tar.gz"))) == int(archive_created)
-    assert not list(backups.glob(".fiona-*"))
+    assert len(list(backups.glob("chloe-uploads-*.tar.gz"))) == int(archive_created)
+    assert not list(backups.glob(".chloe-*"))
 
 
 @pytest.mark.skipif(SQLITE_CLI is None, reason="没有 sqlite3 命令，无法运行备份失败集成测试")
@@ -354,22 +354,22 @@ def test_backup_failure_returns_nonzero_and_cleans_partial_outputs(tmp_path, fai
     result = subprocess.run(
         ["sh", str(BACKUP_SCRIPT)], capture_output=True, text=True, check=False,
         env=_environment(
-            FIONA_DB_PATH=str(source), FIONA_UPLOADS_DIR=str(uploads),
-            FIONA_BACKUP_DIR=str(backups),
-            FIONA_BACKUP_RETENTION_DAYS="invalid" if failure == "retention" else "14",
+            CHLOE_DB_PATH=str(source), CHLOE_UPLOADS_DIR=str(uploads),
+            CHLOE_BACKUP_DIR=str(backups),
+            CHLOE_BACKUP_RETENTION_DAYS="invalid" if failure == "retention" else "14",
             **extra,
         ),
     )
     assert result.returncode != 0
-    assert not list(backups.glob("fiona-*"))
-    assert not list(backups.glob(".fiona-*"))
+    assert not list(backups.glob("chloe-*"))
+    assert not list(backups.glob(".chloe-*"))
 
 
 def test_backup_timer_beijing_persistent_and_service_account():
-    service = (BACKUP_SCRIPT.parent / "fiona-backup.service").read_text(encoding="utf-8")
-    timer = (BACKUP_SCRIPT.parent / "fiona-backup.timer").read_text(encoding="utf-8")
+    service = (BACKUP_SCRIPT.parent / "chloe-backup.service").read_text(encoding="utf-8")
+    timer = (BACKUP_SCRIPT.parent / "chloe-backup.timer").read_text(encoding="utf-8")
     assert "Type=oneshot" in service
-    assert "User=fiona" in service and "Group=fiona" in service
+    assert "User=chloe" in service and "Group=chloe" in service
     assert "UMask=0077" in service
     assert "OnCalendar=*-*-* 04:00:00 Asia/Shanghai" in timer
     assert "Persistent=true" in timer

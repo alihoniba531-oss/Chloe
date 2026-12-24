@@ -204,7 +204,7 @@ def test_latest_rearchive_and_earlier_edit_does_not_call_models(monkeypatch, tmp
 
 def test_global_slot_queue_and_user_delete_cancels_worker(monkeypatch, tmp_path):
     async def scenario():
-        monkeypatch.setenv("FIONA_NOVEL_MAX_RUNNING", "3")
+        monkeypatch.setenv("CHLOE_NOVEL_MAX_RUNNING", "3")
         entered = []
         release = asyncio.Event()
         async def blocking(call, index):

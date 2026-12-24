@@ -30,7 +30,7 @@ from .media_errors import MediaCallError
 GENERATION_URL = "https://ark.cn-beijing.volces.com/api/v3/images/generations"
 DEFAULT_MODEL = "doubao-seedream-5-5-261028"
 MODEL_ENV = "SEEDREAM_IMAGE_MODEL"
-STUDIO_MODEL_ENV = "FIONA_STUDIO_SEEDREAM_MODEL"
+STUDIO_MODEL_ENV = "CHLOE_STUDIO_SEEDREAM_MODEL"
 API_KEY_ENV = "ARK_API_KEY"
 
 # POST 单次总超时，与 image_generation.py 的 _TIMEOUT_SECONDS 一致。

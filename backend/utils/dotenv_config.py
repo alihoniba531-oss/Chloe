@@ -12,11 +12,11 @@ def select_dotenv_path(
     env_file: str | Path | None = None, *, backend_dir: Path | None = None,
 ) -> Path | None:
     """Return a readable dotenv, or None when the optional default is absent."""
-    explicit = env_file is not None or "FIONA_ENV_FILE" in os.environ
+    explicit = env_file is not None or "CHLOE_ENV_FILE" in os.environ
     if env_file is not None:
         raw = str(env_file)
-    elif "FIONA_ENV_FILE" in os.environ:
-        raw = os.environ["FIONA_ENV_FILE"]
+    elif "CHLOE_ENV_FILE" in os.environ:
+        raw = os.environ["CHLOE_ENV_FILE"]
     else:
         # Tests deliberately disable dotenv while importing backend modules.
         # Do not even inspect the real default file in that mode.
@@ -25,7 +25,7 @@ def select_dotenv_path(
         raw = str((backend_dir or Path(__file__).resolve().parents[1]) / ".env")
 
     if not raw.strip():
-        raise DotenvSelectionError("配置文件不存在或不可读：FIONA_ENV_FILE 为空")
+        raise DotenvSelectionError("配置文件不存在或不可读：CHLOE_ENV_FILE 为空")
     try:
         selected = Path(raw).expanduser().resolve()
         exists = selected.exists()

@@ -159,7 +159,7 @@
   "result_hosts": [
     "dashscope-a717.oss-accelerate.aliyuncs.com"
   ],
-  "media_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/9eabadf9a4174cd0aad05dcb985c2e7e.mp4",
+  "media_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/9eabadf9a4174cd0aad05dcb985c2e7e.mp4",
   "media_bytes": 3167023,
   "ffprobe": {
     "available": true,
@@ -293,7 +293,7 @@
         }
       ],
       "format": {
-        "filename": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/9eabadf9a4174cd0aad05dcb985c2e7e.mp4",
+        "filename": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/9eabadf9a4174cd0aad05dcb985c2e7e.mp4",
         "nb_streams": 2,
         "nb_programs": 0,
         "nb_stream_groups": 0,
@@ -325,5 +325,5 @@
   "status": "succeeded",
   "exit_code": 0,
   "elapsed_s": 82.784707,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/wan-20261016-131032.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/wan-20261016-131032.json"
 }

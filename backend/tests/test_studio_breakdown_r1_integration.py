@@ -72,9 +72,9 @@ def test_ordinary_store_queries_do_not_dispatch_worker_for_each_read(pipeline, m
 
 
 @pytest.mark.parametrize('setting,totals,expected', [
-    ('FIONA_STUDIO_MAX_QUOTE_CNY', {'CNY': Decimal('1.23456789')}, '超过单次报价上限 ¥1.0000，超出 ¥0.2346'),
-    ('FIONA_STUDIO_DAILY_CNY', {'CNY': Decimal('1.23456789')}, '今日额度不足，剩余额度 ¥1.0000，还差 ¥0.2346'),
-    ('FIONA_STUDIO_BRAIN_MONTHLY_USD', {'USD': Decimal('1.23456789')}, 'Claude 本月额度不足，剩余额度 $1.0000，还差 $0.2346'),
+    ('CHLOE_STUDIO_MAX_QUOTE_CNY', {'CNY': Decimal('1.23456789')}, '超过单次报价上限 ¥1.0000，超出 ¥0.2346'),
+    ('CHLOE_STUDIO_DAILY_CNY', {'CNY': Decimal('1.23456789')}, '今日额度不足，剩余额度 ¥1.0000，还差 ¥0.2346'),
+    ('CHLOE_STUDIO_BRAIN_MONTHLY_USD', {'USD': Decimal('1.23456789')}, 'Claude 本月额度不足，剩余额度 $1.0000，还差 $0.2346'),
 ])
 def test_director_budget_messages_use_four_decimal_places(pipeline, monkeypatch, setting, totals, expected):
     monkeypatch.setenv(setting, '1')

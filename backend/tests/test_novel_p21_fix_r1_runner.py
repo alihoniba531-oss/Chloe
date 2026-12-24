@@ -102,8 +102,8 @@ class Workshop:
 @pytest.fixture
 def workshop(client, monkeypatch):
     monkeypatch.setenv("DEV_MODE", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", USER)
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", USER)
     monkeypatch.setattr(limiter, "enabled", False)
 
     async def forbidden(*args, **kwargs):

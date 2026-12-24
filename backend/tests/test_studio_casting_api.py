@@ -35,13 +35,13 @@ def casting(client, monkeypatch, tmp_path):
     import database
     from auth import create_token
 
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "owner,other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "owner,other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
 
     accounts = {}
     for username in ("owner", "other", "outsider"):
@@ -445,13 +445,13 @@ def test_sheets_quote_respects_single_and_daily_caps(casting, monkeypatch):
     project, bibles = sheets_ready(casting)
     body = {"items": [{"item_id": item_id(casting, project, bibles[0]), "versions": 4}]}
 
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "1")
     response = client.post(f"/studio/projects/{project['id']}/casting/sheets/quote",
                            json=body, headers=auth(casting))
     assert response.status_code == 409 and "单次报价上限" in response.json()["detail"]
 
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "1")
     response = client.post(f"/studio/projects/{project['id']}/casting/sheets/quote",
                            json=body, headers=auth(casting))
     assert response.status_code == 409 and "额度不足" in response.json()["detail"]
@@ -606,7 +606,7 @@ def test_start_sheets_revalidates_and_keeps_quote_open(casting, monkeypatch):
     assert run(rows("SELECT id FROM studio_jobs WHERE kind='image'")) == []
 
     capped_quote = quote_sheets(casting, project, [{"item_id": second, "versions": 1}]).json()
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "0.1")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "0.1")
     response = start_sheets(casting, project, capped_quote["id"])
     assert response.status_code == 409 and "额度" in response.json()["detail"]
     assert run(rows("SELECT status FROM studio_quotes WHERE id=?",
@@ -614,7 +614,7 @@ def test_start_sheets_revalidates_and_keeps_quote_open(casting, monkeypatch):
     assert run(rows("SELECT id FROM studio_jobs WHERE kind='image'")) == []
 
     # 额度恢复后同一张报价仍可确认（没有被烧掉）。
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
     response = start_sheets(casting, project, capped_quote["id"])
     assert response.status_code == 200
     assert len(run(rows("SELECT id FROM studio_jobs WHERE kind='image'"))) == 1

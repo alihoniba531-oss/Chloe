@@ -293,7 +293,7 @@ async def test_missing_ffmpeg_raises(monkeypatch):
 @pytest.fixture
 def studio_root(monkeypatch, tmp_path):
     root = tmp_path / "studio"
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(root))
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(root))
     return root
 
 

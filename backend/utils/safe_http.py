@@ -33,7 +33,7 @@ _SENSITIVE_HEADERS = {"authorization", "cookie", "host", "proxy-authorization"}
 # DNS work can remain stuck in the OS resolver after the caller's deadline.
 # Leave headroom so a few such lookups cannot queue every other user's fetch.
 DNS_RESOLVER_WORKERS = 32
-_resolver_pool = ThreadPoolExecutor(max_workers=DNS_RESOLVER_WORKERS, thread_name_prefix="fiona-dns")
+_resolver_pool = ThreadPoolExecutor(max_workers=DNS_RESOLVER_WORKERS, thread_name_prefix="chloe-dns")
 
 
 class UnsafeUrlError(ValueError):
@@ -84,19 +84,19 @@ class PublicHttpResponse:
 class _DeadlineHTTPPool(urllib3.HTTPConnectionPool):
     def _new_conn(self):
         connection = super()._new_conn()
-        self._fiona_active_connection = connection
+        self._chloe_active_connection = connection
         return connection
 
 
 class _DeadlineHTTPSPool(urllib3.HTTPSConnectionPool):
     def _new_conn(self):
         connection = super()._new_conn()
-        self._fiona_active_connection = connection
+        self._chloe_active_connection = connection
         return connection
 
 
 def _abort_pool_socket(pool: Any) -> None:
-    connection = getattr(pool, "_fiona_active_connection", None)
+    connection = getattr(pool, "_chloe_active_connection", None)
     sock = getattr(connection, "sock", None)
     if sock is not None:
         try:
@@ -267,7 +267,7 @@ def _open_pinned(
     # socket even if response headers (or compressed bytes) drip continuously.
     timer = Timer(timeout, _abort_pool_socket, args=(pool,))
     timer.daemon = True
-    pool._fiona_deadline_timer = timer
+    pool._chloe_deadline_timer = timer
     timer.start()
     try:
         response = pool.urlopen(
@@ -377,7 +377,7 @@ def _request_once(
                 close()
             raw.release_conn()
         if pool is not None:
-            timer = getattr(pool, "_fiona_deadline_timer", None)
+            timer = getattr(pool, "_chloe_deadline_timer", None)
             if timer is not None:
                 timer.cancel()
             pool.close()

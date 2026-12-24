@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import FionaWatcherCore
+@testable import ChloeWatcherCore
 
 struct LocalWatchCaptureStatusTests {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)

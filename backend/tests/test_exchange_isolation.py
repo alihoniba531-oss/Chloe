@@ -17,7 +17,7 @@ from test_safe_http_deadline import local_fetch_server  # noqa: F401
 def small_default_executor(monkeypatch):
     from rate_limit import limiter
 
-    monkeypatch.setenv("FIONA_DEFAULT_POOL_WORKERS", "4")
+    monkeypatch.setenv("CHLOE_DEFAULT_POOL_WORKERS", "4")
     monkeypatch.setattr(limiter, "enabled", False)
 
 
@@ -44,7 +44,7 @@ def test_eight_exchanges_and_eight_drip_cards_leave_chat_responsive(
     import services.exchange_service as service
     from utils.slow_pool import run_slow
 
-    legacy = os.getenv("FIONA_T3_LEGACY_REPRO") == "1"
+    legacy = os.getenv("CHLOE_T3_LEGACY_REPRO") == "1"
     started = Event()
     fetch_started = Event()
     lock = Lock()
@@ -423,7 +423,7 @@ def test_execute_intent_uses_slow_pool_when_default_pool_is_full(client, monkeyp
     """The ordinary /chat tool path must use its actual run_slow wiring."""
     import services.chat_service as chat
 
-    legacy = os.getenv("FIONA_T3_LEGACY_TOOL_REPRO") == "1"
+    legacy = os.getenv("CHLOE_T3_LEGACY_TOOL_REPRO") == "1"
     if legacy:
         # Opt-in positive control: only the execute_intent call-site reverts to
         # the default executor; production source stays untouched.

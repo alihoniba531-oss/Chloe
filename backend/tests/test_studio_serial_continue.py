@@ -107,8 +107,8 @@ def plan_output(inputs):
 
 @pytest.fixture
 def serial(workshop, monkeypatch, request):
-    for name, value in {'FIONA_STUDIO_DAILY_CNY': '1000', 'FIONA_STUDIO_MAX_QUOTE_CNY': '100',
-                        'FIONA_STUDIO_BRAIN_MONTHLY_USD': '100'}.items():
+    for name, value in {'CHLOE_STUDIO_DAILY_CNY': '1000', 'CHLOE_STUDIO_MAX_QUOTE_CNY': '100',
+                        'CHLOE_STUDIO_BRAIN_MONTHLY_USD': '100'}.items():
         monkeypatch.setenv(name, value)
     options = getattr(request, 'param', None) or {}
     client, auth, state = workshop
@@ -580,7 +580,7 @@ def test_continue_start_rejects_exhausted_budget(serial, monkeypatch):
     quote = run(breakdown.continue_quote(serial.pid, OWNER))
     baseline = counts_of(bid)
     # 报价时额度充足；确认前把全工作室日额度压到不足以覆盖这笔报价。
-    monkeypatch.setenv('FIONA_STUDIO_DAILY_CNY', '0.0001')
+    monkeypatch.setenv('CHLOE_STUDIO_DAILY_CNY', '0.0001')
     with pytest.raises(HTTPException) as error:
         run(breakdown.continue_start(serial.pid, OWNER, quote['id']))
     assert error.value.status_code == 409

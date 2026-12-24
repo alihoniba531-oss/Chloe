@@ -819,12 +819,12 @@ def test_generated_images_require_owner_in_dev_and_production(client, monkeypatc
 
     assert client.get(url).status_code == 401
     assert client.get(url, headers={"Authorization": f"Bearer {other_cookie}"}).status_code == 404
-    owner = client.get(url, headers={"Cookie": f"fiona_token={owner_cookie}"})
+    owner = client.get(url, headers={"Cookie": f"chloe_token={owner_cookie}"})
     assert owner.status_code == 200
     assert owner.content == _png_bytes()
     assert owner.headers["cache-control"] == "private, no-store"
     assert client.head(url, headers={"Authorization": f"Bearer {owner_cookie}"}).status_code == 200
-    download = client.get(url + "?download=1", headers={"Cookie": f"fiona_token={owner_cookie}"})
+    download = client.get(url + "?download=1", headers={"Cookie": f"chloe_token={owner_cookie}"})
     assert download.content == owner.content
     assert download.headers["content-disposition"] == "attachment; filename*=UTF-8''" + filename
     assert client.get(url + "?download=1", headers={"Authorization": f"Bearer {other_cookie}"}).status_code == 404

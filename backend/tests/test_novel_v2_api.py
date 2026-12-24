@@ -29,8 +29,8 @@ def run(operation):
 
 @pytest.fixture
 def workshop(client,monkeypatch):
-    monkeypatch.setenv('FIONA_NOVEL','1')
-    monkeypatch.setenv('FIONA_NOVEL_USERS',USER+',other')
+    monkeypatch.setenv('CHLOE_NOVEL','1')
+    monkeypatch.setenv('CHLOE_NOVEL_USERS',USER+',other')
     monkeypatch.setattr(limiter,'enabled',False)
     fake=FakeLLM()
     monkeypatch.setattr(runner,'router_factory',lambda store,username,novel_id,run_token:

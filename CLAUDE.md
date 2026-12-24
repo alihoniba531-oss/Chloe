@@ -1,10 +1,10 @@
-# Fiona / Chloe 开发上下文
+# Chloe / Chloe 开发上下文
 
 个人 AI 分身与创作工作台：独立分身与持久私有会话、分身互聊、小说工坊、讨论群、短片工作室（WO1–WO3e）和写歌智能体均已落地，用于作者自用与受控范围内测。个人一键启动：`scripts/start-solo.sh`（`--dry-run` / `--print-env` 只打印非敏感开关与命令）。完整说明见 `README.md`，数据流见 `docs/ARCHITECTURE.md`，路线与已知局限见 `PLAN.md`，部署与备份见 `docs/DEPLOYMENT.md`。
 
 ## 当前架构
 
-- 后端 FastAPI + SQLite `fiona.db`（`backend/main.py`、`backend/run.py` 监听 `127.0.0.1:8000`）；前端 Next.js 16.5.3 App Router + React 19（端口 3000）；桌面 Tauri 2 Windows 壳。原线上服务已于 2026-09-25 关闭，当前无在线部署。
+- 后端 FastAPI + SQLite `chloe.db`（`backend/main.py`、`backend/run.py` 监听 `127.0.0.1:8000`）；前端 Next.js 16.5.3 App Router + React 19（端口 3000）；桌面 Tauri 2 Windows 壳。原线上服务已于 2026-09-25 关闭，当前无在线部署。
 - 模型：聊天走 DashScope/Qwen；工具生图默认 Seedream 5.0 Flash，面板生图/修图默认 Qwen Image 3.0（可选 Seedream）；天气走阿里云百炼高德地图 MCP。路由与计费见 `docs/ARCHITECTURE.md`。
 - 数据：SQLite、`backend/uploads/`、`backend/song_data/`、`backend/studio_data/`、`backend/.env` 均为本机状态，不进 Git。
 
@@ -26,18 +26,18 @@
 
 `backend/.env.example` 是配置模板，完整说明见 `docs/DEPLOYMENT.md`；多数开关调用时读取，非法值回落默认并只告警一次。
 
-- 基础：生产必须 `DEV_MODE=0`、真实 `DASHSCOPE_API_KEY` 与强 `JWT_SECRET`；`DEV_MODE=1` 且 socket 对端为回环地址才开放测试登录与 `X-Dev-User`；`FIONA_DB_PATH`、`FIONA_UPLOADS_DIR`、`FIONA_TRUSTED_PROXIES`、`STRAWBERRY_DAILY_REFILL`；单域名不设 `NEXT_PUBLIC_API_BASE`。
-- 天气：`FIONA_AMAP_ENABLED`（默认 1，字面 `0` 关闭）、`FIONA_AMAP_TIMEOUT_SECONDS`（默认 8，1–30）；MCP 端点不可覆盖。
-- 每日上限：官方体验 3、热点展开 `FIONA_DAILY_HOT_EXPANDS` 30、卡片详情 `FIONA_DAILY_CARD_DETAILS` 30、ASR `FIONA_DAILY_ASR` 300、天气 `FIONA_DAILY_WEATHER` 30、自带模型聊天 `FIONA_DAILY_BYOK_CHATS` 200、测试连接 `FIONA_DAILY_BYOK_TESTS` 20、成功读小说 `FIONA_DAILY_NOVEL_READS` 60；开发模式或关闭限流器跳过。
-- 聊天与 BYOK：`FIONA_CLAUDE_AGENT`（1）、`FIONA_CLAUDE_AGENT_TOTAL_SECONDS`（240，60–290）、`FIONA_CHAT_IMAGE_TOOL`（1）、`FIONA_CHAT_VISION_MODEL`；`FIONA_BYOK_SECRET`（单独保管的 url-safe base64 32 字节；旧密钥 `FIONA_BYOK_SECRET_PREVIOUS` 仅解密）、`FIONA_BYOK_MAX_STREAMS`（8，1–64）、`FIONA_BYOK_TOTAL_SECONDS`（120，10–240）；缺失/非法密钥或十一项污染环境变量（含 `ANTHROPIC_CUSTOM_HEADERS`）使 BYOK 不可用，清单见部署手册。
-- 监控与小说：`FIONA_LOCAL_WATCH`（1）、`FIONA_DAILY_WATCH_JUDGE`（500）；`FIONA_NOVEL`、`FIONA_NOVEL_USERS`、`FIONA_NOVEL_MAX_RUNNING`（3）、`FIONA_DAILY_NOVEL_CHAPTERS`（30）、`FIONA_NOVEL_PRICE_JSON`；聊天入口 `FIONA_NOVEL_CHAT`、`FIONA_NOVEL_CHAT_CREATE`、`FIONA_NOVEL_CHAT_FEEDBACK` 默认关闭（字面 `1` 开启）。
-- 写歌：`FIONA_SONG_AGENT`（0，字面 `1` 开启）、`FIONA_SONG_USERS`、`FIONA_SONG_STRAWBERRIES`（30，1–500）、`FIONA_DAILY_SONGS`（10，1–100）、`FIONA_SONG_MAX_INFLIGHT`（2，1–5）、`FIONA_SONG_DIR`、`FIONA_SONG_EXPLICIT_WATERMARK`（1）、`FIONA_AIGC_PRODUCER`（`Fiona`）、`VOLC_MUSIC_ACCESS_KEY`/`VOLC_MUSIC_SECRET_KEY`（缺一返回 409「写歌服务未配置」）。
-- 讨论群：`FIONA_DISCUSS`（0）、`FIONA_DISCUSS_USERS`、`FIONA_DISCUSS_MAX_RUNNING`（2）、`FIONA_DAILY_DISCUSS_GROUPS`（5）、`FIONA_DISCUSS_SEARCH_STRAWBERRIES`（2）、`FIONA_DISCUSS_PRICE_JSON`；`FIONA_DISCUSS_CHAT`、`FIONA_DISCUSS_CHAT_CARDS` 默认关闭。
-- 工作室：`FIONA_STUDIO`、`FIONA_STUDIO_OWNERS`、`FIONA_STUDIO_REQUIRE_JWT`、`FIONA_STUDIO_DIR`、`FIONA_STUDIO_MAX_QUOTE_CNY`、`FIONA_STUDIO_DAILY_CNY`、`FIONA_STUDIO_BRAIN_MONTHLY_USD`、`FIONA_STUDIO_BRAIN_DEFAULT`、`FIONA_STUDIO_DEEPSEEK_MODEL`、`FIONA_STUDIO_VISION_MODEL`、`FIONA_STUDIO_MAX_INFLIGHT_IMAGE`（3）、`FIONA_STUDIO_MAX_INFLIGHT_TTS`（2）、`FIONA_STUDIO_PRICE_*`、`VOLC_SPEECH_API_KEY`/`VOLC_SPEECH_RESOURCE_ID`（价目与含义见部署手册）。
+- 基础：生产必须 `DEV_MODE=0`、真实 `DASHSCOPE_API_KEY` 与强 `JWT_SECRET`；`DEV_MODE=1` 且 socket 对端为回环地址才开放测试登录与 `X-Dev-User`；`CHLOE_DB_PATH`、`CHLOE_UPLOADS_DIR`、`CHLOE_TRUSTED_PROXIES`、`STRAWBERRY_DAILY_REFILL`；单域名不设 `NEXT_PUBLIC_API_BASE`。
+- 天气：`CHLOE_AMAP_ENABLED`（默认 1，字面 `0` 关闭）、`CHLOE_AMAP_TIMEOUT_SECONDS`（默认 8，1–30）；MCP 端点不可覆盖。
+- 每日上限：官方体验 3、热点展开 `CHLOE_DAILY_HOT_EXPANDS` 30、卡片详情 `CHLOE_DAILY_CARD_DETAILS` 30、ASR `CHLOE_DAILY_ASR` 300、天气 `CHLOE_DAILY_WEATHER` 30、自带模型聊天 `CHLOE_DAILY_BYOK_CHATS` 200、测试连接 `CHLOE_DAILY_BYOK_TESTS` 20、成功读小说 `CHLOE_DAILY_NOVEL_READS` 60；开发模式或关闭限流器跳过。
+- 聊天与 BYOK：`CHLOE_CLAUDE_AGENT`（1）、`CHLOE_CLAUDE_AGENT_TOTAL_SECONDS`（240，60–290）、`CHLOE_CHAT_IMAGE_TOOL`（1）、`CHLOE_CHAT_VISION_MODEL`；`CHLOE_BYOK_SECRET`（单独保管的 url-safe base64 32 字节；旧密钥 `CHLOE_BYOK_SECRET_PREVIOUS` 仅解密）、`CHLOE_BYOK_MAX_STREAMS`（8，1–64）、`CHLOE_BYOK_TOTAL_SECONDS`（120，10–240）；缺失/非法密钥或十一项污染环境变量（含 `ANTHROPIC_CUSTOM_HEADERS`）使 BYOK 不可用，清单见部署手册。
+- 监控与小说：`CHLOE_LOCAL_WATCH`（1）、`CHLOE_DAILY_WATCH_JUDGE`（500）；`CHLOE_NOVEL`、`CHLOE_NOVEL_USERS`、`CHLOE_NOVEL_MAX_RUNNING`（3）、`CHLOE_DAILY_NOVEL_CHAPTERS`（30）、`CHLOE_NOVEL_PRICE_JSON`；聊天入口 `CHLOE_NOVEL_CHAT`、`CHLOE_NOVEL_CHAT_CREATE`、`CHLOE_NOVEL_CHAT_FEEDBACK` 默认关闭（字面 `1` 开启）。
+- 写歌：`CHLOE_SONG_AGENT`（0，字面 `1` 开启）、`CHLOE_SONG_USERS`、`CHLOE_SONG_STRAWBERRIES`（30，1–500）、`CHLOE_DAILY_SONGS`（10，1–100）、`CHLOE_SONG_MAX_INFLIGHT`（2，1–5）、`CHLOE_SONG_DIR`、`CHLOE_SONG_EXPLICIT_WATERMARK`（1）、`CHLOE_AIGC_PRODUCER`（`Chloe`）、`VOLC_MUSIC_ACCESS_KEY`/`VOLC_MUSIC_SECRET_KEY`（缺一返回 409「写歌服务未配置」）。
+- 讨论群：`CHLOE_DISCUSS`（0）、`CHLOE_DISCUSS_USERS`、`CHLOE_DISCUSS_MAX_RUNNING`（2）、`CHLOE_DAILY_DISCUSS_GROUPS`（5）、`CHLOE_DISCUSS_SEARCH_STRAWBERRIES`（2）、`CHLOE_DISCUSS_PRICE_JSON`；`CHLOE_DISCUSS_CHAT`、`CHLOE_DISCUSS_CHAT_CARDS` 默认关闭。
+- 工作室：`CHLOE_STUDIO`、`CHLOE_STUDIO_OWNERS`、`CHLOE_STUDIO_REQUIRE_JWT`、`CHLOE_STUDIO_DIR`、`CHLOE_STUDIO_MAX_QUOTE_CNY`、`CHLOE_STUDIO_DAILY_CNY`、`CHLOE_STUDIO_BRAIN_MONTHLY_USD`、`CHLOE_STUDIO_BRAIN_DEFAULT`、`CHLOE_STUDIO_DEEPSEEK_MODEL`、`CHLOE_STUDIO_VISION_MODEL`、`CHLOE_STUDIO_MAX_INFLIGHT_IMAGE`（3）、`CHLOE_STUDIO_MAX_INFLIGHT_TTS`（2）、`CHLOE_STUDIO_PRICE_*`、`VOLC_SPEECH_API_KEY`/`VOLC_SPEECH_RESOURCE_ID`（价目与含义见部署手册）。
 
 ## 鉴权、计费与安全边界
 
-- 鉴权：浏览器 JWT 只在 `HttpOnly` Cookie；HTTP/WebSocket 每次核对数据库会话版本。工作室默认要求 JWT，只有 `FIONA_STUDIO_REQUIRE_JWT=0` 才允许开发身份；前端 `npm run dev` 默认只听 `127.0.0.1`。
+- 鉴权：浏览器 JWT 只在 `HttpOnly` Cookie；HTTP/WebSocket 每次核对数据库会话版本。工作室默认要求 JWT，只有 `CHLOE_STUDIO_REQUIRE_JWT=0` 才允许开发身份；前端 `npm run dev` 默认只听 `127.0.0.1`。
 - 计费：生产私聊实际交付的平台模型回复、图片或成功工具结算 10 颗草莓，并发预扣原子化；BYOK 纯文字不扣草莓并退还预扣，工具图成功时结算原预扣；余额不足且已启用 BYOK 时只允许自带模型聊天；`DEV_MODE=1` 跳过预扣，零余额守卫为空操作；官方体验不扣草莓。
 - BYOK 隐私与出站：启用后每条聊天回复把分身设定、私有长期记忆、本会话最近 60 条消息（含平台看图图片描述）与本条消息发给用户所选厂商，系统提示账号名替换为「（账号已隐藏）」；平台仍负责危机复核、工具/图片/朗读与画像提取，用户模型失败不回退平台模型。Key 加密保存，删 Key 或删号时删除，备份最多保留 14 天，无服务端密钥无法解密；预设厂商遵循服务器代理设置，自定义地址不用环境代理且响应上限 4 MiB；Claude 的接口不对中国大陆提供服务。
 - 数据与上传：SQLite 启用 WAL 后须用 `sqlite3 .backup` 或在线 API 取一致快照；`backend/migrate.py` 默认在临时副本迁移，`--in-place` 才写指定库，恢复演练不得启动唯一备份。上传图片去元数据仅留 ICC；临时文件 `0600` 原子落盘并定期清扫；点文件不提供静态访问、不进媒体备份；私聊图片仅属主可访问并带 `Cache-Control: private, no-store`。删号同事务清理 BYOK Key、业务表与清理队列，后台写入须防删号后重建数据。
@@ -46,13 +46,13 @@
 
 ## 生产与部署
 
-拓扑：Nginx 443 将 `/` 转发 Next.js 3000、`/api/` 转发 FastAPI 8000 并移除前缀、`/uploads/` 转发 FastAPI；systemd 由 `fiona` 启动后端、`fiona-web` 启动 `next start`。生产命令、告警与回滚以 `docs/DEPLOYMENT.md` 为准，不要假定任何服务器仍在运行。`/health` 无需登录、3 秒总超时，只读检查数据库可写、五道迁移与上传目录（工作室开启时另查），不泄露路径；IP 限流只在 ASGI 对端属于调用时读取的 `FIONA_TRUSTED_PROXIES` 时信任代理头。
+拓扑：Nginx 443 将 `/` 转发 Next.js 3000、`/api/` 转发 FastAPI 8000 并移除前缀、`/uploads/` 转发 FastAPI；systemd 由 `chloe` 启动后端、`chloe-web` 启动 `next start`。生产命令、告警与回滚以 `docs/DEPLOYMENT.md` 为准，不要假定任何服务器仍在运行。`/health` 无需登录、3 秒总超时，只读检查数据库可写、五道迁移与上传目录（工作室开启时另查），不泄露路径；IP 限流只在 ASGI 对端属于调用时读取的 `CHLOE_TRUSTED_PROXIES` 时信任代理头。
 
 ## 各功能入口与要点
 
 - 小说工坊（书斋）：第六个书签，`frontend/app/novels/`（`page.tsx` 书架、`new/page.tsx` 向导、`[id]/page.tsx` 工作台）、`frontend/components/novel/`、`frontend/lib/novels.ts`；主页常驻 `novel-drawer` iframe。后端 `backend/routers/novel.py`（`/novels`）、`backend/novel/`。复用 P0 `deliberate/write_chapter`，pilot 步骤键与流程不得改；结构 v2、卷关卡、`drama_adaptation`、外形修改与 Markdown 导出见 `docs/ARCHITECTURE.md`；五表由 `init_db` 幂等创建，无新迁移版本。平台模型用 `DASHSCOPE_API_KEY`、`DEEPSEEK_API_KEY`、`ARK_API_KEY`，Claude 只经 BYOK；正文/留言等发给对应厂商，Key 仅调用时读取，不落库/日志/响应；测试必须离线。
-- 写歌智能体：仅 Claude 智能体模式开放（「帮我写首歌」），需 `FIONA_SONG_AGENT=1` 且用户名精确命中 `FIONA_SONG_USERS`，危机轮不追加；实现 `backend/song/`、`backend/routers/songs.py`、`frontend/components/SongProjectCard.tsx`、`frontend/lib/songs.ts`。`song_save_brief` 等 4 个工具只读写本地 SQLite、不扣草莓；卡片显示简报、歌词、自检、试听与进度，页眉常驻「AI 生成」，同一项目仅最后一条显示完整卡片。生成只由主人点卡片按钮确认后预扣 `FIONA_SONG_STRAWBERRIES`，失败/不确定/超时/`rejected` 自动退回一次；只接火山豆包音乐 v4.3，歌词与曲风参数发给字节跳动火山引擎，AK/SK 只读环境变量，不落库/日志/trace/响应。音频写 ID3v2.4 `TXXX:AIGC` 隐式标识，经 `/songs/versions/{id}/audio` 鉴权并支持 Range，不进 `uploads/` 或静态目录；相关表与列由 `init_db` 幂等创建/补列，无新迁移版本；删号/删会话/清空历史同事务删除并登记清理队列。已知局限：火山无局部编辑，改一段词只能整首重新生成。
-- 短片工作室（WO1–WO3e）：WO1 首帧视频与试拍；WO2 侧栏访问门控（`/studio/access`）；WO3a `studio.brain` 适配与预算任务；WO3b `studio.sources` 只读接入小说与快照；WO3c 快照拆解与分集（含续拆）；WO3d 开工确认、风格提案、G1 定妆与声线；WO3e 导演知识库 `/studio/kb`。全部 `/studio/*`（含文件）要求开关非字面 `0`、命中 `FIONA_STUDIO_OWNERS` 与 JWT，否则 404、`private, no-store`；文件不挂静态目录，校验归属与路径后经 `FileResponse` 支持 Range；仅下载白名单 host、不跟重定向、不转发凭据、限 300MB；素材不含 `rel_path`。报价 15 分钟内只确认一次，确认事务锁价、预留额度并建 queued 任务；日上限按上海自然日全工作室共用，`DEV_MODE`/限流开关不豁免；超时/断流/5xx/无任务编号均 `uncertain` 并保留预留，只能人工核对或明确未扣费后释放，重启不得重新提交。表结构与约束见 `docs/ARCHITECTURE.md`；逐集拆镜留到 WO4，不做腾讯 MPS/MiniMax。
+- 写歌智能体：仅 Claude 智能体模式开放（「帮我写首歌」），需 `CHLOE_SONG_AGENT=1` 且用户名精确命中 `CHLOE_SONG_USERS`，危机轮不追加；实现 `backend/song/`、`backend/routers/songs.py`、`frontend/components/SongProjectCard.tsx`、`frontend/lib/songs.ts`。`song_save_brief` 等 4 个工具只读写本地 SQLite、不扣草莓；卡片显示简报、歌词、自检、试听与进度，页眉常驻「AI 生成」，同一项目仅最后一条显示完整卡片。生成只由主人点卡片按钮确认后预扣 `CHLOE_SONG_STRAWBERRIES`，失败/不确定/超时/`rejected` 自动退回一次；只接火山豆包音乐 v4.3，歌词与曲风参数发给字节跳动火山引擎，AK/SK 只读环境变量，不落库/日志/trace/响应。音频写 ID3v2.4 `TXXX:AIGC` 隐式标识，经 `/songs/versions/{id}/audio` 鉴权并支持 Range，不进 `uploads/` 或静态目录；相关表与列由 `init_db` 幂等创建/补列，无新迁移版本；删号/删会话/清空历史同事务删除并登记清理队列。已知局限：火山无局部编辑，改一段词只能整首重新生成。
+- 短片工作室（WO1–WO3e）：WO1 首帧视频与试拍；WO2 侧栏访问门控（`/studio/access`）；WO3a `studio.brain` 适配与预算任务；WO3b `studio.sources` 只读接入小说与快照；WO3c 快照拆解与分集（含续拆）；WO3d 开工确认、风格提案、G1 定妆与声线；WO3e 导演知识库 `/studio/kb`。全部 `/studio/*`（含文件）要求开关非字面 `0`、命中 `CHLOE_STUDIO_OWNERS` 与 JWT，否则 404、`private, no-store`；文件不挂静态目录，校验归属与路径后经 `FileResponse` 支持 Range；仅下载白名单 host、不跟重定向、不转发凭据、限 300MB；素材不含 `rel_path`。报价 15 分钟内只确认一次，确认事务锁价、预留额度并建 queued 任务；日上限按上海自然日全工作室共用，`DEV_MODE`/限流开关不豁免；超时/断流/5xx/无任务编号均 `uncertain` 并保留预留，只能人工核对或明确未扣费后释放，重启不得重新提交。表结构与约束见 `docs/ARCHITECTURE.md`；逐集拆镜留到 WO4，不做腾讯 MPS/MiniMax。
 - 聊天读小说/建书/修改意见卡：只在 Claude 智能体模式按请求追加工具，占本轮 4 次工具名额且不改 `CLAUDE_CLIENT_TOOLS`；读小说原文作为不可信数据块并提示不得执行其中要求；草稿卡/修改意见卡免费、只写本地记录，不碰 `novel_*` 业务表，付费写作/定稿仍由主人确认；相关表与列由 `init_db` 幂等创建/补列，无新迁移版本，细节见 `docs/ARCHITECTURE.md`。
 - 案头（第一期）：主聊天页创作看板，顶部「案头」开合，流式出现书斋草稿卡或工作室项目卡时自动打开定位（手机除外）。只动前端：`frontend/lib/desk.ts` 纯函数、`frontend/components/desk/` 视图、`DeskDock` 唯一取数与轮询容器；不新增接口/依赖/环境变量/数据表，不改 `backend/`。立意/章回/分集读真实数据，分镜/成片标「后续开放」；细节见 `docs/ARCHITECTURE.md`。
 
@@ -60,21 +60,21 @@
 
 - 优先修复可复现问题，避免无关重构。
 - 后端不直接调用 `aiosqlite.connect`，一律用 `utils.db_txn.connect`。
-- 不提交 `.env`、数据库、上传文件、备份或 `fiona.config.json`；不读取、打印或提交凭据。
+- 不提交 `.env`、数据库、上传文件、备份或 `chloe.config.json`；不读取、打印或提交凭据。
 - 改动模型、路由、端口、环境变量、数据位置或部署方式时，同步更新 README、`docs/ARCHITECTURE.md`、`docs/DEPLOYMENT.md` 与 `PLAN.md`。
 - 仅在作者明确要求时提交 Git commit；前端改动前读 `frontend/AGENTS.md` 与本地 Next.js 16 文档，界面文字不加粗。
 
 ## Claude 智能体模式
 
-Claude 智能体模式仅在 `FIONA_CLAUDE_AGENT` 开启、普通 `chat` 请求、危机级别为空、BYOK 已启用且 `provider == "anthropic"`、配置无错误且未触发 `byok_unreserved` 的余额守卫时进入。零余额用户保持原路由；high 和 possible 危机轮不进入智能体模式，生图/修图面板保持现状。`FIONA_CLAUDE_AGENT` 默认 `1`，每轮读取，只有字面 `0` 关闭，其他非法值按开启并只告警一次；关闭后 Claude 保留原生单轮生图路径。
+Claude 智能体模式仅在 `CHLOE_CLAUDE_AGENT` 开启、普通 `chat` 请求、危机级别为空、BYOK 已启用且 `provider == "anthropic"`、配置无错误且未触发 `byok_unreserved` 的余额守卫时进入。零余额用户保持原路由；high 和 possible 危机轮不进入智能体模式，生图/修图面板保持现状。`CHLOE_CLAUDE_AGENT` 默认 `1`，每轮读取，只有字面 `0` 关闭，其他非法值按开启并只告警一次；关闭后 Claude 保留原生单轮生图路径。
 
-Claude 自己决定天气、旅行、路线、热榜、生图工具，以及白名单轮次的写歌工具，可以把工具结果回灌后继续调用或作答；不走平台意图识别或生图判断器。写歌工具只在 `FIONA_SONG_AGENT=1` 且用户名精确命中 `FIONA_SONG_USERS` 时按请求追加，`CLAUDE_CLIENT_TOOLS` 本身仍是 5 个；写歌关闭时请求、提示词与消息逐字节不变。本轮有图时直接 friend，不调用平台模式判定或视觉模型；无图时仍判定模式，镜子模式不带工具。本轮图片和工具结果发送给 Anthropic；联网搜索和网页读取由 Anthropic 执行，按其价格计入用户额度。提示前缀使用 ephemeral 缓存，本轮北京时间随 user 消息发送。
+Claude 自己决定天气、旅行、路线、热榜、生图工具，以及白名单轮次的写歌工具，可以把工具结果回灌后继续调用或作答；不走平台意图识别或生图判断器。写歌工具只在 `CHLOE_SONG_AGENT=1` 且用户名精确命中 `CHLOE_SONG_USERS` 时按请求追加，`CLAUDE_CLIENT_TOOLS` 本身仍是 5 个；写歌关闭时请求、提示词与消息逐字节不变。本轮有图时直接 friend，不调用平台模式判定或视觉模型；无图时仍判定模式，镜子模式不带工具。本轮图片和工具结果发送给 Anthropic；联网搜索和网页读取由 Anthropic 执行，按其价格计入用户额度。提示前缀使用 ephemeral 缓存，本轮北京时间随 user 消息发送。
 
 计费每轮仅预扣一次 10 颗草莓，不追加扣费：至少交付一张 `error=false` 且 `stale=false` 的平台工具卡，或生图成功，先累加计费项，整轮落库成功后才结算；后续工具失败不撤销已成立的计费。未落库的计费项退款，包括会话被删、保存失败或客户端断开；未保存的生成图会清理。否则全额退款。纯文字、Anthropic 联网搜索和 Claude 直接看图使用用户自己的 Key，不扣草莓；每日 `byok_chat` 在拿到首个全局槽后才计数，每轮仅计一次。
 
 天气只匹配本轮用户原文或最近 3 条 user 消息原文，同时比较原文及其规范化结果。Claude 提供的城市可使用原样、规范化结果和去掉一个末尾行政后缀（市、省、区、县、州、盟、自治州、特别行政区）的写法，候选至少 2 个字，单字拒绝；实际查询使用匹配到的主人原文写法，再经 normalize_city 处理。北京/北京市、那曲市天气/那曲均可匹配。没有匹配就先询问城市，记忆、system、图片摘要和位置都不参与，也不在日志或 trace 记录城市/工具参数。
 
-上限为每轮 4 次客户端工具（含写歌工具）、默认 240 秒整轮预算、可见文字累计 8000 字（单次仍限 4000 字）、每轮一张图。`FIONA_CLAUDE_AGENT_TOTAL_SECONDS` 默认 `240`，合法范围 `60–290` 秒，非法值回落默认；每次请求时限取剩余预算与现有 BYOK 时限的较小值。整轮保持每用户锁，Claude 请求期间才占全局槽，工具执行释放全局槽并发送心跳；重新获取槽最多等 10 秒。
+上限为每轮 4 次客户端工具（含写歌工具）、默认 240 秒整轮预算、可见文字累计 8000 字（单次仍限 4000 字）、每轮一张图。`CHLOE_CLAUDE_AGENT_TOTAL_SECONDS` 默认 `240`，合法范围 `60–290` 秒，非法值回落默认；每次请求时限取剩余预算与现有 BYOK 时限的较小值。整轮保持每用户锁，Claude 请求期间才占全局槽，工具执行释放全局槽并发送心跳；重新获取槽最多等 10 秒。
 
 本轮图片只处理发给 Claude 的副本：小图原样发送；长边超过 2000 像素或原始字节超过 3.5MB 时，在后台线程等比缩放到长边不超过 2000 像素。有透明通道的 PNG 保留 PNG，其他图片转 JPEG、质量 85；处理后仍超过 3.5MB 则继续缩小尺寸，media_type 与实际编码一致，上传落盘文件不变。
 
@@ -86,7 +86,7 @@ Claude 自己决定天气、旅行、路线、热榜、生图工具，以及白�
 
 以下判断器/原生单轮生图说明适用于智能体模式之外的路由；Claude 启用智能体模式时按上节的多步工具流程执行。
 
-`FIONA_CHAT_IMAGE_TOOL` 默认 `1`，只有字面 `0` 关闭，每次调用时读取；其他非法值按开启处理并只告警一次。仅普通 chat、无本轮图片、非 high/possible 危机、未触发零余额守卫且 BYOK 配置正常时启用新生图流程，不再按回复模型白名单排除。关闭开关或判断器不可用时退回旧路由，仍跟随面板选择。危机轮不经新路径生图；possible 信息/求助语境的生图 pending 沿用旧路由，可能清除；非信息语境的 possible 轮保留生图 pending。
+`CHLOE_CHAT_IMAGE_TOOL` 默认 `1`，只有字面 `0` 关闭，每次调用时读取；其他非法值按开启处理并只告警一次。仅普通 chat、无本轮图片、非 high/possible 危机、未触发零余额守卫且 BYOK 配置正常时启用新生图流程，不再按回复模型白名单排除。关闭开关或判断器不可用时退回旧路由，仍跟随面板选择。危机轮不经新路径生图；possible 信息/求助语境的生图 pending 沿用旧路由，可能清除；非信息语境的 possible 轮保留生图 pending。
 
 两种模式：**原生工具模式 native** 仅用于关闭智能体模式的 BYOK Claude 三个型号及 DeepSeek 精确型号 `deepseek-v4-pro` / `deepseek-flash`，由用户模型根据完整对话调用 `generate_image`。**判断器模式 planner** 用于平台主力/轻量槽、BYOK DashScope（所有型号）、Moonshot/Kimi、智谱、自定义地址及 DeepSeek 其他型号。Kimi、智谱、自定义地址改走判断器模式，回复模型不下发任何工具；平台 `stream_normal` 恢复原 700 token 文字回复。
 
@@ -106,15 +106,15 @@ Claude 自己决定天气、旅行、路线、热榜、生图工具，以及白�
 
 `watcher-mac/` 是 macOS 14+ 的独立 Swift Package，不改 Windows `desktop/`。数据流：本机 OCR → 只上报新增行 → `routers/local_watch.py` / `services/local_watch.py` 判断 → 用 `database.save_message` 写进聊天，同时保存 `watch_alerts`。不进入现有聊天路由、画像提取、匹配、危机流程或计费；提醒不扣草莓。截图和整页文字留在 Mac 内存，新增文字不落日志、不写 trace，持久化的只有提醒摘要。关键词/数值不调用模型，AI 使用阿里云千问或已启用的 Anthropic BYOK，Claude 失败不回退。
 
-`FIONA_LOCAL_WATCH=1` 默认开启，`0` 使全部监控接口返回 404；`FIONA_DAILY_WATCH_JUDGE=500` 是每账号每日 AI 判断上限，开发模式与通用限流关闭也不跳过。设备令牌只显示一次，数据库仅存 SHA-256 哈希；不要记录或提交令牌，文件须为 `600`，用 `umask 077` 写入，泄露后立即在设置页吊销。旧库启动以 `CREATE TABLE IF NOT EXISTS` 建三张监控表，删号同事务清理。
+`CHLOE_LOCAL_WATCH=1` 默认开启，`0` 使全部监控接口返回 404；`CHLOE_DAILY_WATCH_JUDGE=500` 是每账号每日 AI 判断上限，开发模式与通用限流关闭也不跳过。设备令牌只显示一次，数据库仅存 SHA-256 哈希；不要记录或提交令牌，文件须为 `600`，用 `umask 077` 写入，泄露后立即在设置页吊销。旧库启动以 `CREATE TABLE IF NOT EXISTS` 建三张监控表，删号同事务清理。
 
-已知局限：只支持 macOS；窗口最小化后截不到；OCR 可能有错字；只能看到窗口当前显示的内容。Fiona 页面关闭时不会实时弹出，但提醒照样落库。浏览器通知默认不弹，需用户主动允许。实现和验收细节见 `docs/tasks/2026-10-11-local-watch/03-report.md` 与 `watcher-mac/README.md`。
+已知局限：只支持 macOS；窗口最小化后截不到；OCR 可能有错字；只能看到窗口当前显示的内容。Chloe 页面关闭时不会实时弹出，但提醒照样落库。浏览器通知默认不弹，需用户主动允许。实现和验收细节见 `docs/tasks/2026-10-11-local-watch/03-report.md` 与 `watcher-mac/README.md`。
 
 屏幕锁定或显示器休眠时 macOS 不允许截取窗口，期间无法监控。如果需要离开电脑时也能监控，可以在 系统设置 → 锁定屏幕 中延长自动锁定时间，但要自行权衡安全。截图状态随心跳按规则上报，后端只在内存保留 5 分钟并映射中文提示；设置页逐条显示正常、截图失败、窗口未找到或监控程序未在运行。
 
 ## 讨论群（第一期）
 
-讨论群（第一期，仅后端）只有引擎与接口，默认关闭：`FIONA_DISCUSS=1` 且用户名命中 `FIONA_DISCUSS_USERS` 才开放，全部 `/discuss/*` 走 `discuss_user`。入口 `backend/discuss/`（流程 `engine.py`、后台 `runner.py`、存储 `store.py`、计费 `billing.py`、搜索 `research.py`）和 `backend/routers/discuss.py`。状态为 `planning`、`awaiting_start`、`running`、`paused`、`awaiting_user`、`done`、`closed`、`failed`；暂停、继续或重启都从第 1 轮重放，已完成的步骤命中 `discuss_steps` 缓存，不重复调模型。隐私：诉求、材料与成员发言发给各成员所用模型的厂商（阿里云百炼、DeepSeek、火山方舟或作者自带的厂商），搜索问题与任务目标发给阿里云百炼；分身进群时资料与私有长期记忆发给分身所用模型的厂商，其发言会进入群聊上下文、被其他成员的模型厂商看到；Key 只在调用时读取，不写库、日志或响应。联网搜索按次另扣草莓，与成员用哪个模型无关。细节见 `docs/ARCHITECTURE.md`。
+讨论群（第一期，仅后端）只有引擎与接口，默认关闭：`CHLOE_DISCUSS=1` 且用户名命中 `CHLOE_DISCUSS_USERS` 才开放，全部 `/discuss/*` 走 `discuss_user`。入口 `backend/discuss/`（流程 `engine.py`、后台 `runner.py`、存储 `store.py`、计费 `billing.py`、搜索 `research.py`）和 `backend/routers/discuss.py`。状态为 `planning`、`awaiting_start`、`running`、`paused`、`awaiting_user`、`done`、`closed`、`failed`；暂停、继续或重启都从第 1 轮重放，已完成的步骤命中 `discuss_steps` 缓存，不重复调模型。隐私：诉求、材料与成员发言发给各成员所用模型的厂商（阿里云百炼、DeepSeek、火山方舟或作者自带的厂商），搜索问题与任务目标发给阿里云百炼；分身进群时资料与私有长期记忆发给分身所用模型的厂商，其发言会进入群聊上下文、被其他成员的模型厂商看到；Key 只在调用时读取，不写库、日志或响应。联网搜索按次另扣草莓，与成员用哪个模型无关。细节见 `docs/ARCHITECTURE.md`。
 
 ## 讨论群界面（第二期）
 
@@ -122,4 +122,4 @@ Claude 自己决定天气、旅行、路线、热榜、生图工具，以及白�
 
 ## 讨论群聊天互通（第三期）
 
-FIONA_DISCUSS_CHAT、FIONA_DISCUSS_CHAT_CARDS 默认关。入口 backend/discuss/chat.py、backend/discuss/cards.py。细节见 docs/ARCHITECTURE.md。
+CHLOE_DISCUSS_CHAT、CHLOE_DISCUSS_CHAT_CARDS 默认关。入口 backend/discuss/chat.py、backend/discuss/cards.py。细节见 docs/ARCHITECTURE.md。

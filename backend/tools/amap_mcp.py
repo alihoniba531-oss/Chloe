@@ -17,7 +17,7 @@ _DEFAULT_TIMEOUT_SECONDS = 8.0
 
 def _timeout_seconds() -> float:
     try:
-        timeout = float(os.environ.get("FIONA_AMAP_TIMEOUT_SECONDS", "8"))
+        timeout = float(os.environ.get("CHLOE_AMAP_TIMEOUT_SECONDS", "8"))
     except (TypeError, ValueError):
         return _DEFAULT_TIMEOUT_SECONDS
     return timeout if 1 <= timeout <= 30 else _DEFAULT_TIMEOUT_SECONDS
@@ -63,7 +63,7 @@ def call_tool(name: str, arguments: dict) -> dict:
         return {"ok": False, "error": kind}
 
     try:
-        if os.environ.get("FIONA_AMAP_ENABLED", "1") == "0":
+        if os.environ.get("CHLOE_AMAP_ENABLED", "1") == "0":
             return failed("disabled")
         api_key = os.environ.get("DASHSCOPE_API_KEY", "").strip()
         if not api_key:

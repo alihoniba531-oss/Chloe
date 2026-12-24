@@ -59,7 +59,7 @@ def _vision_model():
     from studio.config import get_settings
     model = get_settings().vision_model
     if not model:
-        raise HTTPException(409, "工作室视觉模型未配置，请设置 FIONA_STUDIO_VISION_MODEL")
+        raise HTTPException(409, "工作室视觉模型未配置，请设置 CHLOE_STUDIO_VISION_MODEL")
     return model
 
 

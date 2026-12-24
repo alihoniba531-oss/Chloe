@@ -30,11 +30,11 @@ PLAIN_NAME = f"{'c' * 32}.png"
 PLAIN_URL = f"/uploads/{PLAIN_NAME}"
 EXISTING_NAME = "existing.png"
 
-PRIVATE_BYTES = b"\x89PNG\r\n\x1a\n" + b"fiona-private-generated-marker"
-REFERENCE_BYTES = b"\x89PNG\r\n\x1a\n" + b"fiona-private-reference-marker"
-ORDINARY_BYTES = b"\x89PNG\r\n\x1a\n" + b"fiona-ordinary-upload-marker"
-HIDDEN_BYTES = b"fiona-hidden-upload-secret-marker"
-ORPHAN_BYTES = b"\x89PNG\r\n\x1a\n" + b"fiona-orphan-generated-marker"
+PRIVATE_BYTES = b"\x89PNG\r\n\x1a\n" + b"chloe-private-generated-marker"
+REFERENCE_BYTES = b"\x89PNG\r\n\x1a\n" + b"chloe-private-reference-marker"
+ORDINARY_BYTES = b"\x89PNG\r\n\x1a\n" + b"chloe-ordinary-upload-marker"
+HIDDEN_BYTES = b"chloe-hidden-upload-secret-marker"
+ORPHAN_BYTES = b"\x89PNG\r\n\x1a\n" + b"chloe-orphan-generated-marker"
 
 _MISSING = object()
 
@@ -521,7 +521,7 @@ asyncio.run(seed())
 
 def test_real_uvicorn_raw_http_blocks_uploads_bypasses():
     backend_dir = Path(__file__).resolve().parents[1]
-    with tempfile.TemporaryDirectory(prefix="fiona-uploads-security-") as td:
+    with tempfile.TemporaryDirectory(prefix="chloe-uploads-security-") as td:
         tmp = Path(td)
         db_path = tmp / "server.db"
         uploads_dir = tmp / "uploads"
@@ -546,23 +546,23 @@ def test_real_uvicorn_raw_http_blocks_uploads_bypasses():
 
         base_env = {
             **os.environ,
-            "FIONA_DB_PATH": str(db_path),
-            "FIONA_UPLOADS_DIR": str(uploads_dir),
-            "FIONA_ENV_FILE": str(env_file),
+            "CHLOE_DB_PATH": str(db_path),
+            "CHLOE_UPLOADS_DIR": str(uploads_dir),
+            "CHLOE_ENV_FILE": str(env_file),
             "JWT_SECRET": "uploads-security-test-secret-0123456789abcdef",
             "DASHSCOPE_API_KEY": os.environ.get("DASHSCOPE_API_KEY")
-            or "sk-fiona-ci-smoke-test-not-real",
-            "FIONA_STUDIO": "0",
-            "FIONA_STUDIO_DIR": str(studio_dir),
-            "FIONA_STUDIO_OWNERS": "",
-            "FIONA_NOVEL": "0",
-            "FIONA_DISCUSS": "0",
-            "FIONA_SONG_AGENT": "0",
-            "FIONA_LOCAL_WATCH": "0",
-            "FIONA_CRISIS_MODEL_ENABLED": "0",
-            "FIONA_CHAT_IMAGE_TOOL": "0",
-            "FIONA_CLAUDE_AGENT": "0",
-            "FIONA_NOVEL_CHAT": "0",
+            or "sk-chloe-ci-smoke-test-not-real",
+            "CHLOE_STUDIO": "0",
+            "CHLOE_STUDIO_DIR": str(studio_dir),
+            "CHLOE_STUDIO_OWNERS": "",
+            "CHLOE_NOVEL": "0",
+            "CHLOE_DISCUSS": "0",
+            "CHLOE_SONG_AGENT": "0",
+            "CHLOE_LOCAL_WATCH": "0",
+            "CHLOE_CRISIS_MODEL_ENABLED": "0",
+            "CHLOE_CHAT_IMAGE_TOOL": "0",
+            "CHLOE_CLAUDE_AGENT": "0",
+            "CHLOE_NOVEL_CHAT": "0",
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHON_DOTENV_DISABLED": "1",
         }
@@ -1105,7 +1105,7 @@ def test_route_path_consistency_for_songs_and_local_watch(client, monkeypatch):
     assert songs_sub.status_code == 401
     assert songs_sub.headers.get("cache-control") == "private, no-store"
 
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "0")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "0")
     watch_response = _raw_asgi_request(client, "GET", "/local-watch/%3F/heartbeat")
     assert watch_response.status_code == 404
     assert watch_response.json() == {"detail": "Not Found"}
@@ -1116,7 +1116,7 @@ def test_route_path_consistency_for_songs_and_local_watch(client, monkeypatch):
     assert watch_truncated.status_code == 401
     assert watch_truncated.headers.get("cache-control") is None
 
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "0")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "0")
     watch_sub = _invoke_asgi(
         client,
         main.app,

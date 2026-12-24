@@ -18,7 +18,7 @@ const noteClass = "text-fs-13 leading-[1.85] text-[color:var(--ink2)]";
 const buttonClass = "btn min-h-10 px-3 text-fs-13 disabled:opacity-50";
 const typeLabels: Record<LocalWatchKind, string> = { keyword: "关键词", number: "数值", ai: "AI" };
 const emptyRule = () => localWatchDraft();
-const tokenCommand = "mkdir -p ~/.fiona && umask 077 && pbpaste > ~/.fiona/watcher.token";
+const tokenCommand = "mkdir -p ~/.chloe && umask 077 && pbpaste > ~/.chloe/watcher.token";
 
 function lastSeen(value: string | null): string {
   if (!value) return "尚未上线";
@@ -353,7 +353,7 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
           catch { setError("无法保存通知设置，请检查浏览器本地存储"); }
         }}>{notifications ? "关闭浏览器通知" : "允许浏览器通知"}</button>
         <p className={noteClass}>默认不弹浏览器通知。页面关闭时不会实时弹出，提醒仍会保存到聊天。</p>
-        <p className={noteClass}>监控程序只在你的 Mac 上截图并识别文字，截图和整页文字不会上传；只有窗口里新出现的文字会发给 Fiona 用于判断，不落日志。AI 判断规则会把新出现的文字发给阿里云千问（选 Claude 时发给 Anthropic）。只会保存提醒摘要。</p>
+        <p className={noteClass}>监控程序只在你的 Mac 上截图并识别文字，截图和整页文字不会上传；只有窗口里新出现的文字会发给 Chloe 用于判断，不落日志。AI 判断规则会把新出现的文字发给阿里云千问（选 Claude 时发给 Anthropic）。只会保存提醒摘要。</p>
       </div>
     </div>
   </section>;

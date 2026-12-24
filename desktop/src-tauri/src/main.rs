@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    fiona_desktop_lib::run()
+    chloe_desktop_lib::run()
 }

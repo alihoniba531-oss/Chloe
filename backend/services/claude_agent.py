@@ -218,7 +218,7 @@ def _novel_tool_params(name, args):
 
 def agent_total_seconds() -> float:
     try:
-        value = float(os.getenv("FIONA_CLAUDE_AGENT_TOTAL_SECONDS", "240"))
+        value = float(os.getenv("CHLOE_CLAUDE_AGENT_TOTAL_SECONDS", "240"))
     except (TypeError, ValueError):
         return 240.0
     return value if math.isfinite(value) and 60 <= value <= 290 else 240.0

@@ -1,5 +1,5 @@
 # 桌面 app 环境一键安装 — 首次跑一次即可
-# 装 Rust + tauri-cli + npm 依赖 + 生成 fiona.config.json
+# 装 Rust + tauri-cli + npm 依赖 + 生成 chloe.config.json
 # 预计 10-15 分钟
 #
 # 用法：在 desktop/ 目录下右键 → 用 PowerShell 运行
@@ -74,13 +74,13 @@ if (-not $ssh) {
 }
 Write-Host "    ssh.exe OK：$($ssh.Source)"
 
-# ── 6. 云端配置 fiona.config.json ───────────────────────────────
+# ── 6. 云端配置 chloe.config.json ───────────────────────────────
 Write-Host ""
-$cfgPath = Join-Path $PSScriptRoot "fiona.config.json"
+$cfgPath = Join-Path $PSScriptRoot "chloe.config.json"
 if (Test-Path $cfgPath) {
-    Write-Host "==> fiona.config.json 已存在，跳过配置（要重新生成请先删掉它）"
+    Write-Host "==> chloe.config.json 已存在，跳过配置（要重新生成请先删掉它）"
 } else {
-    Write-Host "==> 生成 fiona.config.json — 填云端连接信息"
+    Write-Host "==> 生成 chloe.config.json — 填云端连接信息"
     $host_ = Read-Host "    云端 IP 或域名（必填）"
     $user  = Read-Host "    SSH 用户名（默认 root）"
     if (-not $user) { $user = "root" }

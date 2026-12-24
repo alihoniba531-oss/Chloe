@@ -14,10 +14,10 @@ from rate_limit import limiter
 
 
 SETTINGS = {
-    "official_exchange": ("FIONA_DAILY_OFFICIAL_EXCHANGES", 3),
-    "hot_expand": ("FIONA_DAILY_HOT_EXPANDS", 30),
-    "card_detail": ("FIONA_DAILY_CARD_DETAILS", 30),
-    "asr": ("FIONA_DAILY_ASR", 300),
+    "official_exchange": ("CHLOE_DAILY_OFFICIAL_EXCHANGES", 3),
+    "hot_expand": ("CHLOE_DAILY_HOT_EXPANDS", 30),
+    "card_detail": ("CHLOE_DAILY_CARD_DETAILS", 30),
+    "asr": ("CHLOE_DAILY_ASR", 300),
 }
 MESSAGES = {
     "official_exchange": "今天的官方体验次数已用完（每天 2 次），明天再来吧。",
@@ -190,7 +190,7 @@ def test_daily_item_does_not_replace_limits_string_parser():
 
 def test_empty_hot_title_and_missing_key_do_not_count(quotas, monkeypatch):
     request, calls, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_HOT_EXPANDS", "1")
+    monkeypatch.setenv("CHLOE_DAILY_HOT_EXPANDS", "1")
     assert request("hot_expand", title="  ").json() == {"title": "", "error": "标题为空"}
     monkeypatch.delenv("DASHSCOPE_API_KEY")
     assert request("hot_expand").json() == {"title": "离线话题", "error": "DASHSCOPE_API_KEY 未设置"}
@@ -205,7 +205,7 @@ def test_empty_hot_title_and_missing_key_do_not_count(quotas, monkeypatch):
 ])
 def test_invalid_asr_requests_do_not_count(quotas, monkeypatch, invalid):
     request, calls, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_ASR", "1")
+    monkeypatch.setenv("CHLOE_DAILY_ASR", "1")
     assert request("asr", **invalid).status_code in (200, 422)
     assert calls == []
     assert request("asr").status_code == 200
@@ -216,7 +216,7 @@ def test_asr_size_and_duration_failures_do_not_count(quotas, monkeypatch):
     from routers import voice
 
     request, calls, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_ASR", "1")
+    monkeypatch.setenv("CHLOE_DAILY_ASR", "1")
     with monkeypatch.context() as patch:
         patch.setattr(voice, "ASR_MAX_SOURCE_BYTES", 2)
         assert request("asr").status_code == 413
@@ -232,7 +232,7 @@ def test_ffmpeg_conversion_failure_does_not_count(quotas, monkeypatch):
     from routers import voice
 
     request, calls, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_ASR", "1")
+    monkeypatch.setenv("CHLOE_DAILY_ASR", "1")
     def fail_conversion(*args):
         raise RuntimeError("offline ffmpeg failure")
     monkeypatch.setattr(voice, "_ffmpeg_to_wav", fail_conversion)
@@ -244,7 +244,7 @@ def test_ffmpeg_conversion_failure_does_not_count(quotas, monkeypatch):
 
 def test_blank_card_title_does_not_count(quotas, monkeypatch):
     request, calls, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_CARD_DETAILS", "1")
+    monkeypatch.setenv("CHLOE_DAILY_CARD_DETAILS", "1")
     assert request("card_detail", title="  ").status_code == 422
     assert calls == []
     assert request("card_detail").status_code == 200
@@ -278,7 +278,7 @@ def test_card_and_asr_missing_key_do_not_consume_daily_quota(quotas, monkeypatch
 
 def test_asr_blank_key_is_checked_like_provider_before_daily_quota(quotas, monkeypatch):
     request, calls, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_ASR", "1")
+    monkeypatch.setenv("CHLOE_DAILY_ASR", "1")
     monkeypatch.setenv("DASHSCOPE_API_KEY", " \t ")
     assert request("asr").json() == {"text": "", "error": "DASHSCOPE_API_KEY not set"}
     assert calls == []
@@ -308,7 +308,7 @@ def test_official_last_daily_slot_is_atomic_and_unknown_id_still_404(quotas, mon
     from routers import agent_exchanges
 
     request, _, _ = quotas
-    monkeypatch.setenv("FIONA_DAILY_OFFICIAL_EXCHANGES", "3")
+    monkeypatch.setenv("CHLOE_DAILY_OFFICIAL_EXCHANGES", "3")
     assert [request("official_exchange").status_code for _ in range(2)] == [201, 201]
     # Leave the winning creation running: the second request must report daily
     # exhaustion rather than the older active-exchange conflict.
@@ -341,7 +341,7 @@ def test_stopped_and_failed_official_creations_still_count(quotas):
 
 def test_official_creation_uses_beijing_day_for_sqlite_utc_timestamp(quotas, monkeypatch):
     request, _, users = quotas
-    monkeypatch.setenv("FIONA_DAILY_OFFICIAL_EXCHANGES", "1")
+    monkeypatch.setenv("CHLOE_DAILY_OFFICIAL_EXCHANGES", "1")
     assert request("official_exchange").status_code == 201
     previous = (date.fromisoformat(database._today_shanghai()) - timedelta(days=1)).isoformat()
     with sqlite3.connect(database.DB_PATH) as db:

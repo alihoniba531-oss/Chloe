@@ -3,7 +3,7 @@
 冒烟测试公共夹具。
 
 三个核心隔离手段，保证测试不碰真库、真实上传目录和外网：
-  1. 收集阶段强制设置会话临时 FIONA_DB_PATH/FIONA_UPLOADS_DIR；逐用例
+  1. 收集阶段强制设置会话临时 CHLOE_DB_PATH/CHLOE_UPLOADS_DIR；逐用例
      还会把 database.DB_PATH 指到自己的临时库，再触发 lifespan 跑 init_db()。
   2. 任何模块导入之前固定上传目录，避免导入期把路径绑定到 backend/uploads/。
   3. LLM/网络隔离：DEV_MODE=1 + monkeypatch main 里所有会出网的入口
@@ -20,14 +20,14 @@ from pathlib import Path
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
 
 # 收集测试模块之前固定隔离路径；部分模块在导入时就读取这些环境变量。
-_test_paths = tempfile.TemporaryDirectory(prefix="fiona-pytest-")
+_test_paths = tempfile.TemporaryDirectory(prefix="chloe-pytest-")
 atexit.register(_test_paths.cleanup)
 _isolated_root = Path(_test_paths.name).resolve()
-os.environ["FIONA_DB_PATH"] = str(_isolated_root / "test.db")
-os.environ["FIONA_UPLOADS_DIR"] = str(_isolated_root / "uploads")
-os.environ["FIONA_STUDIO_DIR"] = str(_isolated_root / "studio")
-os.environ["FIONA_SONG_DIR"] = str(_isolated_root / "songs")
-os.environ.setdefault("FIONA_STUDIO_OWNERS", "")
+os.environ["CHLOE_DB_PATH"] = str(_isolated_root / "test.db")
+os.environ["CHLOE_UPLOADS_DIR"] = str(_isolated_root / "uploads")
+os.environ["CHLOE_STUDIO_DIR"] = str(_isolated_root / "studio")
+os.environ["CHLOE_SONG_DIR"] = str(_isolated_root / "songs")
+os.environ.setdefault("CHLOE_STUDIO_OWNERS", "")
 (_isolated_root / "studio").mkdir()
 (_isolated_root / "songs").mkdir()
 
@@ -40,13 +40,13 @@ from _fakes import FakeStream
 # auth.py 硬校验 JWT_SECRET（缺失直接 RuntimeError）；CI 不检出 .env，会当场收集崩溃。
 # 用 setdefault 注入占位值；本地 .env 不覆盖已有环境变量，避免测试读入真实凭据。
 # 测试本身已把出网入口全部打桩（见下方 client fixture），占位 key 不会真出网。
-os.environ.setdefault("JWT_SECRET", "fiona-ci-smoke-test-secret-0123456789")
-os.environ.setdefault("DASHSCOPE_API_KEY", "sk-fiona-ci-smoke-test-not-real")
-os.environ.setdefault("FIONA_CRISIS_MODEL_ENABLED", "0")
-os.environ.setdefault("FIONA_CHAT_IMAGE_TOOL", "0")
-os.environ.setdefault("FIONA_CLAUDE_AGENT", "0")
-os.environ.setdefault("FIONA_DOMESTIC_AGENT", "0")
-os.environ.setdefault("FIONA_NOVEL_CHAT", "0")
+os.environ.setdefault("JWT_SECRET", "chloe-ci-smoke-test-secret-0123456789")
+os.environ.setdefault("DASHSCOPE_API_KEY", "sk-chloe-ci-smoke-test-not-real")
+os.environ.setdefault("CHLOE_CRISIS_MODEL_ENABLED", "0")
+os.environ.setdefault("CHLOE_CHAT_IMAGE_TOOL", "0")
+os.environ.setdefault("CHLOE_CLAUDE_AGENT", "0")
+os.environ.setdefault("CHLOE_DOMESTIC_AGENT", "0")
+os.environ.setdefault("CHLOE_NOVEL_CHAT", "0")
 
 
 @pytest.fixture(autouse=True)
@@ -98,7 +98,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DEV_MODE", "1")
 
     import database
-    # 临时库，绝不碰 backend/fiona.db
+    # 临时库，绝不碰 backend/chloe.db
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "test.db"))
 
     import main  # noqa: F401  触发 app 装配

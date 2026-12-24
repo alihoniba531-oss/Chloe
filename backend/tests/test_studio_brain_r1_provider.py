@@ -182,11 +182,11 @@ def test_complete_failed_responses_settle_actual_usage_and_release_reserve(clien
 @pytest.fixture
 def public_config(client, monkeypatch):
     username = "r1-public-author"
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"g" * 32).decode())
-    monkeypatch.delenv("FIONA_BYOK_SECRET_PREVIOUS", raising=False)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"g" * 32).decode())
+    monkeypatch.delenv("CHLOE_BYOK_SECRET_PREVIOUS", raising=False)
     for name in crypto.FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", username)
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", username)
     user = run(database.get_or_create_user(username))
     run(byok_store.save_config(username, provider="anthropic", model=MODELS["claude"], api_key="offline-private-key"))
     headers = {"Authorization": "Bearer " + auth.create_token(username, user["session_version"])}
@@ -244,10 +244,10 @@ def test_public_availability_tracks_options_and_invalid_envelope_without_decrypt
 def test_public_status_understands_key_rotation_without_claiming_tag_verification(monkeypatch, public_config):
     username, _headers = public_config
     previous = base64.urlsafe_b64encode(b"g" * 32).decode()
-    monkeypatch.setenv("FIONA_BYOK_SECRET", base64.urlsafe_b64encode(b"h" * 32).decode())
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", base64.urlsafe_b64encode(b"h" * 32).decode())
     _forbid_decryption(monkeypatch)
     assert run(byok_store.get_public_status(username))["status"] == "needs_reentry"
-    monkeypatch.setenv("FIONA_BYOK_SECRET_PREVIOUS", "invalid," + previous)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET_PREVIOUS", "invalid," + previous)
     assert run(byok_store.get_public_status(username))["status"] == "ok"
     assert "authentication" in byok_store.get_public_status.__doc__
 

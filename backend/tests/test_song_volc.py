@@ -36,12 +36,12 @@ VECTOR_XDATE = "20250329T180937Z"
 @pytest.fixture(autouse=True)
 def _song_dir(tmp_path, monkeypatch):
     """硬性要求：任何新测试都把写歌目录指到临时目录，且不产生文件。"""
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "songs"))
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "songs"))
     # 假凭据；客户端只用于本地 MockTransport，不会访问真实网络。
     monkeypatch.setenv("VOLC_MUSIC_ACCESS_KEY", "test-ak")
     monkeypatch.setenv("VOLC_MUSIC_SECRET_KEY", "test-sk")
-    monkeypatch.delenv("FIONA_SONG_EXPLICIT_WATERMARK", raising=False)
-    monkeypatch.delenv("FIONA_AIGC_PRODUCER", raising=False)
+    monkeypatch.delenv("CHLOE_SONG_EXPLICIT_WATERMARK", raising=False)
+    monkeypatch.delenv("CHLOE_AIGC_PRODUCER", raising=False)
 
 
 def _signature(headers: dict) -> str:
@@ -565,8 +565,8 @@ def _project(brief: dict) -> dict:
 
 
 def test_build_params_required_fields(monkeypatch):
-    monkeypatch.setenv("FIONA_SONG_EXPLICIT_WATERMARK", "1")
-    monkeypatch.delenv("FIONA_AIGC_PRODUCER", raising=False)
+    monkeypatch.setenv("CHLOE_SONG_EXPLICIT_WATERMARK", "1")
+    monkeypatch.delenv("CHLOE_AIGC_PRODUCER", raising=False)
     project = _project({"language": "Chinese", "duration_seconds": 180})
     check = {"provider_text": "[verse]\n你好\n[chorus]\n你好"}
 
@@ -581,7 +581,7 @@ def test_build_params_required_fields(monkeypatch):
     assert params["SkipCopyCheck"] is False
     assert params["AigcWatermark"] is True
     assert params["ImplicitWaterMark"] == {
-        "ContentProducer": "Fiona",
+        "ContentProducer": "Chloe",
         "ProduceId": "version-abc",
         "Enable": True,
     }
@@ -593,8 +593,8 @@ def test_build_params_required_fields(monkeypatch):
 
 
 def test_build_params_optional_values_are_comma_joined(monkeypatch):
-    monkeypatch.setenv("FIONA_SONG_EXPLICIT_WATERMARK", "0")
-    monkeypatch.setenv("FIONA_AIGC_PRODUCER", "测试出品")
+    monkeypatch.setenv("CHLOE_SONG_EXPLICIT_WATERMARK", "0")
+    monkeypatch.setenv("CHLOE_AIGC_PRODUCER", "测试出品")
     project = _project(
         {
             "language": "English",

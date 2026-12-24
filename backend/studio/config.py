@@ -49,7 +49,7 @@ def _inflight(name: str) -> int:
 
 
 def _directory() -> Path:
-    raw = os.getenv("FIONA_STUDIO_DIR")
+    raw = os.getenv("CHLOE_STUDIO_DIR")
     if not raw:
         return DEFAULT_DIRECTORY
     try:
@@ -57,18 +57,18 @@ def _directory() -> Path:
             raise ValueError("invalid path")
         return Path(raw).expanduser().resolve()
     except (OSError, RuntimeError, ValueError):
-        _warn("FIONA_STUDIO_DIR")
+        _warn("CHLOE_STUDIO_DIR")
         return DEFAULT_DIRECTORY
 
 
 def _video_hosts() -> tuple[str, ...]:
-    raw = os.getenv("FIONA_STUDIO_VIDEO_HOSTS")
+    raw = os.getenv("CHLOE_STUDIO_VIDEO_HOSTS")
     if raw is None:
         return DEFAULT_VIDEO_HOSTS
     patterns = tuple(part.strip().lower() for part in raw.split(",") if part.strip())
     if patterns and all(re.fullmatch(r"[a-z0-9*](?:[a-z0-9.*-]*[a-z0-9*])?", part) for part in patterns):
         return patterns
-    _warn("FIONA_STUDIO_VIDEO_HOSTS")
+    _warn("CHLOE_STUDIO_VIDEO_HOSTS")
     return DEFAULT_VIDEO_HOSTS
 
 
@@ -100,17 +100,17 @@ class Settings:
 
 def get_settings() -> Settings:
     return Settings(
-        enabled=os.getenv("FIONA_STUDIO", "1") != "0",
-        owners=frozenset(part.strip() for part in os.getenv("FIONA_STUDIO_OWNERS", "").split(",") if part.strip()),
-        require_jwt=os.getenv("FIONA_STUDIO_REQUIRE_JWT", "1") != "0",
+        enabled=os.getenv("CHLOE_STUDIO", "1") != "0",
+        owners=frozenset(part.strip() for part in os.getenv("CHLOE_STUDIO_OWNERS", "").split(",") if part.strip()),
+        require_jwt=os.getenv("CHLOE_STUDIO_REQUIRE_JWT", "1") != "0",
         directory=_directory(),
-        daily_cny=_positive("FIONA_STUDIO_DAILY_CNY", 300),
-        max_quote_cny=_positive("FIONA_STUDIO_MAX_QUOTE_CNY", 100),
-        max_inflight_wan=_inflight("FIONA_STUDIO_MAX_INFLIGHT_WAN"),
-        max_inflight_seedance=_inflight("FIONA_STUDIO_MAX_INFLIGHT_SEEDANCE"),
+        daily_cny=_positive("CHLOE_STUDIO_DAILY_CNY", 300),
+        max_quote_cny=_positive("CHLOE_STUDIO_MAX_QUOTE_CNY", 100),
+        max_inflight_wan=_inflight("CHLOE_STUDIO_MAX_INFLIGHT_WAN"),
+        max_inflight_seedance=_inflight("CHLOE_STUDIO_MAX_INFLIGHT_SEEDANCE"),
         video_hosts=_video_hosts(),
-        poll_timeout_min=_positive("FIONA_STUDIO_POLL_TIMEOUT_MIN", 30),
-        brain_monthly_usd=_positive("FIONA_STUDIO_BRAIN_MONTHLY_USD", 40),
+        poll_timeout_min=_positive("CHLOE_STUDIO_POLL_TIMEOUT_MIN", 30),
+        brain_monthly_usd=_positive("CHLOE_STUDIO_BRAIN_MONTHLY_USD", 40),
         brain_default=_brain_default(),
         deepseek_model=_deepseek_model(),
         qwen_model=_qwen_model(),
@@ -119,34 +119,34 @@ def get_settings() -> Settings:
 
 
 def _brain_default() -> str:
-    value = os.getenv("FIONA_STUDIO_BRAIN_DEFAULT", "deepseek")
+    value = os.getenv("CHLOE_STUDIO_BRAIN_DEFAULT", "deepseek")
     if value in {"claude", "qwen", "deepseek"}:
         return value
-    _warn("FIONA_STUDIO_BRAIN_DEFAULT")
+    _warn("CHLOE_STUDIO_BRAIN_DEFAULT")
     return "deepseek"
 
 
 def _deepseek_model() -> str:
-    value = os.getenv("FIONA_STUDIO_DEEPSEEK_MODEL", "deepseek-flash")
+    value = os.getenv("CHLOE_STUDIO_DEEPSEEK_MODEL", "deepseek-flash")
     if value in {"deepseek-flash", "deepseek-v4-pro"}:
         return value
-    _warn("FIONA_STUDIO_DEEPSEEK_MODEL")
+    _warn("CHLOE_STUDIO_DEEPSEEK_MODEL")
     return "deepseek-flash"
 
 
 def _qwen_model() -> str:
-    value = os.getenv("FIONA_STUDIO_QWEN_MODEL", "qwen4-max")
+    value = os.getenv("CHLOE_STUDIO_QWEN_MODEL", "qwen4-max")
     if value in {"qwen4-max", "qwen3.8-max"}:
         return value
-    _warn("FIONA_STUDIO_QWEN_MODEL")
+    _warn("CHLOE_STUDIO_QWEN_MODEL")
     return "qwen4-max"
 
 
 def _vision_model() -> str:
-    value = os.getenv("FIONA_STUDIO_VISION_MODEL", DEFAULT_VISION_MODEL)
+    value = os.getenv("CHLOE_STUDIO_VISION_MODEL", DEFAULT_VISION_MODEL)
     if value == "":
         return DEFAULT_VISION_MODEL
     if re.fullmatch(r"[a-z0-9][a-z0-9.\-]{1,63}", value):
         return value
-    _warn("FIONA_STUDIO_VISION_MODEL")
+    _warn("CHLOE_STUDIO_VISION_MODEL")
     return DEFAULT_VISION_MODEL

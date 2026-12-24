@@ -30,12 +30,12 @@ def headers(user):
 
 @pytest.fixture
 def workshop(client, tmp_path, monkeypatch):
-    monkeypatch.setenv('FIONA_STUDIO', '1')
-    monkeypatch.setenv('FIONA_STUDIO_OWNERS', 'owner, other')
-    monkeypatch.setenv('FIONA_STUDIO_REQUIRE_JWT', '1')
-    monkeypatch.setenv('FIONA_STUDIO_DIR', str(tmp_path / 'studio'))
-    monkeypatch.setenv('FIONA_NOVEL', '1')
-    monkeypatch.setenv('FIONA_NOVEL_USERS', ' owner, other ')
+    monkeypatch.setenv('CHLOE_STUDIO', '1')
+    monkeypatch.setenv('CHLOE_STUDIO_OWNERS', 'owner, other')
+    monkeypatch.setenv('CHLOE_STUDIO_REQUIRE_JWT', '1')
+    monkeypatch.setenv('CHLOE_STUDIO_DIR', str(tmp_path / 'studio'))
+    monkeypatch.setenv('CHLOE_NOVEL', '1')
+    monkeypatch.setenv('CHLOE_NOVEL_USERS', ' owner, other ')
     book = {'id': 'book', 'title': '山月', 'status': 'completed', 'chapters_done': 2, 'words_done': 12,
             'completed_at': '2026-10-01', 'updated_at': '2026-10-02', 'bible_version': 3,
             'config': {'drama_adaptation': False, 'structure': 'v2', 'target': {'max_chapters': 2, '_secret': 1},
@@ -98,8 +98,8 @@ def sql(query, args=()):
 @pytest.mark.parametrize('allowed', ['', 'owner', ' owner, other ', 'owner-suffix'])
 def test_access_exactly_matches_novel_gate(monkeypatch, enabled, allowed):
     from routers.novel import workshop_user
-    monkeypatch.setenv('FIONA_NOVEL', enabled)
-    monkeypatch.setenv('FIONA_NOVEL_USERS', allowed)
+    monkeypatch.setenv('CHLOE_NOVEL', enabled)
+    monkeypatch.setenv('CHLOE_NOVEL_USERS', allowed)
     try:
         accepted = run(workshop_user('owner')) == 'owner'
     except HTTPException:
@@ -482,10 +482,10 @@ def test_new_routes_hidden_for_non_authors(workshop, method, path):
 
 def test_novel_disabled_and_foreign_resources(workshop, monkeypatch):
     client, auth, _ = workshop
-    monkeypatch.setenv('FIONA_NOVEL', '0')
+    monkeypatch.setenv('CHLOE_NOVEL', '0')
     assert client.get('/studio/sources/novels', headers=auth).json() == {'enabled': False, 'books': []}
     assert client.post('/studio/projects/from-novel', headers=auth, json={'book_id': 'book'}).status_code == 404
-    monkeypatch.setenv('FIONA_NOVEL', '1')
+    monkeypatch.setenv('CHLOE_NOVEL', '1')
     project = novel_project(workshop)
     foreign = headers('other')
     assert client.post('/studio/projects/from-novel', headers=foreign, json={'book_id': 'book'}).json() == {'detail': '作品不存在或无权访问'}

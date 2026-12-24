@@ -41,7 +41,7 @@ def _decode_secret(raw: str) -> bytes:
 
 def current_secret() -> bytes:
     try:
-        return _decode_secret(os.getenv("FIONA_BYOK_SECRET", ""))
+        return _decode_secret(os.getenv("CHLOE_BYOK_SECRET", ""))
     except ByokUnavailableError:
         _warn_once("secret")
         raise
@@ -64,11 +64,11 @@ def ensure_available() -> None:
 
 
 def key_id(secret: bytes) -> str:
-    return hmac.new(secret, b"fiona:byok:key-id:v1", hashlib.sha256).hexdigest()[:16]
+    return hmac.new(secret, b"chloe:byok:key-id:v1", hashlib.sha256).hexdigest()[:16]
 
 
 def _aad(username: str, provider: str, base_url: str | None) -> bytes:
-    return f"fiona:byok:v1|{username}|{provider}|{base_url or ''}".encode()
+    return f"chloe:byok:v1|{username}|{provider}|{base_url or ''}".encode()
 
 
 def encrypt_key(api_key: str, username: str, provider: str, base_url: str | None = None) -> tuple[bytes, str]:
@@ -84,7 +84,7 @@ def decrypt_key(ciphertext: bytes, stored_key_id: str, username: str, provider: 
     if not isinstance(stored_key_id, str) or not re.fullmatch(r"[0-9a-f]{16}", stored_key_id):
         raise NeedsReentryError
     keys = [current]
-    for raw in os.getenv("FIONA_BYOK_SECRET_PREVIOUS", "").split(","):
+    for raw in os.getenv("CHLOE_BYOK_SECRET_PREVIOUS", "").split(","):
         if not raw.strip():
             continue
         try:

@@ -7,8 +7,8 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WATCHER = ROOT / "watcher-mac/Sources/FionaWatcherCore/Watcher.swift"
-STATUS = ROOT / "watcher-mac/Sources/FionaWatcherCore/CaptureStatus.swift"
+WATCHER = ROOT / "watcher-mac/Sources/ChloeWatcherCore/Watcher.swift"
+STATUS = ROOT / "watcher-mac/Sources/ChloeWatcherCore/CaptureStatus.swift"
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -75,7 +75,7 @@ def test_new_unit_tests_use_clt_and_are_outside_the_immutable_old_test_inventory
     assert source.count("@Test") >= 7
     assert "NSError(domain:" in source and "addingTimeInterval(60)" in source
     package = (ROOT / "watcher-mac/Package.swift").read_text()
-    assert 'name: "FionaWatcherCaptureStatusTests"' in package
+    assert 'name: "ChloeWatcherCaptureStatusTests"' in package
     assert 'path: "CaptureStatusTests"' in package
     assert ".package(" not in package
 

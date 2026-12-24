@@ -212,7 +212,7 @@ async def _studio_setup(state: dict) -> None:
     assert len(snapshot["bodies"]) == len(snapshot["manifest"]["chapters"])
     state["project_id"] = project["id"]
     state["snapshot"] = snapshot
-    state["studio_dir"] = Path(os.environ["FIONA_STUDIO_DIR"])
+    state["studio_dir"] = Path(os.environ["CHLOE_STUDIO_DIR"])
 
 
 async def _studio_reset(state: dict) -> None:
@@ -268,11 +268,11 @@ def test_cancelled_write_leaves_no_lock(tmp_path, monkeypatch, case):
     """每个取消点上：任务以 CancelledError 结束，且写锁已经空闲。"""
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "cancel_misc.db"))
     monkeypatch.setattr(database, "SQLITE_BUSY_TIMEOUT", 0.3)
-    monkeypatch.setenv("FIONA_BYOK_SECRET", SECRET)
-    monkeypatch.delenv("FIONA_BYOK_SECRET_PREVIOUS", raising=False)
+    monkeypatch.setenv("CHLOE_BYOK_SECRET", SECRET)
+    monkeypatch.delenv("CHLOE_BYOK_SECRET_PREVIOUS", raising=False)
     for name in crypto.FORBIDDEN_ENV:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "studio"))
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "studio"))
     state: dict = {}
 
     async def scenario():

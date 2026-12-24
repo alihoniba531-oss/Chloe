@@ -65,23 +65,23 @@ def offline(monkeypatch):
 @pytest.fixture
 def enabled(monkeypatch):
     """小说聊天与工作室门控打开；新开关由各用例显式控制。"""
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", "1")
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", f"author, {USER}, {OTHER}")
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", f"author, {USER}, {OTHER}")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.delenv("FIONA_NOVEL_CHAT_FEEDBACK", raising=False)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", f"author, {USER}, {OTHER}")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", f"author, {USER}, {OTHER}")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.delenv("CHLOE_NOVEL_CHAT_FEEDBACK", raising=False)
 
 
 @pytest.fixture
 def create_enabled(enabled, monkeypatch):
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "1")
 
 
 @pytest.fixture
 def feedback_enabled(enabled, monkeypatch):
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_FEEDBACK", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_FEEDBACK", "1")
 
 
 @pytest.fixture
@@ -300,13 +300,13 @@ def test_switch_matrix_off_values_match_head(enabled, monkeypatch, method, crisi
     import services.claude_agent as agent
 
     if create is None:
-        monkeypatch.delenv("FIONA_NOVEL_CHAT_CREATE", raising=False)
+        monkeypatch.delenv("CHLOE_NOVEL_CHAT_CREATE", raising=False)
     else:
-        monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", create)
+        monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", create)
     if feedback is None:
-        monkeypatch.delenv("FIONA_NOVEL_CHAT_FEEDBACK", raising=False)
+        monkeypatch.delenv("CHLOE_NOVEL_CHAT_FEEDBACK", raising=False)
     else:
-        monkeypatch.setenv("FIONA_NOVEL_CHAT_FEEDBACK", feedback)
+        monkeypatch.setenv("CHLOE_NOVEL_CHAT_FEEDBACK", feedback)
     ctx, state = _turn_context(method, crisis)
     tools = agent.client_tools_for_turn(ctx, state)
     names = [tool["name"] for tool in tools]
@@ -325,9 +325,9 @@ def test_switch_matrix_feedback_on_appends_tool(feedback_enabled, monkeypatch, m
     import services.claude_agent as agent
 
     if create is None:
-        monkeypatch.delenv("FIONA_NOVEL_CHAT_CREATE", raising=False)
+        monkeypatch.delenv("CHLOE_NOVEL_CHAT_CREATE", raising=False)
     else:
-        monkeypatch.setenv("FIONA_NOVEL_CHAT_CREATE", create)
+        monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", create)
     ctx, state = _turn_context(method, crisis)
     tools = agent.client_tools_for_turn(ctx, state)
     names = [tool["name"] for tool in tools]
@@ -345,8 +345,8 @@ def test_feedback_switch_still_requires_novel_chat_and_whitelist(enabled, monkey
     import services.chat_service as chat
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT", novel_chat)
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_FEEDBACK", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT", novel_chat)
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_FEEDBACK", "1")
     ctx = chat.ChatContext(user, "把意见交给书斋", False, None, "把意见交给书斋", [], 0, "persona", [])
     state = chat.ChatState(trace={})
     assert agent.client_tools_for_turn(ctx, state) is agent.CLAUDE_CLIENT_TOOLS
@@ -1511,8 +1511,8 @@ def workshop(client, monkeypatch):
     from novel import runner
     from rate_limit import limiter
 
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", f"{NOVEL_USER},{NOVEL_OTHER}")
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", f"{NOVEL_USER},{NOVEL_OTHER}")
     monkeypatch.setattr(limiter, "enabled", False)
     asyncio.run(database.get_or_create_user(NOVEL_USER))
     asyncio.run(database.get_or_create_user(NOVEL_OTHER))
@@ -1718,7 +1718,7 @@ def test_init_db_creates_feedback_table_without_switch(tmp_path, monkeypatch):
     _require_feedback()
     import database
 
-    monkeypatch.delenv("FIONA_NOVEL_CHAT_FEEDBACK", raising=False)
+    monkeypatch.delenv("CHLOE_NOVEL_CHAT_FEEDBACK", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "unconditional.db"))
     asyncio.run(database.init_db())
     with sqlite3.connect(database.DB_PATH) as db:
@@ -1740,7 +1740,7 @@ def test_init_db_adds_feedback_column_to_old_messages_table(tmp_path, monkeypatc
             "CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, "
             "role TEXT NOT NULL, content TEXT NOT NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)",
         )
-    monkeypatch.delenv("FIONA_NOVEL_CHAT_FEEDBACK", raising=False)
+    monkeypatch.delenv("CHLOE_NOVEL_CHAT_FEEDBACK", raising=False)
     monkeypatch.setattr(database, "DB_PATH", str(path))
     asyncio.run(database.init_db())
     with sqlite3.connect(path) as db:
@@ -1756,7 +1756,7 @@ def test_bad_missing_feedback_switch_is_caught(enabled, monkeypatch):
     import services.chat_service as chat
     import services.claude_agent as agent
 
-    monkeypatch.setenv("FIONA_NOVEL_CHAT_FEEDBACK", "0")
+    monkeypatch.setenv("CHLOE_NOVEL_CHAT_FEEDBACK", "0")
     source = _read("services/claude_agent.py")
     marker = "if novel_feedback_enabled(ctx.user):"
     assert marker in source, "新开关判断的实现标记消失，无法做坏副本自检"

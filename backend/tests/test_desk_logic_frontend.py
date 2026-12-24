@@ -254,7 +254,7 @@ process.stdout.write(JSON.stringify({
     ]
     assert result["freshDefault"] is True
     assert result["distinct"] is True
-    assert result["key"] == "fiona.desk.v1:alice"
+    assert result["key"] == "chloe.desk.v1:alice"
 
 
 def test_read_desk_prefs_swallows_errors_and_uses_account_key():
@@ -283,7 +283,7 @@ process.stdout.write(JSON.stringify({
 }));
 """, {"validNovelId": DRAFT_ID})
     assert result["validRead"] == {"open": True, "novelId": DRAFT_ID, "stage": "episodes"}
-    assert result["calls"] == ["fiona.desk.v1:alice"]
+    assert result["calls"] == ["chloe.desk.v1:alice"]
     assert result["emptyRead"] == DEFAULT_PREFS
     assert result["emptyCalls"] == []
     assert result["throwingRead"] == DEFAULT_PREFS
@@ -378,8 +378,8 @@ process.stdout.write(JSON.stringify({
 
     assert result["normalResult"] == {"open": True, "novelId": DRAFT_ID, "stage": "episodes"}
     assert [call[0] for call in result["normalCalls"]] == ["get", "set"]
-    assert result["normalCalls"][0][1] == "fiona.desk.v1:alice"
-    assert result["normalCalls"][1][1] == "fiona.desk.v1:alice"
+    assert result["normalCalls"][0][1] == "chloe.desk.v1:alice"
+    assert result["normalCalls"][1][1] == "chloe.desk.v1:alice"
     assert json.loads(result["normalCalls"][1][2]) == result["normalResult"]
 
     assert result["invalidResult"] == {"open": False, "novelId": None, "stage": "chapters"}

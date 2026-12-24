@@ -312,7 +312,7 @@ def test_local_watch_r4_effect_is_plain_js_without_ts_generics():
 
 
 def test_backup_script_includes_songs_and_timeout(tmp_path):
-    script = ROOT / "deploy" / "fiona-backup.sh"
+    script = ROOT / "deploy" / "chloe-backup.sh"
     text = script.read_text(encoding="utf-8")
     assert ".timeout" in text
 
@@ -343,15 +343,15 @@ def test_backup_script_includes_songs_and_timeout(tmp_path):
 
     env = os.environ.copy()
     for key in list(env):
-        if key.startswith("FIONA_"):
+        if key.startswith("CHLOE_"):
             env.pop(key)
     env.update(
-        FIONA_DB_PATH=str(source_db),
-        FIONA_UPLOADS_DIR=str(uploads),
-        FIONA_STUDIO_DIR=str(studio),
-        FIONA_SONG_DIR=str(songs),
-        FIONA_BACKUP_DIR=str(backups),
-        FIONA_BACKUP_RETENTION_DAYS="14",
+        CHLOE_DB_PATH=str(source_db),
+        CHLOE_UPLOADS_DIR=str(uploads),
+        CHLOE_STUDIO_DIR=str(studio),
+        CHLOE_SONG_DIR=str(songs),
+        CHLOE_BACKUP_DIR=str(backups),
+        CHLOE_BACKUP_RETENTION_DAYS="14",
     )
     result = subprocess.run(
         ["sh", str(script)],
@@ -362,7 +362,7 @@ def test_backup_script_includes_songs_and_timeout(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    song_archives = list(backups.glob("fiona-songs-*.tar.gz"))
+    song_archives = list(backups.glob("chloe-songs-*.tar.gz"))
     assert len(song_archives) == 1, [path.name for path in backups.iterdir()]
     archive_path = song_archives[0]
     assert stat.S_IMODE(archive_path.stat().st_mode) == 0o600
@@ -376,7 +376,7 @@ def test_backup_script_includes_songs_and_timeout(tmp_path):
         assert not any(
             part.startswith(".") for name in names for part in name.split("/")
         ), names
-    assert not list(backups.glob(".fiona-*"))
+    assert not list(backups.glob(".chloe-*"))
 
     backups_without_songs = tmp_path / "backups-without-songs"
     backups_without_songs.mkdir()
@@ -384,8 +384,8 @@ def test_backup_script_includes_songs_and_timeout(tmp_path):
     assert not missing_songs.exists()
     env_without_songs = {
         **env,
-        "FIONA_SONG_DIR": str(missing_songs),
-        "FIONA_BACKUP_DIR": str(backups_without_songs),
+        "CHLOE_SONG_DIR": str(missing_songs),
+        "CHLOE_BACKUP_DIR": str(backups_without_songs),
     }
     skipped = subprocess.run(
         ["sh", str(script)],
@@ -396,9 +396,9 @@ def test_backup_script_includes_songs_and_timeout(tmp_path):
         check=False,
     )
     assert skipped.returncode == 0, skipped.stderr
-    assert not list(backups_without_songs.glob("fiona-songs-*.tar.gz"))
-    assert list(backups_without_songs.glob("fiona-db-*.sqlite3"))
-    assert list(backups_without_songs.glob("fiona-uploads-*.tar.gz"))
+    assert not list(backups_without_songs.glob("chloe-songs-*.tar.gz"))
+    assert list(backups_without_songs.glob("chloe-db-*.sqlite3"))
+    assert list(backups_without_songs.glob("chloe-uploads-*.tar.gz"))
 
 
 def test_start_solo_dry_run_exposes_all_switches_without_secrets(tmp_path):
@@ -426,17 +426,17 @@ def test_start_solo_dry_run_exposes_all_switches_without_secrets(tmp_path):
     assert result.returncode == 0, result.stderr
     output = result.stdout + result.stderr
     for switch in (
-        "FIONA_CLAUDE_AGENT",
-        "FIONA_CHAT_IMAGE_TOOL",
-        "FIONA_LOCAL_WATCH",
-        "FIONA_NOVEL",
-        "FIONA_STUDIO",
-        "FIONA_DISCUSS",
-        "FIONA_SONG_AGENT",
+        "CHLOE_CLAUDE_AGENT",
+        "CHLOE_CHAT_IMAGE_TOOL",
+        "CHLOE_LOCAL_WATCH",
+        "CHLOE_NOVEL",
+        "CHLOE_STUDIO",
+        "CHLOE_DISCUSS",
+        "CHLOE_SONG_AGENT",
     ):
         assert f"{switch}=1" in output, switch
-    assert "FIONA_BACKEND_PORT=8010" in output
-    assert "FIONA_FRONTEND_PORT=3000" in output
+    assert "CHLOE_BACKEND_PORT=8010" in output
+    assert "CHLOE_FRONTEND_PORT=3000" in output
     assert "API_KEY=" not in output
     assert "SECRET=" not in output
     for secret in sentinels.values():

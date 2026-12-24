@@ -89,7 +89,7 @@
     "height": 1440
   },
   "returned_image_count": 1,
-  "media_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/cdc8521761b64a8fabf915d0267c23e5.png",
+  "media_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/cdc8521761b64a8fabf915d0267c23e5.png",
   "media_bytes": 5713023,
   "ffprobe": {
     "available": true,
@@ -154,7 +154,7 @@
         }
       ],
       "format": {
-        "filename": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/studio_data/_probe/media/cdc8521761b64a8fabf915d0267c23e5.png",
+        "filename": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/studio_data/_probe/media/cdc8521761b64a8fabf915d0267c23e5.png",
         "nb_streams": 1,
         "nb_programs": 0,
         "nb_stream_groups": 0,
@@ -168,5 +168,5 @@
   "status": "succeeded",
   "exit_code": 0,
   "elapsed_s": 20.505684,
-  "fixture_path": "~/Desktop/ai-workspace/.worktrees/fiona-studio/backend/tests/fixtures/studio/seedream-20261016-131010.json"
+  "fixture_path": "~/Desktop/ai-workspace/.worktrees/chloe-studio/backend/tests/fixtures/studio/seedream-20261016-131010.json"
 }

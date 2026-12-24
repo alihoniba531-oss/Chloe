@@ -107,8 +107,8 @@ def search_once(query, context):
 
 @pytest.fixture
 def workshop(client, monkeypatch):
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", f"{USER},{OTHER}")
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", f"{USER},{OTHER}")
     monkeypatch.setattr(limiter, "enabled", False)
     fake = FakeLLM(dict(RESPONSES))
     monkeypatch.setattr(
@@ -291,10 +291,10 @@ ROUTES = [
 def test_admission_hides_every_route_when_disabled(client, monkeypatch, value):
     """场景 1：开关未设或不是字面 1 时，全部 /discuss/* 路由都 404。"""
     if value is None:
-        monkeypatch.delenv("FIONA_DISCUSS", raising=False)
+        monkeypatch.delenv("CHLOE_DISCUSS", raising=False)
     else:
-        monkeypatch.setenv("FIONA_DISCUSS", value)
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", f"{USER},{OTHER}")
+        monkeypatch.setenv("CHLOE_DISCUSS", value)
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", f"{USER},{OTHER}")
     for method, path in ROUTES:
         kwargs = {"headers": HEADERS}
         if method in ("POST", "PATCH", "DELETE"):
@@ -307,11 +307,11 @@ def test_admission_hides_every_route_when_disabled(client, monkeypatch, value):
 def test_admission_whitelist_and_access(workshop, monkeypatch):
     """场景 1：白名单外 403 固定文案；白名单内 /discuss/access 为 allowed。"""
     client, _ = workshop
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", "someone_else")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", "someone_else")
     response = client.get("/discuss/access", headers=HEADERS)
     assert response.status_code == 403
     assert response.json() == {"detail": "讨论群暂未对该账号开放"}
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", USER)
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", USER)
     response = client.get("/discuss/access", headers=HEADERS)
     assert response.status_code == 200
     assert response.json() == {"allowed": True}
@@ -421,12 +421,12 @@ def test_second_group_while_one_active_is_409(workshop):
 
 
 def test_daily_group_cap_applies_in_dev_mode(workshop, monkeypatch):
-    """场景 15：FIONA_DAILY_DISCUSS_GROUPS=1 时当天第二个群 429，DEV_MODE=1 同样生效。"""
+    """场景 15：CHLOE_DAILY_DISCUSS_GROUPS=1 时当天第二个群 429，DEV_MODE=1 同样生效。"""
     client, _ = workshop
     assert __import__("os").getenv("DEV_MODE") == "1"
     group = create_group(client)
     wait(client, group["id"], "awaiting_start")
-    monkeypatch.setenv("FIONA_DAILY_DISCUSS_GROUPS", "1")
+    monkeypatch.setenv("CHLOE_DAILY_DISCUSS_GROUPS", "1")
     response = client.post("/discuss/groups", json={
         "request": "今天再研究一个新的方向",
         "budget_strawberries": 500,

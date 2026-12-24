@@ -127,8 +127,8 @@ def _wait(client, novel_id, state, headers):
 def test_chapter_http_endpoint_returns_alternative_replies_saved_by_the_engine(client, monkeypatch, style, automation):
     username = "alternative_records_author"
     headers = {"X-Dev-User": username}
-    monkeypatch.setenv("FIONA_NOVEL", "1")
-    monkeypatch.setenv("FIONA_NOVEL_USERS", username)
+    monkeypatch.setenv("CHLOE_NOVEL", "1")
+    monkeypatch.setenv("CHLOE_NOVEL_USERS", username)
     monkeypatch.setattr(limiter, "enabled", False)
     fake = _fake_with_three_alternatives(style)
     monkeypatch.setattr(runner, "router_factory", lambda store, *args: LLMRouter(store, dry_run=True, fake=fake))

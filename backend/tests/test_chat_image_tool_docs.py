@@ -40,7 +40,7 @@ def offline_network_guard(monkeypatch):
 
 
 def test_persona_names_both_image_models_without_claiming_completion(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     assert "当前聊天可以按文字描述生成图片（可选 Seedream 5.0 Flash 或 Qwen Image 3.0）" in AGENT_IDENTITY_RULES
     assert "只有实际收到生成结果时才说图片已生成" in AGENT_IDENTITY_RULES
 
@@ -49,10 +49,10 @@ def test_persona_names_both_image_models_without_claiming_completion(monkeypatch
     "README.md", "CLAUDE.md", "PLAN.md", "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md",
 ])
 def test_docs_explain_tool_routing_billing_privacy_and_limits(monkeypatch, filename):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     document = (ROOT / filename).read_text()
     for required in (
-        "FIONA_CHAT_IMAGE_TOOL", "deepseek-flash", "qwen3.8-flash", "每轮最多一张图",
+        "CHLOE_CHAT_IMAGE_TOOL", "deepseek-flash", "qwen3.8-flash", "每轮最多一张图",
         "使用的描述", "成功扣 10", "失败退款", "BYOK 文字仍免费", "字节跳动火山引擎",
         "描述可能包含对话里出现过的内容", "prompt_extend", "两次读之间的间隔",
         "加生图 150 秒",
@@ -63,9 +63,9 @@ def test_docs_explain_tool_routing_billing_privacy_and_limits(monkeypatch, filen
 
 
 def test_env_template_documents_runtime_switch_and_image_credentials(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     document = (ROOT / "backend/.env.example").read_text()
-    assert "FIONA_CHAT_IMAGE_TOOL=1" in document
+    assert "CHLOE_CHAT_IMAGE_TOOL=1" in document
     assert "ARK_API_KEY=\n" in document
     assert "SEEDREAM_IMAGE_MODEL=doubao-seedream-5-0-flash-260915" in document
     assert "两次读之间的间隔" in document
@@ -77,16 +77,16 @@ def test_env_template_documents_runtime_switch_and_image_credentials(monkeypatch
     "README.md", "CLAUDE.md", "PLAN.md", "docs/ARCHITECTURE.md", "docs/DEPLOYMENT.md",
 ])
 def test_docs_distinguish_crisis_tool_guard_from_legacy_pending(monkeypatch, filename):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     document = (ROOT / filename).read_text()
     assert "possible 信息/求助语境的生图 pending 沿用旧路由" in document
     assert "非 high/possible 危机、已预扣且" not in document
 
 
 def test_existing_tests_default_to_legacy_route(monkeypatch):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     document = (ROOT / "backend/tests/conftest.py").read_text()
-    assert 'os.environ.setdefault("FIONA_CHAT_IMAGE_TOOL", "0")' in document
+    assert 'os.environ.setdefault("CHLOE_CHAT_IMAGE_TOOL", "0")' in document
 
 
 @pytest.mark.parametrize("filename", [
@@ -94,7 +94,7 @@ def test_existing_tests_default_to_legacy_route(monkeypatch):
     "backend/.env.example",
 ])
 def test_r1_docs_explain_native_and_planner_data_flow(monkeypatch, filename):
-    monkeypatch.setenv("FIONA_CHAT_IMAGE_TOOL", "1")
+    monkeypatch.setenv("CHLOE_CHAT_IMAGE_TOOL", "1")
     document = (ROOT / filename).read_text()
     for required in (
         "原生工具模式", "判断器模式", "qwen3.8-flash", "最近 6 条对话",
@@ -130,6 +130,6 @@ def test_r2_architecture_restores_complete_legacy_image_route():
 
 def test_r2_deployment_explains_sse_no_transform_for_next_proxy():
     document = (ROOT / "docs/DEPLOYMENT.md").read_text()
-    paragraph = next(p for p in document.split("\n\n") if "FIONA_BACKEND_ORIGIN=http://127.0.0.1:8001" in p)
+    paragraph = next(p for p in document.split("\n\n") if "CHLOE_BACKEND_ORIGIN=http://127.0.0.1:8001" in p)
     assert "Cache-Control: no-transform" in paragraph
     assert "Next 代理压缩缓冲导致流式事件延迟到达" in paragraph

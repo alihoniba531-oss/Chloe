@@ -31,7 +31,7 @@ def module_offline():
 def isolated(monkeypatch):
     from services import local_watch
     from routers import local_watch as router
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "1")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "1")
     router._windows.clear()
     router._observation_rates.clear()
     local_watch._rule_locks.clear()
@@ -206,7 +206,7 @@ def test_alerts_after_limit_fields_isolation(client, dev_headers):
     assert len(client.get("/local-watch/alerts", headers={"X-Dev-User": "someone_else"}).json()) == 1
 
 def test_switch_404_all_endpoints_unauthenticated(client, monkeypatch):
-    monkeypatch.setenv("FIONA_LOCAL_WATCH", "0")
+    monkeypatch.setenv("CHLOE_LOCAL_WATCH", "0")
     for method, suffix in [("POST", "/devices"), ("GET", "/devices"), ("DELETE", "/devices/1"), ("GET", "/rules"), ("POST", "/rules"), ("PATCH", "/rules/1"), ("DELETE", "/rules/1"), ("GET", "/windows"), ("GET", "/alerts"), ("POST", "/heartbeat"), ("POST", "/observations")]:
         response = client.request(method, "/local-watch" + suffix)
         assert response.status_code == 404 and response.headers["cache-control"] == "private, no-store"

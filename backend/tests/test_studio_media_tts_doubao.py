@@ -121,7 +121,7 @@ async def test_success_stream_collects_multiline_chunks(doubao_key, install_tran
     assert request.headers["X-Api-Request-Id"]
     assert request.headers["Content-Type"] == "application/json"
     body = json.loads(request.content)
-    assert body["user"] == {"uid": "fiona-studio"}
+    assert body["user"] == {"uid": "chloe-studio"}
     assert body["req_params"]["text"] == TEXT
     assert body["req_params"]["speaker"] == VOICE
     assert body["req_params"]["audio_params"] == {

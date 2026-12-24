@@ -22,5 +22,5 @@ commands.allow = ["probe_backend"]
 
 [[permission]]
 identifier = "allow-open-logs-dir"
-description = "Open the fiona data directory (startup.log + ssh.log) in the OS file manager."
+description = "Open the chloe data directory (startup.log + ssh.log) in the OS file manager."
 commands.allow = ["open_logs_dir"]

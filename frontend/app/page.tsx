@@ -103,7 +103,7 @@ interface ImageReferenceSelection {
 }
 const EMPTY_REFERENCE_IMAGES: ImageReferenceSelection["images"] = [];
 
-const IMAGE_MODEL_STORAGE_KEY = "fiona_image_model";
+const IMAGE_MODEL_STORAGE_KEY = "chloe_image_model";
 
 interface PreparedTtsAudio {
   text: string;
@@ -302,7 +302,7 @@ function weatherForecastCondition(forecast: WeatherForecastDay) {
     : [forecast.dayWeather, forecast.nightWeather].filter(Boolean).join("转");
 }
 
-const costHintSeenKey = (username: string) => `fiona_cost_hint_seen:${encodeURIComponent(username)}`;
+const costHintSeenKey = (username: string) => `chloe_cost_hint_seen:${encodeURIComponent(username)}`;
 /** 该账号在本浏览器首次进聊天时返回 true 并记下；浏览器存储不可用时按首次处理。 */
 function markCostHintSeen(username: string): boolean {
   try {
@@ -555,10 +555,10 @@ export default function ChatPage() {
   useEffect(() => {
     const openNovelSettings = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== novelFrameRef.current?.contentWindow) return;
-      if (event.data?.type === "fiona-novel-open-settings") {
+      if (event.data?.type === "chloe-novel-open-settings") {
         setSettingsTab("settings");
         setDrawer("settings");
-      } else if (event.data?.type === "fiona-novel-close") {
+      } else if (event.data?.type === "chloe-novel-close") {
         setDrawer(current => current === "novel" ? null : current);
         Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-controls="novel-drawer"]'))
           .find(button => button.getClientRects().length > 0)?.focus();
@@ -570,7 +570,7 @@ export default function ChatPage() {
   useEffect(() => {
     const closeStudio = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== studioFrameRef.current?.contentWindow) return;
-      if (event.data?.type !== "fiona-studio-close") return;
+      if (event.data?.type !== "chloe-studio-close") return;
       setDrawer(current => current === "studio" ? null : current);
       Array.from(document.querySelectorAll<HTMLButtonElement>('button[aria-controls="studio-drawer"]'))
         .find(button => button.getClientRects().length > 0)?.focus();
@@ -581,7 +581,7 @@ export default function ChatPage() {
   useEffect(() => {
     const closeDiscuss = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== discussFrameRef.current?.contentWindow) return;
-      if (event.data?.type !== "fiona-discuss-close") return;
+      if (event.data?.type !== "chloe-discuss-close") return;
       setDrawer(current => current === "discuss" ? null : current);
       focusVisibleDrawerTrigger("discuss-drawer");
     };
@@ -819,14 +819,14 @@ export default function ChatPage() {
       setHydrated(true);
     };
     const onStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === "fiona_user") hydrate();
+      if (!event.key || event.key === "chloe_user") hydrate();
     };
     hydrate();
     window.addEventListener("storage", onStorage);
-    window.addEventListener("fiona-user-changed", hydrate);
+    window.addEventListener("chloe-user-changed", hydrate);
     return () => {
       window.removeEventListener("storage", onStorage);
-      window.removeEventListener("fiona-user-changed", hydrate);
+      window.removeEventListener("chloe-user-changed", hydrate);
     };
   }, []);
 
@@ -1718,7 +1718,7 @@ export default function ChatPage() {
         if (localWatchNotificationsEnabled(username) && "Notification" in window && Notification.permission === "granted") {
           for (const alert of alerts) {
             try {
-              const notification = new Notification("Fiona · 本机提醒", { body: alert.summary, tag: `fiona-local-watch-${alert.id}` });
+              const notification = new Notification("Chloe · 本机提醒", { body: alert.summary, tag: `chloe-local-watch-${alert.id}` });
               notification.onclick = () => { window.focus(); notification.close(); };
             } catch { /* The saved chat alert remains available if notifications are unsupported. */ }
           }
@@ -1774,7 +1774,7 @@ export default function ChatPage() {
         if (localWatchNotificationsEnabled(username) && "Notification" in window && Notification.permission === "granted") {
           for (const notice of notices) {
             try {
-              const notification = new Notification("Fiona · 工作室提醒", { body: notice.summary, tag: `fiona-studio-${notice.id}` });
+              const notification = new Notification("Chloe · 工作室提醒", { body: notice.summary, tag: `chloe-studio-${notice.id}` });
               notification.onclick = () => { window.focus(); notification.close(); };
             } catch { /* The saved chat notice remains available without system notifications. */ }
           }

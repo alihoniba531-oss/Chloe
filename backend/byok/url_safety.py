@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 import httpcore
 import httpx
 
-_DNS_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="fiona-byok-dns")
+_DNS_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="chloe-byok-dns")
 _DNS_TIMEOUT = 5.0
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")

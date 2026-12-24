@@ -36,8 +36,8 @@ MISSING = object()
 @pytest.fixture
 def workshop(client, monkeypatch):
     """开关、白名单、限流与离线模型，写法照 ``test_discuss_api.py``。"""
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", USER)
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", USER)
     monkeypatch.setattr(limiter, "enabled", False)
     fake = FakeLLM(dict(RESPONSES))
     monkeypatch.setattr(

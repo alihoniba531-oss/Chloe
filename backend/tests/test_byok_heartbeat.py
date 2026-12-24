@@ -37,7 +37,7 @@ def offline(monkeypatch):
     import services.chat_service as chat
     monkeypatch.setattr(chat, "_BYOK_HEARTBEAT_SECONDS", 0.05, raising=False)
     monkeypatch.setattr(chat, "check_chat_daily_cap", lambda *a, **k: None)
-    monkeypatch.setenv("FIONA_BYOK_MAX_STREAMS", "8")
+    monkeypatch.setenv("CHLOE_BYOK_MAX_STREAMS", "8")
     assert chat._BYOK_ACTIVE == 0
     yield
     assert chat._BYOK_ACTIVE == 0 and not chat._BYOK_USERS

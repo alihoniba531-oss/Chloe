@@ -54,23 +54,23 @@ def test_documents_contain_no_local_absolute_paths(path):
 def test_env_template_declares_discuss_switches_and_defaults():
     text = (ROOT / "backend/.env.example").read_text(encoding="utf-8")
     for name, value in (
-        ("FIONA_DISCUSS", "0"),
-        ("FIONA_DISCUSS_USERS", ""),
-        ("FIONA_DISCUSS_MAX_RUNNING", "2"),
-        ("FIONA_DAILY_DISCUSS_GROUPS", "5"),
-        ("FIONA_DISCUSS_SEARCH_STRAWBERRIES", "2"),
+        ("CHLOE_DISCUSS", "0"),
+        ("CHLOE_DISCUSS_USERS", ""),
+        ("CHLOE_DISCUSS_MAX_RUNNING", "2"),
+        ("CHLOE_DAILY_DISCUSS_GROUPS", "5"),
+        ("CHLOE_DISCUSS_SEARCH_STRAWBERRIES", "2"),
     ):
         assert re.search(rf"^{name}={re.escape(value)}$", text, re.M), name
-    assert re.search(r"^# FIONA_DISCUSS_PRICE_JSON=", text, re.M)
+    assert re.search(r"^# CHLOE_DISCUSS_PRICE_JSON=", text, re.M)
 
     lines = text.splitlines()
     for name in (
-        "FIONA_DISCUSS",
-        "FIONA_DISCUSS_USERS",
-        "FIONA_DISCUSS_MAX_RUNNING",
-        "FIONA_DAILY_DISCUSS_GROUPS",
-        "FIONA_DISCUSS_SEARCH_STRAWBERRIES",
-        "FIONA_DISCUSS_PRICE_JSON",
+        "CHLOE_DISCUSS",
+        "CHLOE_DISCUSS_USERS",
+        "CHLOE_DISCUSS_MAX_RUNNING",
+        "CHLOE_DAILY_DISCUSS_GROUPS",
+        "CHLOE_DISCUSS_SEARCH_STRAWBERRIES",
+        "CHLOE_DISCUSS_PRICE_JSON",
     ):
         index = next(i for i, line in enumerate(lines) if name in line)
         comments = [line for line in lines[max(0, index - 2):index] if line.startswith("#")]
@@ -97,12 +97,12 @@ def test_privacy_sections_cover_vendors_search_avatar_and_keys(path):
 def test_deployment_lists_discuss_settings_and_vendor_alerts():
     text = (ROOT / "docs/DEPLOYMENT.md").read_text(encoding="utf-8")
     for name in (
-        "FIONA_DISCUSS",
-        "FIONA_DISCUSS_USERS",
-        "FIONA_DISCUSS_MAX_RUNNING",
-        "FIONA_DAILY_DISCUSS_GROUPS",
-        "FIONA_DISCUSS_SEARCH_STRAWBERRIES",
-        "FIONA_DISCUSS_PRICE_JSON",
+        "CHLOE_DISCUSS",
+        "CHLOE_DISCUSS_USERS",
+        "CHLOE_DISCUSS_MAX_RUNNING",
+        "CHLOE_DAILY_DISCUSS_GROUPS",
+        "CHLOE_DISCUSS_SEARCH_STRAWBERRIES",
+        "CHLOE_DISCUSS_PRICE_JSON",
     ):
         assert name in text, name
     assert "讨论群开启后会调用千问、DeepSeek、豆包和千问搜索" in text

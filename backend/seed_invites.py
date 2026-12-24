@@ -11,7 +11,7 @@ from admin_env import AdminConfigError, admin_options_parser, configure_database
 async def main(argv: list[str] | None = None) -> int:
     options, remaining = parse_admin_options(argv)
     parser = argparse.ArgumentParser(
-        description="生成 Fiona 内测邀请码", parents=[admin_options_parser()]
+        description="生成 Chloe 内测邀请码", parents=[admin_options_parser()]
     )
     parser.add_argument("count", nargs="?", type=int, default=10, help="新建数量（1–200，默认 10）")
     args = parser.parse_args(remaining)

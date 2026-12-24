@@ -48,13 +48,13 @@ REVIEW = {"verdict": "issues", "summary": "镜 2 的台词可以落到更具体�
 
 @pytest.fixture
 def kb(client, monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO", "1")
-    monkeypatch.setenv("FIONA_STUDIO_OWNERS", "kb-owner,kb-other")
-    monkeypatch.setenv("FIONA_STUDIO_REQUIRE_JWT", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD", "40")
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_DEFAULT", "qwen")
+    monkeypatch.setenv("CHLOE_STUDIO", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_OWNERS", "kb-owner,kb-other")
+    monkeypatch.setenv("CHLOE_STUDIO_REQUIRE_JWT", "1")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD", "40")
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_DEFAULT", "qwen")
 
     accounts = {}
     for username in ("kb-owner", "kb-other"):
@@ -209,7 +209,7 @@ def test_quote_confirm_once_expiry_and_daily_cap(kb, monkeypatch):
     assert start(kb, p, expired["id"]).status_code == 409
 
     capped = quote(kb, p).json()
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "0.00000001")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "0.00000001")
     assert start(kb, p, capped["id"]).status_code == 409
     assert kb["state"]["scheduled"] == [trial_id]
 
@@ -510,7 +510,7 @@ def test_claude_monthly_budget_counts_kb_placeholders(kb, monkeypatch):
     first = quote(kb, p).json()
     second = quote(kb, p).json()
     assert first["totals"]["USD"] > 0
-    monkeypatch.setenv("FIONA_STUDIO_BRAIN_MONTHLY_USD",
+    monkeypatch.setenv("CHLOE_STUDIO_BRAIN_MONTHLY_USD",
                        str(first["totals"]["USD"] * 1.05))
     assert start(kb, p, first["id"]).status_code == 200
     assert start(kb, p, second["id"]).status_code == 409
@@ -701,14 +701,14 @@ def test_review_quote_covers_shot_plan_output_upper_bound(kb):
 def test_quote_max_cny_cap_blocks_before_and_after_quote(kb, monkeypatch):
     p = project(kb)
     before = len(run(rows("SELECT id FROM studio_quotes")))
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "0.00000001")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "0.00000001")
     blocked = quote(kb, p)
     assert blocked.status_code == 409
     assert len(run(rows("SELECT id FROM studio_quotes"))) == before
 
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
     data = quote(kb, p).json()
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "0.00000001")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "0.00000001")
     assert start(kb, p, data["id"]).status_code == 409
 
 

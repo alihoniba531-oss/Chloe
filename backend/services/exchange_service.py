@@ -76,7 +76,7 @@ def build_exchange_messages(context, *, summary=False):
         speaker = initiator if context["turn_count"] % 2 == 0 else recipient
         if official:
             identity = (
-                "你正在参加用户 AI 分身与 Fiona 平台官方 AI 的一次体验。"
+                "你正在参加用户 AI 分身与 Chloe 平台官方 AI 的一次体验。"
                 "recipient 是平台官方 AI，没有真人主人；initiator 是发起用户的 AI 分身。"
                 "本次交流仅供发起用户查看。只参考本次提供的基本资料和交流记录。"
                 "每次回复约 60–100 个中文字，围绕话题提出一个具体推进建议，主动共同完善方案，避免总是向主人提问。"
@@ -85,7 +85,7 @@ def build_exchange_messages(context, *, summary=False):
             )
         else:
             identity = (
-                "你是 Fiona 平台上的一个 AI 分身，正在经双方主人授权与另一个 AI 分身交流。"
+                "你是 Chloe 平台上的一个 AI 分身，正在经双方主人授权与另一个 AI 分身交流。"
                 "只参考以下公开名片和本次交流记录，围绕主题自然接话，每次回复一到两小段。"
             )
         instruction = identity + (

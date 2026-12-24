@@ -14,10 +14,10 @@ OTHER = "bob"
 
 @pytest.fixture
 def discuss_env(monkeypatch):
-    monkeypatch.setenv("FIONA_DISCUSS", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_USERS", f"{USER}, {OTHER}")
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT", "1")
-    monkeypatch.setenv("FIONA_DISCUSS_CHAT_CARDS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_USERS", f"{USER}, {OTHER}")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT", "1")
+    monkeypatch.setenv("CHLOE_DISCUSS_CHAT_CARDS", "1")
     return monkeypatch
 
 
@@ -36,35 +36,35 @@ def test_chat_enabled_requires_every_condition(discuss_env):
     # 主开关缺失或不是字面 "1" 都不开放。
     for value in (None, "0", "true", "2"):
         if value is None:
-            discuss_env.delenv("FIONA_DISCUSS", raising=False)
+            discuss_env.delenv("CHLOE_DISCUSS", raising=False)
         else:
-            discuss_env.setenv("FIONA_DISCUSS", value)
+            discuss_env.setenv("CHLOE_DISCUSS", value)
         assert config.chat_enabled(USER) is False
-    discuss_env.setenv("FIONA_DISCUSS", "1")
+    discuss_env.setenv("CHLOE_DISCUSS", "1")
 
     # 聊天开关缺失或不是字面 "1" 都不开放。
     for value in (None, "0", "true", "2"):
         if value is None:
-            discuss_env.delenv("FIONA_DISCUSS_CHAT", raising=False)
+            discuss_env.delenv("CHLOE_DISCUSS_CHAT", raising=False)
         else:
-            discuss_env.setenv("FIONA_DISCUSS_CHAT", value)
+            discuss_env.setenv("CHLOE_DISCUSS_CHAT", value)
         assert config.chat_enabled(USER) is False
 
 
 def test_chat_enabled_reads_environment_on_every_call(discuss_env):
     assert config.chat_enabled(USER) is True
-    discuss_env.setenv("FIONA_DISCUSS_CHAT", "0")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT", "0")
     assert config.chat_enabled(USER) is False
-    discuss_env.setenv("FIONA_DISCUSS_CHAT", "1")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT", "1")
     assert config.chat_enabled(USER) is True
-    discuss_env.setenv("FIONA_DISCUSS_USERS", OTHER)
+    discuss_env.setenv("CHLOE_DISCUSS_USERS", OTHER)
     assert config.chat_enabled(USER) is False
-    discuss_env.setenv("FIONA_DISCUSS_USERS", OTHER)
+    discuss_env.setenv("CHLOE_DISCUSS_USERS", OTHER)
     assert config.chat_enabled(OTHER) is True
 
 
 def test_chat_enabled_is_off_by_default(monkeypatch):
-    for name in ("FIONA_DISCUSS", "FIONA_DISCUSS_USERS", "FIONA_DISCUSS_CHAT"):
+    for name in ("CHLOE_DISCUSS", "CHLOE_DISCUSS_USERS", "CHLOE_DISCUSS_CHAT"):
         monkeypatch.delenv(name, raising=False)
     assert config.chat_enabled(USER) is False
 
@@ -72,21 +72,21 @@ def test_chat_enabled_is_off_by_default(monkeypatch):
 def test_chat_cards_enabled_requires_cards_switch_and_chat(discuss_env):
     assert config.chat_cards_enabled(USER) is True
 
-    discuss_env.setenv("FIONA_DISCUSS_CHAT_CARDS", "0")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT_CARDS", "0")
     assert config.chat_cards_enabled(USER) is False
-    discuss_env.setenv("FIONA_DISCUSS_CHAT_CARDS", "true")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT_CARDS", "true")
     assert config.chat_cards_enabled(USER) is False
-    discuss_env.delenv("FIONA_DISCUSS_CHAT_CARDS", raising=False)
+    discuss_env.delenv("CHLOE_DISCUSS_CHAT_CARDS", raising=False)
     assert config.chat_cards_enabled(USER) is False
 
-    discuss_env.setenv("FIONA_DISCUSS_CHAT_CARDS", "1")
-    discuss_env.setenv("FIONA_DISCUSS_CHAT", "0")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT_CARDS", "1")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT", "0")
     assert config.chat_cards_enabled(USER) is False
-    discuss_env.setenv("FIONA_DISCUSS_CHAT", "1")
-    discuss_env.setenv("FIONA_DISCUSS", "0")
+    discuss_env.setenv("CHLOE_DISCUSS_CHAT", "1")
+    discuss_env.setenv("CHLOE_DISCUSS", "0")
     assert config.chat_cards_enabled(USER) is False
-    discuss_env.setenv("FIONA_DISCUSS", "1")
-    discuss_env.setenv("FIONA_DISCUSS_USERS", OTHER)
+    discuss_env.setenv("CHLOE_DISCUSS", "1")
+    discuss_env.setenv("CHLOE_DISCUSS_USERS", OTHER)
     assert config.chat_cards_enabled(USER) is False
     assert config.chat_cards_enabled(None) is False
 
@@ -106,23 +106,23 @@ def daily_cap_env(monkeypatch):
 
 def test_discuss_daily_cap_is_registered_and_defaults_to_60(daily_cap_env):
     assert rate_limit._DAILY_SETTINGS["discuss_read"] == (
-        "FIONA_DAILY_DISCUSS_READS", 60)
-    daily_cap_env.delenv("FIONA_DAILY_DISCUSS_READS", raising=False)
+        "CHLOE_DAILY_DISCUSS_READS", 60)
+    daily_cap_env.delenv("CHLOE_DAILY_DISCUSS_READS", raising=False)
     assert rate_limit.daily_cap("discuss_read") == 60
     assert rate_limit.daily_cap_message("discuss_read") == (
         "今天看讨论群的次数已用完，明天再来。")
 
 
 def test_discuss_daily_cap_reads_override_and_falls_back(daily_cap_env):
-    daily_cap_env.setenv("FIONA_DAILY_DISCUSS_READS", "7")
+    daily_cap_env.setenv("CHLOE_DAILY_DISCUSS_READS", "7")
     assert rate_limit.daily_cap("discuss_read") == 7
     for value in ("0", "-1", "abc", "", "1.5"):
-        daily_cap_env.setenv("FIONA_DAILY_DISCUSS_READS", value)
+        daily_cap_env.setenv("CHLOE_DAILY_DISCUSS_READS", value)
         assert rate_limit.daily_cap("discuss_read") == 60
 
 
 def test_discuss_daily_cap_counts_only_success_and_blocks_at_limit(daily_cap_env):
-    daily_cap_env.setenv("FIONA_DAILY_DISCUSS_READS", "2")
+    daily_cap_env.setenv("CHLOE_DAILY_DISCUSS_READS", "2")
     user = "daily-cap-success"
 
     def read_once(*, success):

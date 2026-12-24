@@ -73,7 +73,7 @@ async def get_current_user(
     u = await _decode_bearer(authorization)
     if u:
         return u
-    u = await authenticate_token(request.cookies.get("fiona_token"))
+    u = await authenticate_token(request.cookies.get("chloe_token"))
     if u:
         return u
     if _dev_mode() and is_loopback_client(request):
@@ -98,7 +98,7 @@ async def get_optional_user(
         return u
     # Plaza Feed 等匿名白名单会绕过全局中间件；若浏览器带着会话 Cookie，
     # 仍应识别身份以提供个性化结果。
-    u = await authenticate_token(request.cookies.get("fiona_token"))
+    u = await authenticate_token(request.cookies.get("chloe_token"))
     if u:
         return u
     if _dev_mode() and is_loopback_client(request):
@@ -113,7 +113,7 @@ async def ws_authenticate(websocket: WebSocket) -> str | None:
     成功返回 username；失败返回 None（调用方负责 close）。"""
     params = websocket.query_params
     # 浏览器 WebSocket 握手会自动带同源 HttpOnly Cookie，不再需要把 JWT 放进 URL。
-    token = websocket.cookies.get("fiona_token")
+    token = websocket.cookies.get("chloe_token")
     u = await authenticate_token(token)
     if u:
         return u

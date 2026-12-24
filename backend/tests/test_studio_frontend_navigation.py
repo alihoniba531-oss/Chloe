@@ -136,7 +136,7 @@ def test_sidebar_account_switch_cancels_and_ignores_old_access():
     assert probe(r"""
 env.defer=true;const instance=mount(load('components/Sidebar.tsx').default);await flush();
 const old=env.requests[0];assert(old);env.owner='reader';env.status=404;
-dispatch('fiona-user-changed');assert(old.signal.aborted);await flush();
+dispatch('chloe-user-changed');assert(old.signal.aborted);await flush();
 assert.equal(links(instance).length,0);resolve(old);await flush();assert.equal(links(instance).length,0);
 resolve(env.requests[1]);await flush();assert.equal(links(instance).length,0);
 instance.close();process.stdout.write(JSON.stringify(true));
@@ -167,7 +167,7 @@ def test_home_studio_drawer_is_gated_keeps_frame_and_checks_message_sender():
     listener = source.split("const closeStudio =", 1)[1].split('}, []);', 1)[0]
     assert "event.origin !== window.location.origin" in listener
     assert "event.source !== studioFrameRef.current?.contentWindow" in listener
-    assert 'event.data?.type !== "fiona-studio-close"' in listener
+    assert 'event.data?.type !== "chloe-studio-close"' in listener
     assert 'if (studioAllowed) toggleDrawer("studio")' in source
 
 

@@ -29,20 +29,20 @@ _OUTLINE_KEYS = ('title', 'chapter_goal', 'scenes', 'beats', 'opening_hook', 'en
 
 
 def novel_access(username: str) -> bool:
-    allowed = {name.strip() for name in os.getenv('FIONA_NOVEL_USERS', '').split(',') if name.strip()}
-    return os.getenv('FIONA_NOVEL', '0') == '1' and username in allowed
+    allowed = {name.strip() for name in os.getenv('CHLOE_NOVEL_USERS', '').split(',') if name.strip()}
+    return os.getenv('CHLOE_NOVEL', '0') == '1' and username in allowed
 
 
 def novel_chat_enabled(username: str) -> bool:
-    return os.getenv('FIONA_NOVEL_CHAT', '0') == '1' and novel_access(username)
+    return os.getenv('CHLOE_NOVEL_CHAT', '0') == '1' and novel_access(username)
 
 
 def novel_create_enabled(username: str) -> bool:
-    return os.getenv('FIONA_NOVEL_CHAT_CREATE', '0') == '1' and novel_chat_enabled(username)
+    return os.getenv('CHLOE_NOVEL_CHAT_CREATE', '0') == '1' and novel_chat_enabled(username)
 
 
 def novel_feedback_enabled(username: str) -> bool:
-    return os.getenv('FIONA_NOVEL_CHAT_FEEDBACK', '0') == '1' and novel_chat_enabled(username)
+    return os.getenv('CHLOE_NOVEL_CHAT_FEEDBACK', '0') == '1' and novel_chat_enabled(username)
 
 
 async def _novel_call(function, *args):

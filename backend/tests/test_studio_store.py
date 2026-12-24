@@ -17,8 +17,8 @@ from studio import spend, store
 def studio_database(tmp_path, monkeypatch):
     import database
     monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "studio.sqlite"))
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "300")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "100")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "300")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "100")
     async def setup():
         async with store.connection(transaction=True) as db:
             await db.execute("CREATE TABLE users(username TEXT PRIMARY KEY)")
@@ -95,7 +95,7 @@ def test_quote_expiry_only_limits_confirmation():
 
 def test_daily_budget_is_atomic_global_and_dev_mode_cannot_bypass(monkeypatch):
     monkeypatch.setenv("DEV_MODE", "1")
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "1.5")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "1.5")
     async def scenario():
         one, image_one = await scene("one")
         two, image_two = await scene("two")
@@ -110,7 +110,7 @@ def test_daily_budget_is_atomic_global_and_dev_mode_cannot_bypass(monkeypatch):
 
 
 def test_uncertain_keeps_reservation_and_release_is_explicit(monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "1.5")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "1.5")
     async def scenario():
         project, asset = await scene()
         job = await job_for(project, asset)
@@ -182,7 +182,7 @@ def test_numeric_seedance_tokens_settle_and_release_reservation(tokens):
 @pytest.mark.parametrize("status", ["failed", "expired", "downloaded"])
 @pytest.mark.parametrize("tokens", [-1, 1.5, "-1", "1.5", "invalid"])
 def test_invalid_seedance_tokens_keep_terminal_reservation_and_budget(monkeypatch, status, tokens):
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "4.074")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "4.074")
     async def scenario():
         project, asset = await scene()
         job = await job_for(project, asset, provider="seedance")
@@ -212,11 +212,11 @@ def test_invalid_seedance_tokens_keep_terminal_reservation_and_budget(monkeypatc
 def test_quote_cap_is_live_and_quotes_do_not_reserve(monkeypatch):
     async def scenario():
         project, asset = await scene()
-        monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "1.49")
+        monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "1.49")
         with pytest.raises(HTTPException) as error:
             await quoted(project, asset)
         assert error.value.status_code == 422 and "1.49" in error.value.detail
-        monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "1.5")
+        monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "1.5")
         quote = await quoted(project, asset)
         assert quote["today"] == {"committed_cny": 0.0, "remaining_cny": 300.0}
         assert (await spend.today())["committed_cny"] == 0
@@ -229,7 +229,7 @@ def test_quote_cap_is_live_and_quotes_do_not_reserve(monkeypatch):
     ("1.234", "wan", 5, "¥1.23"),
 ])
 def test_quote_limit_message_has_two_decimal_places(monkeypatch, cap, provider, duration, expected):
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", cap)
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", cap)
     async def scenario():
         project, asset = await scene()
         with pytest.raises(HTTPException) as error:
@@ -241,7 +241,7 @@ def test_quote_limit_message_has_two_decimal_places(monkeypatch, cap, provider, 
 
 @pytest.mark.parametrize("daily,expected", [("1.5", "¥0.00"), ("2", "¥0.50"), ("2.734", "¥1.23")])
 def test_remaining_budget_message_has_two_decimal_places(monkeypatch, daily, expected):
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", daily)
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", daily)
     async def scenario():
         project, asset = await scene()
         await job_for(project, asset)
@@ -362,8 +362,8 @@ def test_concurrent_identical_uploads_share_one_asset():
 
 
 def test_large_finite_budget_configuration_does_not_fail(monkeypatch):
-    monkeypatch.setenv("FIONA_STUDIO_DAILY_CNY", "1e308")
-    monkeypatch.setenv("FIONA_STUDIO_MAX_QUOTE_CNY", "1e30")
+    monkeypatch.setenv("CHLOE_STUDIO_DAILY_CNY", "1e308")
+    monkeypatch.setenv("CHLOE_STUDIO_MAX_QUOTE_CNY", "1e30")
     async def scenario():
         project, asset = await scene()
         quote = await quoted(project, asset)
@@ -387,7 +387,7 @@ def test_create_project_rechecks_account_after_deletion():
 
 def test_upload_holds_write_lock_until_file_and_asset_are_saved(monkeypatch, tmp_path):
     from studio import storage
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(tmp_path / "media"))
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(tmp_path / "media"))
     image = io.BytesIO()
     Image.new("RGB", (640, 480)).save(image, "PNG")
     data = image.getvalue()
@@ -428,7 +428,7 @@ def test_upload_holds_write_lock_until_file_and_asset_are_saved(monkeypatch, tmp
 def test_cancelled_upload_waits_for_thread_then_removes_orphan_file(monkeypatch, tmp_path):
     from studio import storage
     root = tmp_path / "media"
-    monkeypatch.setenv("FIONA_STUDIO_DIR", str(root))
+    monkeypatch.setenv("CHLOE_STUDIO_DIR", str(root))
     image = io.BytesIO()
     Image.new("RGB", (640, 480)).save(image, "PNG")
     data = image.getvalue()

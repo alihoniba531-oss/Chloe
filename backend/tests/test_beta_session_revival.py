@@ -26,7 +26,7 @@ def test_deleted_tester_name_is_retired_and_old_token_stays_invalid(client):
 
     login = client.post("/auth/redeem-invite", json={"code": first[1][0]})
     assert login.status_code == 200
-    old_token = client.cookies.get("fiona_token")
+    old_token = client.cookies.get("chloe_token")
     assert old_token
     assert asyncio.run(authenticate_token(old_token)) == "tester02"
 
@@ -51,7 +51,7 @@ def test_deleted_tester_name_is_retired_and_old_token_stays_invalid(client):
     recreated = asyncio.run(database.get_or_create_user("tester02"))
     assert recreated["session_version"] > 0
     assert asyncio.run(authenticate_token(old_token)) is None
-    client.cookies.set("fiona_token", old_token)
+    client.cookies.set("chloe_token", old_token)
     assert client.get("/profile").status_code == 401
 
 

@@ -23,7 +23,7 @@ def _client_ip(request) -> str:
     """只有受信任代理对端提供的代理头可用于限流。
 
     uvicorn 通常已按 X-Forwarded-For 改写 client.host，此时直接用该地址。
-    对端仍属于 FIONA_TRUSTED_PROXIES 时，依次取 X-Real-IP、XFF 最后一跳。
+    对端仍属于 CHLOE_TRUSTED_PROXIES 时，依次取 X-Real-IP、XFF 最后一跳。
     每个反代入口必须覆盖 X-Real-IP，并向 X-Forwarded-For 追加真实来源。
     无效 IP（如 TestClient 的 testclient）不受信，保留原值作为键。
     """
@@ -35,7 +35,7 @@ def _client_ip(request) -> str:
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
         address = address.ipv4_mapped
     trusted = False
-    for raw in os.getenv("FIONA_TRUSTED_PROXIES", "127.0.0.1,::1").split(","):
+    for raw in os.getenv("CHLOE_TRUSTED_PROXIES", "127.0.0.1,::1").split(","):
         try:
             network = ipaddress.ip_network(raw.strip(), strict=False)
         except ValueError:
@@ -61,17 +61,17 @@ def _client_ip(request) -> str:
 limiter = Limiter(key_func=_client_ip)
 
 _DAILY_SETTINGS = {
-    "official_exchange": ("FIONA_DAILY_OFFICIAL_EXCHANGES", 3),
-    "hot_expand": ("FIONA_DAILY_HOT_EXPANDS", 30),
-    "card_detail": ("FIONA_DAILY_CARD_DETAILS", 30),
-    "asr": ("FIONA_DAILY_ASR", 300),
-    "weather": ("FIONA_DAILY_WEATHER", 30),
-    "byok_chat": ("FIONA_DAILY_BYOK_CHATS", 200),
-    "byok_test": ("FIONA_DAILY_BYOK_TESTS", 20),
-    "novel_chapter": ("FIONA_DAILY_NOVEL_CHAPTERS", 30),
-    "novel_read": ("FIONA_DAILY_NOVEL_READS", 60),
-    "discuss_read": ("FIONA_DAILY_DISCUSS_READS", 60),
-    "watch_judge": ("FIONA_DAILY_WATCH_JUDGE", 500),
+    "official_exchange": ("CHLOE_DAILY_OFFICIAL_EXCHANGES", 3),
+    "hot_expand": ("CHLOE_DAILY_HOT_EXPANDS", 30),
+    "card_detail": ("CHLOE_DAILY_CARD_DETAILS", 30),
+    "asr": ("CHLOE_DAILY_ASR", 300),
+    "weather": ("CHLOE_DAILY_WEATHER", 30),
+    "byok_chat": ("CHLOE_DAILY_BYOK_CHATS", 200),
+    "byok_test": ("CHLOE_DAILY_BYOK_TESTS", 20),
+    "novel_chapter": ("CHLOE_DAILY_NOVEL_CHAPTERS", 30),
+    "novel_read": ("CHLOE_DAILY_NOVEL_READS", 60),
+    "discuss_read": ("CHLOE_DAILY_DISCUSS_READS", 60),
+    "watch_judge": ("CHLOE_DAILY_WATCH_JUDGE", 500),
 }
 _INVALID_DAILY_WARNED: set[str] = set()
 

@@ -116,9 +116,9 @@ def test_env_template_declares_chat_switches_and_daily_cap():
     lines = text.splitlines()
     assert f"# ── {MARKER}──" in text
     for pattern, name, keyword in (
-        (r"^FIONA_DISCUSS_CHAT=0$", "FIONA_DISCUSS_CHAT", "聊天看讨论群"),
-        (r"^FIONA_DISCUSS_CHAT_CARDS=0$", "FIONA_DISCUSS_CHAT_CARDS", "任务卡与意见卡"),
-        (r"^# FIONA_DAILY_DISCUSS_READS=60$", "FIONA_DAILY_DISCUSS_READS", "每日成功读取"),
+        (r"^CHLOE_DISCUSS_CHAT=0$", "CHLOE_DISCUSS_CHAT", "聊天看讨论群"),
+        (r"^CHLOE_DISCUSS_CHAT_CARDS=0$", "CHLOE_DISCUSS_CHAT_CARDS", "任务卡与意见卡"),
+        (r"^# CHLOE_DAILY_DISCUSS_READS=60$", "CHLOE_DAILY_DISCUSS_READS", "每日成功读取"),
     ):
         matches = [index for index, line in enumerate(lines) if re.fullmatch(pattern, line)]
         assert len(matches) == 1, f"{name} 未按预期出现一次"
@@ -144,8 +144,8 @@ def test_claude_md_size_and_third_phase_section_limits():
     size = len(body.encode("utf-8"))
     assert size <= 260, f"CLAUDE.md 新节为 {size} 字节"
     for phrase in (
-        "FIONA_DISCUSS_CHAT",
-        "FIONA_DISCUSS_CHAT_CARDS",
+        "CHLOE_DISCUSS_CHAT",
+        "CHLOE_DISCUSS_CHAT_CARDS",
         "backend/discuss/chat.py",
         "backend/discuss/cards.py",
         "docs/ARCHITECTURE.md",
@@ -187,11 +187,11 @@ def test_readme_explains_switches_free_limit_and_privacy():
     assert path.is_file(), "缺少 README.md"
     body = section(path.read_text(encoding="utf-8"), f"## {MARKER}")
     for phrase in (
-        "FIONA_DISCUSS=1",
-        "FIONA_DISCUSS_USERS",
-        "FIONA_DISCUSS_CHAT=1",
-        "FIONA_DISCUSS_CHAT_CARDS=1",
-        "FIONA_DAILY_DISCUSS_READS=60",
+        "CHLOE_DISCUSS=1",
+        "CHLOE_DISCUSS_USERS",
+        "CHLOE_DISCUSS_CHAT=1",
+        "CHLOE_DISCUSS_CHAT_CARDS=1",
+        "CHLOE_DAILY_DISCUSS_READS=60",
         "默认 60",
         "不扣草莓",
         "隐私",
@@ -250,9 +250,9 @@ def test_plan_entry_lists_third_phase_and_all_known_limitations():
     heading = f"## 2026-11-15：{MARKER}"
     body = section(path.read_text(encoding="utf-8"), heading)
     for phrase in (
-        "FIONA_DISCUSS_CHAT",
-        "FIONA_DISCUSS_CHAT_CARDS",
-        "FIONA_DAILY_DISCUSS_READS",
+        "CHLOE_DISCUSS_CHAT",
+        "CHLOE_DISCUSS_CHAT_CARDS",
+        "CHLOE_DAILY_DISCUSS_READS",
         "discuss_task_cards",
         "discuss_note_cards",
         "discuss_task_id",
@@ -316,17 +316,17 @@ def test_deployment_documents_new_variables_runtime_rules_and_privacy():
     assert path.is_file(), "缺少 docs/DEPLOYMENT.md"
     text = path.read_text(encoding="utf-8")
     table_rows = (
-        "| `FIONA_DISCUSS_CHAT` |",
-        "| `FIONA_DISCUSS_CHAT_CARDS` |",
-        "| `FIONA_DAILY_DISCUSS_READS` |",
+        "| `CHLOE_DISCUSS_CHAT` |",
+        "| `CHLOE_DISCUSS_CHAT_CARDS` |",
+        "| `CHLOE_DAILY_DISCUSS_READS` |",
     )
     for prefix in table_rows:
         assert prefix in text, f"变量表缺少：{prefix}"
     body = section(text, f"## {MARKER}部署")
     for phrase in (
-        "FIONA_DISCUSS_CHAT",
-        "FIONA_DISCUSS_CHAT_CARDS",
-        "FIONA_DAILY_DISCUSS_READS",
+        "CHLOE_DISCUSS_CHAT",
+        "CHLOE_DISCUSS_CHAT_CARDS",
+        "CHLOE_DAILY_DISCUSS_READS",
         "默认 `0`",
         "默认 `60`",
         "调用时读取",

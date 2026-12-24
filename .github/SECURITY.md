@@ -19,5 +19,5 @@ and disclosure timeline through the private advisory.
 ## Secrets and local data
 
 Use `backend/.env.example` as the configuration template. Real `.env` files,
-`backend/fiona.db`, `backend/uploads/`, backups, logs, and
-`desktop/fiona.config.json` must remain local and must never be committed.
+`backend/chloe.db`, `backend/uploads/`, backups, logs, and
+`desktop/chloe.config.json` must remain local and must never be committed.

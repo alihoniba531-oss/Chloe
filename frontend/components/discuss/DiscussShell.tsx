@@ -10,7 +10,7 @@ export default function DiscussShell({ embedded, children }: { embedded: boolean
     if (!embedded || window.parent === window) return;
     const close = (event: KeyboardEvent) => {
       if (canCloseNovelDrawer(event, document.activeElement, !!document.querySelector("dialog[open]"))) {
-        window.parent.postMessage({ type: "fiona-discuss-close" }, window.location.origin);
+        window.parent.postMessage({ type: "chloe-discuss-close" }, window.location.origin);
       }
     };
     window.addEventListener("keydown", close);

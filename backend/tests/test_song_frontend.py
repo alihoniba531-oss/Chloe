@@ -17,7 +17,7 @@ CONVERSATIONS = ROOT / "frontend/lib/useConversations.ts"
 
 @pytest.fixture(autouse=True)
 def isolated_song_dir(tmp_path, monkeypatch):
-    monkeypatch.setenv("FIONA_SONG_DIR", str(tmp_path / "song_data"))
+    monkeypatch.setenv("CHLOE_SONG_DIR", str(tmp_path / "song_data"))
 
 
 def read(path: Path) -> str:
