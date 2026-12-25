@@ -152,9 +152,9 @@ function HistoryForAccount({ username }: { username: string }) {
       <Glaze as="header" variant="strip" className="sticky top-3 z-20 m-3 flex items-center gap-4 rounded-[16px] px-[22px] py-3 max-md:flex-wrap max-md:gap-2 max-md:px-4">
         <div className="flex shrink-0 items-center gap-2 max-md:min-w-0 max-md:max-w-[60vw]">
           <div className="max-md:min-w-0">
-            <p className="text-fs-18 font-medium leading-tight tracking-[0.08em]">历史记录</p>
+            <p className="text-fs-18 leading-tight tracking-[0.08em]">历史记录</p>
             <p className="mt-0.5 text-fs-12 text-[color:var(--ink2)] max-md:truncate">
-              {username} <span aria-hidden="true" className="mx-1 inline-block h-2.5 w-px bg-[color:var(--rule2)]" /> <span className="readout"><b>{loading ? "…" : allMsgs.length}</b> 条</span>
+              {username} <span aria-hidden="true" className="mx-1 inline-block h-2.5 w-px bg-[color:var(--rule2)]" /> <span className="readout"><span className="text-[color:var(--ink)]">{loading ? "…" : allMsgs.length}</span> 条</span>
             </p>
             <p className="mt-0.5 text-fs-11 text-[color:var(--ink2)]">北京时间</p>
           </div>
@@ -195,7 +195,7 @@ function HistoryForAccount({ username }: { username: string }) {
         <Glaze as="aside" variant="panel" fur className="mb-3 ml-3 flex w-56 shrink-0 flex-col rounded-[18px] max-md:mr-3 max-md:w-auto">
           {/* 快捷筛选 */}
           <div className="px-3 pt-4 pb-2 max-md:pt-3">
-            <p className="mb-2 px-1 text-fs-12 font-medium text-[color:var(--ink2)]">快捷筛选</p>
+            <p className="mb-2 px-1 text-fs-12 text-[color:var(--ink2)]">快捷筛选</p>
             <div className="flex flex-col gap-0.5 max-md:grid max-md:grid-cols-4 max-md:gap-1">
               {quickLabels.map(({ key, label }) => (
                 <button
@@ -216,7 +216,7 @@ function HistoryForAccount({ username }: { username: string }) {
 
           {/* 日期区间 */}
           <div className="border-t px-3 py-3 max-md:py-2" style={{ borderColor: "var(--carve)" }}>
-            <p className="mb-2 flex items-center gap-1 px-1 text-fs-12 font-medium text-[color:var(--ink2)]">
+            <p className="mb-2 flex items-center gap-1 px-1 text-fs-12 text-[color:var(--ink2)]">
               <Calendar size={12} style={{ color: "var(--ink)" }} />
               自定义区间
             </p>
@@ -284,7 +284,7 @@ function HistoryForAccount({ username }: { username: string }) {
 
           {/* 日期列表 */}
           <div className="flex-1 overflow-y-auto border-t px-3 pb-4 pt-3 max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-2 max-md:pt-2 mobile-scrollbar-none" style={{ borderColor: "var(--carve)" }}>
-            <p className="mb-2 px-1 text-fs-12 font-medium text-[color:var(--ink2)]">按日期跳转</p>
+            <p className="mb-2 px-1 text-fs-12 text-[color:var(--ink2)]">按日期跳转</p>
             <div className="flex flex-col gap-0.5 max-md:flex-row max-md:gap-1">
               {dateStats.map(([day, count]) => {
                 const isActive = dateFrom === day && dateTo === day;
@@ -312,7 +312,7 @@ function HistoryForAccount({ username }: { username: string }) {
           {/* 筛选结果摘要 */}
           {(query || dateFrom || dateTo) && (
             <div className="flex items-center gap-2 text-fs-11 text-[color:var(--ink2)] pb-1 max-md:flex-wrap">
-              <span>筛选结果：<span className="readout"><b>{filtered.length}</b> 条</span></span>
+              <span>筛选结果：<span className="readout"><span className="text-[color:var(--ink)]">{filtered.length}</span> 条</span></span>
               {query && <span className="chip h-6 px-2 text-fs-11 max-md:h-auto max-md:max-w-full max-md:break-all max-md:whitespace-normal">含「{query}」</span>}
               {(dateFrom || dateTo) && (
                 <span className="chip h-6 px-2 text-fs-11">

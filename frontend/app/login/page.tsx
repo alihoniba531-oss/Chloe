@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { setAuth } from "@/lib/auth";
+import { isImeEvent } from "@/lib/ergo";
 import Signal from "@/components/Signal";
 import Glaze from "@/components/Glaze";
 import InkLandscape from "@/components/InkLandscape";
@@ -22,6 +23,7 @@ export default function LoginPage() {
   const [err,     setErr]     = useState("");
   const [showTest, setShowTest] = useState(false);
   const [testUser, setTestUser] = useState("tester");
+  const isComposingRef = useRef(false);
 
   // 开发测试入口：不走短信 OTP，直接以指定 username 建立会话。
   // 仅 NODE_ENV=development 时渲染按钮；后端也需 DEV_MODE=1，否则返回 404。
@@ -169,7 +171,9 @@ export default function LoginPage() {
                     value={invite}
                     disabled={loading}
                     onChange={e => setInvite(e.target.value.toUpperCase().replace(/\s/g, ""))}
-                    onKeyDown={e => e.key === "Enter" && handleRedeem()}
+                    onCompositionStart={() => { isComposingRef.current = true; }}
+                    onCompositionEnd={() => { isComposingRef.current = false; }}
+                    onKeyDown={e => { if (e.key === "Enter" && !isImeEvent(e, isComposingRef.current)) handleRedeem(); }}
                     className="readout h-[52px] w-full rounded-none border-0 border-b border-[color:var(--rule2)] bg-transparent p-0 text-fs-22 shadow-[0_1px_0_var(--etch)] tracking-[0.12em] text-[color:var(--ink)] outline-none placeholder:tracking-normal placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50"
                     autoFocus
                   />
@@ -197,7 +201,9 @@ export default function LoginPage() {
                       value={phone}
                       disabled={loading}
                       onChange={e => setPhone(e.target.value.replace(/\D/g, "").slice(0, 11))}
-                      onKeyDown={e => e.key === "Enter" && handleSendOtp()}
+                      onCompositionStart={() => { isComposingRef.current = true; }}
+                      onCompositionEnd={() => { isComposingRef.current = false; }}
+                      onKeyDown={e => { if (e.key === "Enter" && !isImeEvent(e, isComposingRef.current)) handleSendOtp(); }}
                       className="min-w-0 flex-1 bg-transparent text-fs-22 font-normal text-[color:var(--ink)] outline-none placeholder:text-[color:var(--ink2)] disabled:opacity-50"
                       autoFocus
                     />
@@ -229,7 +235,9 @@ export default function LoginPage() {
                     value={code}
                     disabled={loading}
                     onChange={e => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    onKeyDown={e => e.key === "Enter" && handleVerify()}
+                    onCompositionStart={() => { isComposingRef.current = true; }}
+                    onCompositionEnd={() => { isComposingRef.current = false; }}
+                    onKeyDown={e => { if (e.key === "Enter" && !isImeEvent(e, isComposingRef.current)) handleVerify(); }}
                     className="readout h-[52px] w-full rounded-none border-0 border-b border-[color:var(--rule2)] bg-transparent p-0 text-fs-22 shadow-[0_1px_0_var(--etch)] tracking-[0.3em] text-[color:var(--ink)] outline-none placeholder:tracking-normal placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50"
                     autoFocus
                   />
@@ -275,7 +283,9 @@ export default function LoginPage() {
                     placeholder="测试用户名（默认 tester）"
                     value={testUser}
                     onChange={e => setTestUser(e.target.value)}
-                    onKeyDown={e => e.key === "Enter" && handleTestLogin()}
+                    onCompositionStart={() => { isComposingRef.current = true; }}
+                    onCompositionEnd={() => { isComposingRef.current = false; }}
+                    onKeyDown={e => { if (e.key === "Enter" && !isImeEvent(e, isComposingRef.current)) handleTestLogin(); }}
                     className="h-[44px] w-full rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3 text-fs-16.5 outline-none placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50"
                   />
                   <button

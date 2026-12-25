@@ -14,6 +14,7 @@ import Signal from "@/components/Signal";
 import MyAgentWorkspace from "@/components/MyAgentWorkspace";
 import AgentExchangeWorkspace from "@/components/AgentExchangeWorkspace";
 import DeskDock from "@/components/desk/DeskDock";
+import CommandPalette from "@/components/CommandPalette";
 import { useConversations } from "@/lib/useConversations";
 import { useStrawberryBalance } from "@/lib/useStrawberryBalance";
 import { useTheme } from "@/lib/useTheme";
@@ -35,7 +36,8 @@ import { readLocalReferenceImage, MAX_REFERENCE_FILE_BYTES, REFERENCE_FILE_TYPES
 import { useAccountRequest } from "@/lib/useAccountIdentity";
 import { CHAT_MODEL_REV_KEY, CLAUDE_EFFORTS, CHAT_MODEL_EFFORT_LABELS, CHAT_MODEL_EFFORT_TITLES, chatModelErrorMessage, getChatModel, modelDisplayName, setChatModelEnabled, setChatModelOptions, publishChatModelRevision, parseReplyModel, type ChatModelEffort, type ChatModelSettings } from "@/lib/chatModel";
 import { createLocalWatchPoller, appendLocalWatchMessages, localWatchNotificationsEnabled, type LocalWatchAlert } from "@/lib/localWatch";
-import { deskAutoOpens, deskSubjectFromCard, readDeskPrefs, updateDeskPrefs, type DeskSubject } from "@/lib/desk";
+import { deskAutoOpens, deskMode, deskSubjectFromCard, readDeskPrefs, updateDeskPrefs, type DeskSubject } from "@/lib/desk";
+import { clearDraft, createPollGovernor, draftKey, EMBED_VISIBILITY_EVENT, isImeEvent, loadDraft, postEmbedVisibility, resolveGlobalShortcut, saveDraft, shouldSubmitOnEnter } from "@/lib/ergo";
 import { stripMessageMarkdown } from "@/lib/messageMarkdown";
 import { splitTtsChunks } from "@/lib/ttsChunks";
 import { checkStudioAccess, createStudioNoticePoller, mergeStudioNotices, type StudioNotice } from "@/lib/studio";
@@ -494,6 +496,12 @@ export default function ChatPage() {
   const [settingsTab, setSettingsTab] = useState<"settings" | "profile">("settings");
   const [conversationPickerOpen, setConversationPickerOpen] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const mobileSheetCloseRef = useRef<(() => void) | null>(null);
+  const registerMobileSheetClose = useCallback((close: (() => void) | null) => {
+    mobileSheetCloseRef.current = close;
+  }, []);
   const strawberryBalance = useStrawberryBalance();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -524,11 +532,17 @@ export default function ChatPage() {
   };
   const toggleDrawer = (name: Exclude<DrawerName, null>) => {
     closeMobilePanelsFromNavigation();
+    if (drawer !== name && typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
+      setDeskOpen(false);
+    }
     setDrawer((d) => (d === name ? null : name));
   };
   const closeDrawer = () => {
     setDrawer(null);
     closeMobilePanelsFromNavigation();
+    if (typeof window !== "undefined" && window.matchMedia("(width < 768px)").matches) {
+      setDeskOpenPersisted(false);
+    }
   };
   const focusVisibleDrawerTrigger = useCallback((id: string) => {
     Array.from(document.querySelectorAll<HTMLButtonElement>(`button[aria-controls="${id}"]`))
@@ -544,6 +558,8 @@ export default function ChatPage() {
   }, [agentOpen, exchangeOpen]);
   const plazaOpen     = drawer === "plaza";
   const settingsOpen  = drawer === "settings";
+  const plazaFrameRef = useRef<HTMLIFrameElement>(null);
+  const settingsFrameRef = useRef<HTMLIFrameElement>(null);
   const novelOpen = drawer === "novel";
   const [novelFrameSrc, setNovelFrameSrc] = useState("/novels?embed=1");
   const novelFrameRef = useRef<HTMLIFrameElement>(null);
@@ -572,6 +588,14 @@ export default function ChatPage() {
     if (studioOpen) studioPanelRef.current?.focus();
     if (discussOpen) discussPanelRef.current?.focus();
   }, [novelOpen, studioOpen, discussOpen]);
+  // 保活 iframe 可见性协议：chloe:embed-visibility（与子页面互认）
+  useEffect(() => {
+    postEmbedVisibility(plazaFrameRef.current, drawer === "plaza");
+    postEmbedVisibility(settingsFrameRef.current, drawer === "settings");
+    postEmbedVisibility(novelFrameRef.current, drawer === "novel");
+    postEmbedVisibility(studioFrameRef.current, drawer === "studio");
+    postEmbedVisibility(discussFrameRef.current, drawer === "discuss");
+  }, [drawer, worldTab, settingsTab]);
   useEffect(() => {
     const openNovelSettings = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== novelFrameRef.current?.contentWindow) return;
@@ -658,6 +682,9 @@ export default function ChatPage() {
   const [hydrated, setHydrated] = useState(false);
   const setDeskOpenPersisted = useCallback((open: boolean) => {
     setDeskOpen(open);
+    if (open && typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
+      setDrawer(null);
+    }
     if (!username) return;
     try { updateDeskPrefs(window.localStorage, username, { open }); } catch { /* 记忆失败不影响使用 */ }
   }, [username]);
@@ -792,6 +819,9 @@ export default function ChatPage() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
+  const bargeInRef = useRef<() => void>(() => {});
+  const draftKeyRef = useRef("");
+  const draftRestoreRef = useRef(false);
 
   useEffect(() => {
     if (ttsWaitUntil === null) return;
@@ -1023,7 +1053,7 @@ export default function ChatPage() {
   // Toggle recording (voice panel)
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (recording) { setVoiceText(""); startNlsAsr(); }
+    if (recording) { setVoiceText(""); bargeInRef.current(); startNlsAsr(); }
     else { stopNlsAsr(); }
   }, [recording, startNlsAsr, stopNlsAsr]);
 
@@ -1039,6 +1069,7 @@ export default function ChatPage() {
       setInlineRecording(false);
     } else {
       // Start recording
+      bargeInRef.current();
       let stream: MediaStream | null = null;
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1572,6 +1603,41 @@ export default function ChatPage() {
   }, [username, clearTtsQueue]);
 
   useEffect(() => {
+    if (!hydrated || !username) return;
+    const conversationId = currentConversation?.id ?? "";
+    const key = draftKey(username, conversationId);
+    if (!key) {
+      draftKeyRef.current = "";
+      return;
+    }
+    if (draftKeyRef.current === key) return;
+    draftKeyRef.current = key;
+    let stored = "";
+    try { stored = loadDraft(window.localStorage, username, conversationId); } catch { stored = ""; }
+    draftRestoreRef.current = true;
+    setInput(stored);
+    window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 120) + "px";
+    });
+  }, [hydrated, username, currentConversation?.id]);
+
+  useEffect(() => {
+    if (!hydrated || !username) return;
+    if (draftRestoreRef.current) {
+      draftRestoreRef.current = false;
+      return;
+    }
+    if (!input) return;
+    const conversationId = currentConversation?.id ?? "";
+    const key = draftKey(username, conversationId);
+    if (!key || key !== draftKeyRef.current) return;
+    try { saveDraft(window.localStorage, username, conversationId, input); } catch { /* 存储异常不影响输入 */ }
+  }, [input, hydrated, username, currentConversation?.id]);
+
+  useEffect(() => {
     const container = peerBottomRef.current?.parentElement;
     if (!container) return;
     const onScroll = () => {
@@ -1715,8 +1781,35 @@ export default function ChatPage() {
   useEffect(() => {
     if (!hydrated || !username) return;
     let mounted = true;
+    let iframeVisible = true;
+    const governor = typeof createPollGovernor !== "undefined"
+      ? createPollGovernor(10_000, 1500)
+      : (() => {
+          let lastCatchup = null as number | null;
+          const isVisible = (env: { docHidden: boolean; iframeVisible: boolean }) => !env.docHidden && env.iframeVisible;
+          return {
+            shouldTick: (env: { docHidden: boolean; iframeVisible: boolean }) => isVisible(env),
+            onVisibilityChange: (
+              prev: { docHidden: boolean; iframeVisible: boolean; nowMs: number },
+              next: { docHidden: boolean; iframeVisible: boolean; nowMs: number },
+            ) => {
+              const becameVisible = !isVisible(prev) && isVisible(next);
+              if (becameVisible && (lastCatchup === null || next.nowMs - lastCatchup >= 1500)) {
+                lastCatchup = next.nowMs;
+                return { shouldCatchUp: true, keepAliveMounted: true };
+              }
+              return { shouldCatchUp: false, keepAliveMounted: true };
+            },
+          };
+        })();
+    const currentEnv = () => ({
+      docHidden: document.hidden,
+      iframeVisible,
+      nowMs: Date.now(),
+    });
+    let previousEnv = currentEnv();
     const poller = createLocalWatchPoller({
-      isVisible: () => mounted && readStoredUsername() === username && document.visibilityState === "visible",
+      isVisible: () => mounted && readStoredUsername() === username && document.visibilityState === "visible" && iframeVisible,
       fetchPage: async (after, signal) => {
         const response = await apiFetch(`${API}/local-watch/alerts?after=${after}`, { signal, cache: "no-store" });
         return { status: response.status, alerts: response.ok ? await response.json() as LocalWatchAlert[] : [] };
@@ -1740,18 +1833,43 @@ export default function ChatPage() {
         }
       },
     });
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void poller.tick();
-      else poller.pause();
+    const applyVisibility = () => {
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(previousEnv, next);
+      previousEnv = next;
+      if (!governor.shouldTick(next)) {
+        poller.pause();
+        return;
+      }
+      if (transition.shouldCatchUp) void poller.tick();
     };
-    void poller.tick();
-    const timer = window.setInterval(() => void poller.tick(), 10_000);
+    const onVisibility = () => {
+      applyVisibility();
+    };
+    const onEmbedVisibility = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.data?.type !== (typeof EMBED_VISIBILITY_EVENT !== "undefined" ? EMBED_VISIBILITY_EVENT : "chloe:embed-visibility")) return;
+      if (typeof event.data.visible !== "boolean") return;
+      iframeVisible = event.data.visible;
+      applyVisibility();
+    };
+    if (governor.shouldTick(currentEnv())) void poller.tick();
+    else poller.pause();
+    const timer = window.setInterval(() => {
+      const next = currentEnv();
+      if (!governor.shouldTick(next)) {
+        poller.pause();
+        return;
+      }
+      void poller.tick();
+    }, 10_000);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("message", onEmbedVisibility);
     return () => {
       mounted = false;
       poller.dispose();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("message", onEmbedVisibility);
     };
   }, [hydrated, username, refreshList]);
 
@@ -1773,8 +1891,35 @@ export default function ChatPage() {
   useEffect(() => {
     if (!hydrated || !username || !studioAllowed) return;
     let mounted = true;
+    let iframeVisible = true;
+    const governor = typeof createPollGovernor !== "undefined"
+      ? createPollGovernor(10_000, 1500)
+      : (() => {
+          let lastCatchup = null as number | null;
+          const isVisible = (env: { docHidden: boolean; iframeVisible: boolean }) => !env.docHidden && env.iframeVisible;
+          return {
+            shouldTick: (env: { docHidden: boolean; iframeVisible: boolean }) => isVisible(env),
+            onVisibilityChange: (
+              prev: { docHidden: boolean; iframeVisible: boolean; nowMs: number },
+              next: { docHidden: boolean; iframeVisible: boolean; nowMs: number },
+            ) => {
+              const becameVisible = !isVisible(prev) && isVisible(next);
+              if (becameVisible && (lastCatchup === null || next.nowMs - lastCatchup >= 1500)) {
+                lastCatchup = next.nowMs;
+                return { shouldCatchUp: true, keepAliveMounted: true };
+              }
+              return { shouldCatchUp: false, keepAliveMounted: true };
+            },
+          };
+        })();
+    const currentEnv = () => ({
+      docHidden: document.hidden,
+      iframeVisible,
+      nowMs: Date.now(),
+    });
+    let previousEnv = currentEnv();
     const poller = createStudioNoticePoller({
-      isVisible: () => mounted && readStoredUsername() === username && document.visibilityState === "visible",
+      isVisible: () => mounted && readStoredUsername() === username && document.visibilityState === "visible" && iframeVisible,
       fetchPage: async (after, signal) => {
         const response = await apiFetch(`${API}/studio/notices?after=${after}`, { signal, cache: "no-store" });
         return { status: response.status, notices: response.ok ? await response.json() as StudioNotice[] : [] };
@@ -1796,18 +1941,43 @@ export default function ChatPage() {
         }
       },
     });
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") void poller.tick();
-      else poller.pause();
+    const applyVisibility = () => {
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(previousEnv, next);
+      previousEnv = next;
+      if (!governor.shouldTick(next)) {
+        poller.pause();
+        return;
+      }
+      if (transition.shouldCatchUp) void poller.tick();
     };
-    void poller.tick();
-    const timer = window.setInterval(() => void poller.tick(), 10_000);
+    const onVisibility = () => {
+      applyVisibility();
+    };
+    const onEmbedVisibility = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin || event.data?.type !== (typeof EMBED_VISIBILITY_EVENT !== "undefined" ? EMBED_VISIBILITY_EVENT : "chloe:embed-visibility")) return;
+      if (typeof event.data.visible !== "boolean") return;
+      iframeVisible = event.data.visible;
+      applyVisibility();
+    };
+    if (governor.shouldTick(currentEnv())) void poller.tick();
+    else poller.pause();
+    const timer = window.setInterval(() => {
+      const next = currentEnv();
+      if (!governor.shouldTick(next)) {
+        poller.pause();
+        return;
+      }
+      void poller.tick();
+    }, 10_000);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("message", onEmbedVisibility);
     return () => {
       mounted = false;
       poller.dispose();
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("message", onEmbedVisibility);
     };
   }, [hydrated, username, refreshList, studioAllowed]);
 
@@ -1950,6 +2120,9 @@ export default function ChatPage() {
       || requestReferenceImages.some(image => image.image_path
         ? image.image_base64 !== undefined || referenceImagePath(image.image_path) !== image.image_path
         : !image.image_base64 || !isLocalReferenceDataUrl(image.image_base64)))) return;
+    if (textOverride === undefined) {
+      try { clearDraft(window.localStorage, username, currentConversation.id); } catch { /* 存储异常不影响发送 */ }
+    }
     const requestMode = requestReferenceImages.length ? "image_edit" : (imageRetry || imageMode) && !sentImage ? "image" : "chat";
     const requestImageModel = imageModel;
     const requestAspectRatio = imageRetry ? imageRetry.aspectRatio
@@ -2166,6 +2339,19 @@ export default function ChatPage() {
             setMessages((prev) => prev.map((m) => m.id === replyId
               ? { ...m, generationStatus: undefined } : m));
           }
+          if (
+            data.source === "tool" &&
+            typeof data.message === "string" &&
+            data.status !== "generating_image" &&
+            data.status !== "editing_image" &&
+            data.status !== "image_failed" &&
+            !generatingImage &&
+            !editingImage
+          ) {
+            const whisper = data.message;
+            setMessages((prev) => prev.map((m) => m.id === replyId
+              ? { ...m, generationStatus: whisper } : m));
+          }
           if (data.generated_image) {
             const generated = data.generated_image;
             // Generated assets must be served by our authenticated uploads endpoint.
@@ -2186,7 +2372,7 @@ export default function ChatPage() {
               flushSentences();
             }
             setMessages((prev) =>
-              prev.map((m) => (m.id === replyId ? { ...m, content: reply } : m)),
+              prev.map((m) => (m.id === replyId ? { ...m, content: reply, generationStatus: undefined } : m)),
             );
           }
           if (data.error) {
@@ -2325,6 +2511,103 @@ export default function ChatPage() {
     handleSendRef.current = handleSend;
   }, [handleSend]);
 
+  const handleStopGeneration = useCallback(() => {
+    const controller = chatAbortRef.current;
+    if (!controller) return;
+    controller.abort();
+    chatAbortRef.current = null;
+    streamDoneRef.current = true;
+    clearTtsQueue();
+    stopHandsFreeRecording({ discard: true });
+    setIsLoading(false);
+    setMessages(prev => prev.flatMap(message => {
+      if (message.id === "typing") {
+        return message.content.trim()
+          ? [{ ...message, isTyping: false, generationStatus: undefined }]
+          : [];
+      }
+      if (message.role === "assistant" && (message.isTyping || message.generationStatus !== undefined)) {
+        return [{ ...message, isTyping: false, generationStatus: undefined }];
+      }
+      return [message];
+    }));
+  }, [clearTtsQueue, stopHandsFreeRecording, setMessages]);
+
+  const bargeIn = useCallback(() => {
+    if (chatAbortRef.current) handleStopGeneration();
+    if (ttsPlayingRef.current || ttsQueueRef.current.length > 0) clearTtsQueue();
+  }, [clearTtsQueue, handleStopGeneration]);
+  useEffect(() => {
+    bargeInRef.current = bargeIn;
+  }, [bargeIn]);
+
+  const lastUserPrompt = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role === "user" && typeof message.content === "string") {
+        const content = message.content.trim();
+        if (content && content !== "[发了一张图片]") return message.content;
+      }
+    }
+    return "";
+  }, [messages]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape" && document.querySelector("dialog[open]")) return;
+      const action = resolveGlobalShortcut(event, {
+        paletteOpen,
+        mobileSheetOpen,
+        pickerOrHistoryOpen: conversationPickerOpen || showHistory,
+        activeDrawer: drawer,
+        deskOpen,
+        deskMode: deskMode(window.innerWidth),
+        isLoading,
+        inputEmpty: input.trim() === "",
+        hasLastUserPrompt: !!lastUserPrompt,
+      });
+      if (!action) return;
+      if (action === "open_palette") {
+        event.preventDefault();
+        setPaletteOpen(true);
+      } else if (action === "close_palette") {
+        event.preventDefault();
+        setPaletteOpen(false);
+      } else if (action === "toggle_desk") {
+        event.preventDefault();
+        setDeskOpenPersisted(!deskOpen);
+      } else if (action === "recall_last_prompt") {
+        event.preventDefault();
+        setInput(lastUserPrompt);
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (!el) return;
+          el.style.height = "auto";
+          el.style.height = Math.min(el.scrollHeight, 120) + "px";
+        });
+      } else if (action === "close_mobile_sheet") {
+        event.preventDefault();
+        mobileSheetCloseRef.current?.();
+      } else if (action === "close_overlay") {
+        event.preventDefault();
+        if (conversationPickerOpen) setConversationPickerOpen(false);
+        else if (showHistory) setShowHistory(false);
+      } else if (action === "close_drawer") {
+        event.preventDefault();
+        closeDrawer();
+      } else if (action === "close_desk") {
+        event.preventDefault();
+        setDeskOpenPersisted(false);
+      } else if (action === "abort_stream") {
+        event.preventDefault();
+        handleStopGeneration();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [paletteOpen, mobileSheetOpen, conversationPickerOpen, showHistory, drawer, deskOpen, isLoading, input, lastUserPrompt, closeDrawer, setDeskOpenPersisted, handleStopGeneration]);
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey) return;
     // Use ref for IME composing state — more reliable than e.nativeEvent.isComposing
@@ -2336,6 +2619,7 @@ export default function ChatPage() {
 
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
+    try { saveDraft(window.localStorage, username, currentConversation?.id ?? "", e.target.value); } catch { /* 存储异常不影响输入 */ }
     const el = e.target;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 120) + "px";
@@ -2464,7 +2748,8 @@ export default function ChatPage() {
   };
 
   const handlePeerKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && isImeEvent(e, isComposingRef.current)) return;
+    if (shouldSubmitOnEnter(e, isComposingRef.current, "peer")) {
       e.preventDefault();
       sendPeerMessage();
     }
@@ -2606,7 +2891,7 @@ export default function ChatPage() {
             </div>
           </>}
 
-          <div className="relative z-[1] flex-1 min-w-0" data-chat-panel style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}>
+          <div className="relative flex-1 min-w-0" data-chat-panel style={{ "--composer-height": `${composerHeight}px` } as React.CSSProperties}>
             <aside className={cn("desk-edge glaze glaze-slab max-md:hidden", (deskOpen || anyDrawerOpen) && "hidden")} style={{ background: "var(--glass2)", backdropFilter: "var(--bd-strong)", WebkitBackdropFilter: "var(--bd-strong)" }}>
               <button type="button" onClick={() => setDeskOpenPersisted(!deskOpen)} aria-label="案头" aria-pressed={deskOpen} aria-controls="desk-panel" className="flex h-full w-full flex-col items-center justify-center gap-1.5 text-fs-13 text-[color:var(--ink2)] hover:text-[color:var(--ink)]">
                 <span className="h-[5px] w-[5px] rounded-full bg-[color:var(--seal)]" aria-hidden="true" />
@@ -2807,9 +3092,9 @@ export default function ChatPage() {
                 <div className={cn("composer-inner flex flex-col max-md:grid gap-2 rounded-lg px-0 py-0 max-md:bg-[color:var(--tile)] max-md:px-3 max-md:py-1.5", (imageMode || hasReferenceImages) && "composer-with-model")}>
                   <div className="composer-text flex items-end gap-2">
                     {pendingImage && (
-                      <div className="relative inline-block w-fit pt-1">
+                      <div className="flex items-start gap-1.5">
                         <img src={pendingImage} alt="待发送" className="rounded-xl max-h-20 max-w-[120px] object-cover border border-[color:var(--rule)]" />
-                        <button type="button" aria-label="移除待发送图片" onClick={() => setPendingImage(null)} className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[color:var(--paper)] border border-[color:var(--rule)] flex items-center justify-center hover:bg-[color:var(--seal)] hover:text-[color:var(--btnink)] transition-colors max-md:-right-4 max-md:h-10 max-md:w-10">
+                        <button type="button" aria-label="移除待发送图片" onClick={() => setPendingImage(null)} className="ml-0.5 h-8 w-8 shrink-0 rounded-full bg-[color:var(--paper)] border border-[color:var(--rule)] flex items-center justify-center hover:bg-[color:var(--seal)] hover:text-[color:var(--btnink)] transition-colors max-md:h-10 max-md:w-10">
                           <X size={10} />
                         </button>
                       </div>
@@ -2819,7 +3104,7 @@ export default function ChatPage() {
                       onCompositionStart={() => { isComposingRef.current = true; }}
                       onCompositionEnd={() => { isComposingRef.current = false; }}
                       placeholder={hasReferenceImages ? "描述修改要求，可用图1、图2、图3指定各图用途…" : imageMode ? "描述想生成的画面、风格和细节…" : pendingImage ? "说点什么…（可选）" : "说点什么…"} rows={1}
-                      className="min-w-0 flex-1 resize-none bg-transparent text-fs-16.5 text-[color:var(--ink)] placeholder:text-[color:var(--ink2)] outline-none py-1 leading-relaxed max-h-[80px] max-md:text-fs-16.5"
+                      className="min-w-0 flex-1 resize-none bg-transparent text-fs-16.5 text-[color:var(--ink)] placeholder:text-[color:var(--ink2)] outline-none py-1 leading-relaxed max-h-[120px] max-md:text-fs-16.5"
                     />
                   </div>
                   <div className="composer-toolbar flex max-md:contents flex-wrap items-center justify-between gap-2">
@@ -2883,16 +3168,20 @@ export default function ChatPage() {
                     <div className="composer-actions flex items-center gap-0.5 ml-auto shrink-0">
                     <input ref={fileInputRef} type="file" accept="image/*" onChange={handlePickImage} className="hidden" />
                     <VoiceButton
-                      disabled={conversationLoading || !currentConversation || isLoading}
+                      disabled={conversationLoading || !currentConversation}
                       dictating={inlineRecording}
                       holding={recording}
                       onTap={toggleInlineVoice}
                       onHoldStart={() => setRecording(true)}
                       onHoldEnd={() => { asrSessionRef.current += 1; setRecording(false); }}
                     />
-                    <button onClick={() => handleSend()} aria-label={hasReferenceImages ? "修改图片" : imageMode ? "生成图片" : "发送消息"} disabled={isLoading || isReadingImage || isReadingReferences || conversationLoading || !currentConversation || (!input.trim() && !pendingImage)}
-                      className="btn btn-primary h-9 px-4 tracking-[.2em] max-md:h-10"
-                    >{hasReferenceImages ? "修改" : imageMode ? "生成" : "发送"}</button>
+                    {isLoading ? (
+                      <button type="button" onClick={handleStopGeneration} aria-label="停止生成" className="btn btn-quiet h-9 px-4 tracking-[.2em] max-md:h-10">停止</button>
+                    ) : (
+                      <button onClick={() => handleSend()} aria-label={hasReferenceImages ? "修改图片" : imageMode ? "生成图片" : "发送消息"} disabled={isLoading || isReadingImage || isReadingReferences || conversationLoading || !currentConversation || (!input.trim() && !pendingImage)}
+                        className="btn btn-primary h-9 px-4 tracking-[.2em] max-md:h-10"
+                      >{hasReferenceImages ? "修改" : imageMode ? "生成" : "发送"}</button>
+                    )}
                     </div>
                   </div>
                 </div>
@@ -2942,7 +3231,7 @@ export default function ChatPage() {
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ borderColor: "var(--rule)" }}>
           <span className="text-fs-12 text-[color:var(--ink2)]">分身</span>
-          <button type="button" onClick={closeDrawer} aria-label="收起分身面板" className="flex h-6 w-6 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10">
+          <button type="button" onClick={closeDrawer} aria-label="收起分身面板" className="flex h-8 w-8 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10">
             <X size={14} />
           </button>
         </div>
@@ -2971,7 +3260,7 @@ export default function ChatPage() {
       >
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ borderColor: "var(--rule)" }}>
           <span className="text-fs-12 text-[color:var(--ink2)]">分身广场</span>
-          <button type="button" onClick={closeDrawer} aria-label="收起分身广场" className="flex h-6 w-6 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"><X size={14} /></button>
+          <button type="button" onClick={closeDrawer} aria-label="收起分身广场" className="flex h-8 w-8 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"><X size={14} /></button>
         </div>
         {exchangeOpen && <AgentExchangeWorkspace embedded onOpenMyAgent={() => setDrawer("agent")} />}
       </Glaze>
@@ -2996,7 +3285,7 @@ export default function ChatPage() {
             <button type="button" onClick={() => setWorldTab("match")} className={cn("chip", worldTab === "match" && "chip-on")}>匹配</button>
             <button
               onClick={closeDrawer}
-              className="w-6 h-6 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
+              className="h-8 w-8 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
               title="收起" aria-label="收起"
             >
               <X size={14} />
@@ -3004,7 +3293,7 @@ export default function ChatPage() {
           </div>
         </div>
         {username ? (
-          <iframe src={worldTab === "plaza" ? "/plaza?embed=1" : "/match?embed=1"} className="flex-1 w-full border-0" />
+          <iframe ref={plazaFrameRef} src={worldTab === "plaza" ? "/plaza?embed=1" : "/match?embed=1"} onLoad={() => postEmbedVisibility(plazaFrameRef.current, drawer === "plaza")} className="flex-1 w-full border-0" />
         ) : (
           <div role="status" className="flex-1 p-5 text-fs-13 text-[color:var(--ink2)]">正在加载身份…</div>
         )}
@@ -3030,7 +3319,7 @@ export default function ChatPage() {
             <button type="button" onClick={() => setSettingsTab("profile")} className={cn("chip", settingsTab === "profile" && "chip-on")}>账户</button>
             <button
               onClick={closeDrawer}
-              className="w-6 h-6 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
+              className="h-8 w-8 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
               title="收起" aria-label="收起"
             >
               <X size={14} />
@@ -3038,7 +3327,7 @@ export default function ChatPage() {
           </div>
         </div>
         {username ? (
-          <iframe src={settingsTab === "settings" ? "/settings?embed=1" : "/profile?embed=1"} className="flex-1 w-full border-0" />
+          <iframe ref={settingsFrameRef} src={settingsTab === "settings" ? "/settings?embed=1" : "/profile?embed=1"} onLoad={() => postEmbedVisibility(settingsFrameRef.current, drawer === "settings")} className="flex-1 w-full border-0" />
         ) : (
           <div role="status" className="flex-1 p-5 text-fs-13 text-[color:var(--ink2)]">正在加载身份…</div>
         )}
@@ -3068,10 +3357,10 @@ export default function ChatPage() {
         <div className="flex shrink-0 items-center justify-between border-b px-4 py-2" style={{ background: "var(--hi)", borderColor: "var(--rule)" }}>
           <span className="text-fs-12 text-[color:var(--ink2)]">书斋</span>
           <button type="button" onClick={() => { closeDrawer(); focusVisibleDrawerTrigger("novel-drawer"); }}
-            className="w-6 h-6 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
+            className="h-8 w-8 flex items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)] max-md:h-10 max-md:w-10"
             title="收起书斋" aria-label="收起书斋"><X size={14} /></button>
         </div>
-        {username ? <iframe ref={novelFrameRef} title="书斋工作区" src={novelFrameSrc} className="min-h-0 w-full flex-1 border-0" />
+        {username ? <iframe ref={novelFrameRef} title="书斋工作区" src={novelFrameSrc} onLoad={() => postEmbedVisibility(novelFrameRef.current, drawer === "novel")} className="min-h-0 w-full flex-1 border-0" />
           : <div role="status" className="flex-1 p-5 text-fs-13 text-[color:var(--ink2)]">正在加载身份…</div>}
       </Glaze>
 
@@ -3102,7 +3391,7 @@ export default function ChatPage() {
             className="flex h-10 w-10 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)]"
             title="收起工作室" aria-label="收起工作室"><X size={14} /></button>
         </div>
-        {studioAllowed ? <iframe key={username} ref={studioFrameRef} title="短片工作室工作区" src="/studio?embed=1" className="min-h-0 w-full flex-1 border-0" />
+        {studioAllowed ? <iframe key={username} ref={studioFrameRef} title="短片工作室工作区" src="/studio?embed=1" onLoad={() => postEmbedVisibility(studioFrameRef.current, drawer === "studio")} className="min-h-0 w-full flex-1 border-0" />
           : <div role="status" className="flex-1 p-5 text-fs-13 text-[color:var(--ink2)]">暂未开放</div>}
       </Glaze>
 
@@ -3133,7 +3422,7 @@ export default function ChatPage() {
             className="flex h-10 w-10 items-center justify-center rounded text-[color:var(--ink2)] hover:bg-[color:var(--slip)] hover:text-[color:var(--ink)]"
             title="收起讨论群" aria-label="收起讨论群"><X size={14} /></button>
         </div>
-        {discussAllowed ? <iframe key={username} ref={discussFrameRef} title="讨论群工作区" src="/discuss?embed=1" className="min-h-0 w-full flex-1 border-0" />
+        {discussAllowed ? <iframe key={username} ref={discussFrameRef} title="讨论群工作区" src="/discuss?embed=1" onLoad={() => postEmbedVisibility(discussFrameRef.current, drawer === "discuss")} className="min-h-0 w-full flex-1 border-0" />
           : <div role="status" className="flex-1 p-5 text-fs-13 text-[color:var(--ink2)]">暂未开放</div>}
       </Glaze>
 
@@ -3146,6 +3435,27 @@ export default function ChatPage() {
           aria-hidden
         />
       )}
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        onNewChat={() => { setPaletteOpen(false); void handleNewChat(); }}
+        onToggleDesk={() => { setPaletteOpen(false); setDeskOpenPersisted(!deskOpen); }}
+        deskOpen={deskOpen}
+        conversations={conversations}
+        currentConversationId={currentConversation?.id}
+        onSelectConversation={(id) => { setPaletteOpen(false); void handleSelectConversation(id); }}
+        onOpenDrawer={(name) => {
+          setPaletteOpen(false);
+          if (name === "studio" && !studioAllowed) return;
+          if (name === "discuss" && !discussAllowed) return;
+          if (name === "plaza") setWorldTab("plaza");
+          if (name === "settings") setSettingsTab("settings");
+          toggleDrawer(name);
+        }}
+        studioAllowed={studioAllowed}
+        discussAllowed={discussAllowed}
+      />
 
       <ChatMobileNav
         onChatClick={closeDrawer}
@@ -3169,6 +3479,8 @@ export default function ChatPage() {
         onDiscussClick={() => { if (discussAllowed) toggleDrawer("discuss"); }}
         discussActive={discussOpen}
         discussAccessAllowed={discussAllowed}
+        onSheetOpenChange={setMobileSheetOpen}
+        registerSheetClose={registerMobileSheetClose}
       />
 
     </div>

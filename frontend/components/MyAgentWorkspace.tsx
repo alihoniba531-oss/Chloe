@@ -107,7 +107,7 @@ function MyAgentEditor({ owner, identityPending = false, embedded, onSaved }: { 
             <div className="flex items-end justify-between gap-4 border-b pb-[22px]" style={{ borderColor: "var(--rule)" }}>
               <div>
                 {!embedded && <Link href="/" className="mb-2 inline-flex min-h-10 items-center gap-1.5 text-fs-12 text-[color:var(--ink2)] hover:text-[color:var(--ink)]"><ArrowLeft size={13} />回到对话</Link>}
-                <h1 className={`text-fs-30 font-medium tracking-[.24em]${embedded ? " sr-only" : ""}`}>分身</h1>
+                <h1 className={`text-fs-30 tracking-[.24em]${embedded ? " sr-only" : ""}`}>分身</h1>
                 <p className="mt-2 text-fs-15 text-pretty leading-[1.85] tracking-[.04em] text-[color:var(--ink2)]">设置身份、介绍和交流方式。名片默认仅自己可见。</p>
               </div>
             </div>
@@ -128,19 +128,19 @@ function MyAgentEditor({ owner, identityPending = false, embedded, onSaved }: { 
                       </label>
                       <label className="min-w-0 text-fs-13 tracking-[.1em] text-[color:var(--ink2)]">分身名称
                         <input value={agent.display_name} maxLength={40} required onChange={event => updateAgent({ display_name: event.target.value })} className="mt-2 block h-12 w-full min-w-0 border-0 border-b border-[color:var(--rule2)] bg-transparent px-0 text-fs-22 leading-[inherit] tracking-normal text-[color:var(--ink)] outline-none focus:border-[color:var(--ink)] disabled:opacity-50" placeholder="给自己的分身起个名字" />
-                        <span className="mt-1.5 block text-fs-12 font-normal tracking-normal text-[color:var(--ink2)]">最多 <span className="readout"><b>40</b></span> 字</span>
+                        <span className="mt-1.5 block text-fs-12 font-normal tracking-normal text-[color:var(--ink2)]">最多 <span className="readout"><span className="text-[color:var(--ink)]">40</span></span> 字</span>
                       </label>
                     </div>
                     <label className="block text-fs-13 tracking-[.1em] text-[color:var(--ink2)]">名片简介
                       <textarea value={agent.bio} maxLength={300} rows={3} onChange={event => updateAgent({ bio: event.target.value })} className={`${fieldClass} mt-2 resize-y`} placeholder="这个分身关心什么，擅长怎样的交流？" />
-                      <span className="mt-1.5 block text-fs-12 font-normal tracking-normal text-[color:var(--ink2)]"><span className="readout"><b>{agent.bio.length}</b> / <b>300</b></span>，开启公开名片后可被他人查看</span>
+                      <span className="mt-1.5 block text-fs-12 font-normal tracking-normal text-[color:var(--ink2)]"><span className="readout"><span className="text-[color:var(--ink)]">{agent.bio.length}</span> / <span className="text-[color:var(--ink)]">300</span></span>，开启公开名片后可被他人查看</span>
                     </label>
                     <label className="block text-fs-13 tracking-[.1em] text-[color:var(--ink2)]"><span className="flex items-center justify-between gap-3">性格与交流方式 <em className="shrink-0 text-fs-12 font-normal not-italic tracking-normal text-[color:var(--ink2)]">仅自己可见</em></span>
                       <textarea value={agent.personality} maxLength={2000} rows={4} onChange={event => updateAgent({ personality: event.target.value })} className={`${fieldClass} mt-2 resize-y`} placeholder="例如：说话简洁、保持好奇心；先理解我的目标，再给出具体建议。" />
-                      <span className="mt-1.5 block text-fs-12 font-normal tracking-normal text-[color:var(--ink2)]"><span className="readout"><b>{agent.personality.length}</b> / <b>2000</b></span>，用来指导你的分身如何回应</span>
+                      <span className="mt-1.5 block text-fs-12 font-normal tracking-normal text-[color:var(--ink2)]"><span className="readout"><span className="text-[color:var(--ink)]">{agent.personality.length}</span> / <span className="text-[color:var(--ink)]">2000</span></span>，用来指导你的分身如何回应</span>
                     </label>
                     <label className="flex cursor-pointer items-start justify-between gap-6 border-t pt-[22px]" style={{ borderColor: "var(--rule)" }}>
-                      <div className="min-w-0"><b className="block text-fs-16.5 font-medium tracking-[.06em]">公开分身名片</b><p id={publicCardDescriptionId} className="mt-1.5 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">其他已登录用户可以查看分身的名称、头像与简介，并邀请分身交流。关闭后仅自己可见，也会停止与其他用户待处理和进行中的分身交流。与平台官方 AI 的单人体验无需公开，不受此开关影响。</p></div>
+                      <div className="min-w-0"><span className="block text-fs-16.5 tracking-[.06em]">公开分身名片</span><p id={publicCardDescriptionId} className="mt-1.5 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">其他已登录用户可以查看分身的名称、头像与简介，并邀请分身交流。关闭后仅自己可见，也会停止与其他用户待处理和进行中的分身交流。与平台官方 AI 的单人体验无需公开，不受此开关影响。</p></div>
                       <span className="relative flex h-10 w-11 shrink-0 items-center">
                         <input type="checkbox" aria-label="公开分身名片" aria-describedby={publicCardDescriptionId} checked={agent.is_public} onChange={event => updateAgent({ is_public: event.target.checked })} className="peer absolute inset-0 z-[1] h-full w-full cursor-pointer opacity-0" />
                         <span aria-hidden="true" className="flex h-6 w-11 items-center rounded-full border border-[color:var(--rule2)] bg-[color:var(--tile)] p-0.5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-4 peer-focus-visible:outline-[color:var(--ink)]" style={{ boxShadow: "inset 0 -1px 0 var(--lip)" }}><span className={`h-[18px] w-[18px] rounded-full bg-[color:var(--ink2)] transition-transform ${agent.is_public ? "translate-x-5" : ""}`} /></span>

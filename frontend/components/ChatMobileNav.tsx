@@ -24,6 +24,8 @@ export interface ChatMobileNavProps {
   onDiscussClick: () => void;
   discussActive: boolean;
   discussAccessAllowed: boolean;
+  onSheetOpenChange?: (open: boolean) => void;
+  registerSheetClose?: (close: (() => void) | null) => void;
 }
 
 type MobileTab = "chat" | "agent" | "create" | "world" | "settings";
@@ -61,12 +63,19 @@ export default function ChatMobileNav({
   onDiscussClick,
   discussActive,
   discussAccessAllowed,
+  onSheetOpenChange,
+  registerSheetClose,
 }: ChatMobileNavProps) {
   const [sheet, setSheet] = useState<SheetTab | null>(null);
+  const sheetOpen = sheet !== null;
 
   useEffect(() => {
+    if (sheet === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSheet(null);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setSheet(null);
+      }
     };
     if (typeof window !== "undefined") window.addEventListener("keydown", onKeyDown);
     if (typeof document !== "undefined") document.addEventListener("keydown", onKeyDown);
@@ -74,7 +83,17 @@ export default function ChatMobileNav({
       if (typeof window !== "undefined") window.removeEventListener("keydown", onKeyDown);
       if (typeof document !== "undefined") document.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [sheet]);
+
+  useEffect(() => {
+    onSheetOpenChange?.(sheetOpen);
+  }, [sheetOpen, onSheetOpenChange]);
+
+  useEffect(() => {
+    if (!registerSheetClose) return;
+    registerSheetClose(() => setSheet(null));
+    return () => registerSheetClose(null);
+  }, [registerSheetClose]);
 
   const collapse = () => setSheet(null);
 
@@ -273,6 +292,13 @@ export default function ChatMobileNav({
           )}
         </section>
       )}
+      {sheet !== null && (
+        <div
+          className="fixed inset-0 z-[68] md:hidden"
+          aria-hidden="true"
+          onClick={collapse}
+        />
+      )}
       <nav
         aria-label="主导航"
         className="mobile-tabbar fixed inset-x-0 bottom-0 z-[70] flex h-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] items-start border-t border-[color:var(--carve)] bg-[color:var(--glass2)] pb-[env(safe-area-inset-bottom)] md:hidden"
@@ -297,7 +323,7 @@ export default function ChatMobileNav({
           type="button"
           data-mobile-tab="agent"
           aria-expanded={sheet === "agent"}
-          aria-controls={SHEET_ID}
+          aria-controls={sheet === "agent" ? SHEET_ID : undefined}
           onClick={() => handleTabClick("agent")}
           className={`flex h-[var(--tabbar-h)] min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-fs-13 tracking-[.1em] ${
             agentTabActive ? "text-[color:var(--ink)]" : "text-[color:var(--ink2)] hover:text-[color:var(--ink)]"
@@ -313,7 +339,7 @@ export default function ChatMobileNav({
           type="button"
           data-mobile-tab="create"
           aria-expanded={sheet === "create"}
-          aria-controls={SHEET_ID}
+          aria-controls={sheet === "create" ? SHEET_ID : undefined}
           onClick={() => handleTabClick("create")}
           className={`flex h-[var(--tabbar-h)] min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-fs-13 tracking-[.1em] ${
             createTabActive ? "text-[color:var(--ink)]" : "text-[color:var(--ink2)] hover:text-[color:var(--ink)]"
@@ -329,7 +355,7 @@ export default function ChatMobileNav({
           type="button"
           data-mobile-tab="world"
           aria-expanded={sheet === "world"}
-          aria-controls={SHEET_ID}
+          aria-controls={sheet === "world" ? SHEET_ID : undefined}
           onClick={() => handleTabClick("world")}
           className={`flex h-[var(--tabbar-h)] min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-fs-13 tracking-[.1em] ${
             worldTabActive ? "text-[color:var(--ink)]" : "text-[color:var(--ink2)] hover:text-[color:var(--ink)]"
@@ -345,7 +371,7 @@ export default function ChatMobileNav({
           type="button"
           data-mobile-tab="settings"
           aria-expanded={sheet === "settings"}
-          aria-controls={SHEET_ID}
+          aria-controls={sheet === "settings" ? SHEET_ID : undefined}
           onClick={() => handleTabClick("settings")}
           className={`flex h-[var(--tabbar-h)] min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 whitespace-nowrap px-1 text-fs-13 tracking-[.1em] ${
             settingsTabActive ? "text-[color:var(--ink)]" : "text-[color:var(--ink2)] hover:text-[color:var(--ink)]"

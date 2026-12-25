@@ -9,6 +9,7 @@ import { getUsername, updateBalance, apiFetch } from "@/lib/auth";
 import { useTheme } from "@/lib/useTheme";
 import { useAccountIdentity, useAccountRequest } from "@/lib/useAccountIdentity";
 import { checkStudioAccess } from "@/lib/studio";
+import { createPollGovernor, EMBED_VISIBILITY_EVENT } from "@/lib/ergo";
 
 import { API_BASE as API } from "@/lib/config";
 
@@ -87,6 +88,14 @@ export default function Sidebar({
   useEffect(() => {
     // 每次拉余额都重读 username —— 切换身份后能看到新账号的余额
     // 监听两个事件:跨 tab 的 storage 变化 + 同 tab 的自定义 chloe-user-changed
+    const governor = createPollGovernor(60000);
+    let iframeVisible = true;
+    const currentEnv = () => ({
+      docHidden: typeof document !== "undefined" && document.visibilityState === "hidden",
+      iframeVisible,
+      nowMs: Date.now(),
+    });
+    let lastEnv = currentEnv();
     const fetchBalance = () => {
       const username = getUsername();
       if (!username) { setBalance(null); onBalanceChangeRef.current?.(null); return; }
@@ -101,14 +110,49 @@ export default function Sidebar({
         })
         .catch(() => {});
     };
-    fetchBalance();
-    const timer = setInterval(fetchBalance, 60000);
-    window.addEventListener("storage", fetchBalance);
-    window.addEventListener("chloe-user-changed", fetchBalance);
+    const tick = () => {
+      const env = currentEnv();
+      lastEnv = env;
+      if (governor.shouldTick(env)) fetchBalance();
+    };
+    const onVisibility = () => {
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (transition.shouldCatchUp && governor.shouldTick(next)) fetchBalance();
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (typeof window === "undefined" || typeof window.location === "undefined") return;
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type !== EMBED_VISIBILITY_EVENT) return;
+      if (typeof event.data?.visible !== "boolean") return;
+      if (event.data.visible === iframeVisible) return;
+      iframeVisible = event.data.visible;
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (transition.shouldCatchUp && governor.shouldTick(next)) fetchBalance();
+    };
+    if (governor.shouldTick(currentEnv())) fetchBalance();
+    const timer = setInterval(tick, 60000);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("message", onMessage);
+      window.addEventListener("storage", fetchBalance);
+      window.addEventListener("chloe-user-changed", fetchBalance);
+    }
     return () => {
       clearInterval(timer);
-      window.removeEventListener("storage", fetchBalance);
-      window.removeEventListener("chloe-user-changed", fetchBalance);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("message", onMessage);
+        window.removeEventListener("storage", fetchBalance);
+        window.removeEventListener("chloe-user-changed", fetchBalance);
+      }
     };
   }, []);
 

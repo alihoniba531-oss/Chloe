@@ -87,7 +87,7 @@ def test_composer_image_menu_items_match_the_spec():
 def test_voice_button_props_preserve_recording_logic():
     source = PAGE.read_text()
     for fragment in (
-        "disabled={conversationLoading || !currentConversation || isLoading}",
+        "disabled={conversationLoading || !currentConversation}",
         "dictating={inlineRecording}",
         "holding={recording}",
         "onTap={toggleInlineVoice}",

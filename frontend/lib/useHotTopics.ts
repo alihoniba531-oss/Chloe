@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/auth";
 import { API_BASE } from "@/lib/config";
+import { createPollGovernor, EMBED_VISIBILITY_EVENT } from "@/lib/ergo";
 
 const REFRESH_INTERVAL = 5 * 60_000;
 const REQUEST_TIMEOUT = 45_000;
@@ -123,10 +124,50 @@ function useHotFeed<T>(path: string, parse: (response: HotResponse) => T, initia
 
   useEffect(() => {
     // The request owns the loading state, including automatic revalidation.
-    void refresh();
-    const interval = window.setInterval(() => void refresh(), REFRESH_INTERVAL);
+    const governor = createPollGovernor(REFRESH_INTERVAL);
+    let iframeVisible = true;
+    const currentEnv = () => ({
+      docHidden: typeof document !== "undefined" && document.visibilityState === "hidden",
+      iframeVisible,
+      nowMs: Date.now(),
+    });
+    let lastEnv = currentEnv();
+    const tick = () => {
+      const env = currentEnv();
+      lastEnv = env;
+      if (governor.shouldTick(env)) void refresh();
+    };
+    const onVisibility = () => {
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (transition.shouldCatchUp && governor.shouldTick(next)) void refresh();
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (typeof window === "undefined" || typeof window.location === "undefined") return;
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type !== EMBED_VISIBILITY_EVENT) return;
+      if (typeof event.data?.visible !== "boolean") return;
+      if (event.data.visible === iframeVisible) return;
+      iframeVisible = event.data.visible;
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (transition.shouldCatchUp && governor.shouldTick(next)) void refresh();
+    };
+
+    tick();
+    const interval = window.setInterval(tick, REFRESH_INTERVAL);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    window.addEventListener("message", onMessage);
     return () => {
       window.clearInterval(interval);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onVisibility);
+      }
+      window.removeEventListener("message", onMessage);
       request.current?.abort();
       request.current = null;
     };

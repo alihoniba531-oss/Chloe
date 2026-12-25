@@ -19,6 +19,7 @@ from byok.providers import provider_label
 import llm
 from services import agent_intent_policy
 from services import claude_agent as claude
+from services import tool_whispers
 from services.image_tool import validate_image_tool_call
 from tools import fetch_card as _fetch_card_module
 from tools import web_search as _web_search_module
@@ -546,6 +547,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
     discuss_note_conversation_id = ctx.conversation_id
     persistence_failed = False
     platform_failure = False
+    whisper_state = {}
 
     def label():
         config = ctx.byok_config if isinstance(ctx.byok_config, dict) else {}
@@ -811,6 +813,10 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                 if byok and not labelled:
                     yield label()
                     labelled = True
+                if name != "generate_image":
+                    ev = tool_whispers.whisper_for_tool(name, whisper_state)
+                    if ev is not None:
+                        yield chat._sse(ev)
                 if name not in client_names:
                     state.trace["agent_tool_errors"] += 1
                     result_text = "工具暂时不可用"

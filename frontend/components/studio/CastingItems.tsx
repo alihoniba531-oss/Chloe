@@ -72,7 +72,7 @@ export default function CastingItems({ projectId, items, jobs, g1, busy, styleCh
     <h2 className="mb-4 text-fs-22 tracking-[.2em]">定妆</h2>
     <div className="mb-4 min-w-0 space-y-2">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <p role="status" className="text-fs-13">已确认 <span className="readout"><b>{g1.done}</b></span> / 共 {g1.total}（跳过 {g1.skipped}）</p>
+        <p role="status" className="text-fs-13">已确认 <span className="readout"><span className="text-[color:var(--ink)]">{g1.done}</span></span> / 共 {g1.total}（跳过 {g1.skipped}）</p>
         {g1.approved && <span className="tag tag-rec">G1 定妆通过</span>}
       </div>
       <div role="progressbar" aria-label="G1 定妆进度" aria-valuemin={0} aria-valuemax={g1.total} aria-valuenow={g1.done} className="h-1.5 w-full overflow-hidden rounded-full bg-[color:var(--slip)]"><div className="h-full rounded-full bg-[color:var(--ink2)] transition-[width]" style={{ width: `${percent}%` }} /></div>

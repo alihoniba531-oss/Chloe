@@ -111,7 +111,7 @@ export default function SetupEditor({ bible, busy, onApprove }: { bible: NovelBi
   };
 
   return <section className="min-w-0 space-y-6" aria-label="立项卡编辑器">
-    <div><h2 className="text-fs-22 font-medium tracking-[.24em]">立项卡</h2><p className="mt-2 text-fs-15 leading-[1.9] text-[color:var(--ink2)]">可以修改以下设定。确认后，智能体会以这份设定开始写作。</p></div>
+    <div><h2 className="text-fs-22 tracking-[.24em]">立项卡</h2><p className="mt-2 text-fs-15 leading-[1.9] text-[color:var(--ink2)]">可以修改以下设定。确认后，智能体会以这份设定开始写作。</p></div>
     {error && <ErrorNotice message={error} />}
     <fieldset className="space-y-4" disabled={busy}><legend className="mb-3 tracking-[.12em]">罗盘</legend>
       {field("书名", "title", text(compass.title), value => changeCompass("title", value), 1)}
@@ -126,7 +126,7 @@ export default function SetupEditor({ bible, busy, onApprove }: { bible: NovelBi
       </div>)}
     </fieldset>
     <fieldset className="space-y-4" disabled={busy}><legend className="mb-3 tracking-[.12em]">锁定设定</legend>
-      {items(locked.characters).map((character, index) => <section key={text(character.id) || index} className="space-y-3 border-t pt-4" style={{ borderColor: "var(--carve)" }}><h3 className="font-medium">{text(character.name)}</h3>
+      {items(locked.characters).map((character, index) => <section key={text(character.id) || index} className="space-y-3 border-t pt-4" style={{ borderColor: "var(--carve)" }}><h3 className="font-normal">{text(character.name)}</h3>
         {([ ["appearance", "外形"], ["personality", "性格"], ["motivation", "动机"] ] as const).map(([key, label]) => field(label, `character-${index}-${key}`, text(character[key]), value => changeItem("characters", index, key, value, true)))}
       </section>)}
       {field("世界规则（每行一条）", "world-rules", worldRules, setWorldRules, 5)}

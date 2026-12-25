@@ -20,6 +20,7 @@ from PIL import Image
 from byok.client import ReplyStreamControl, open_agent_stream
 from byok.errors import ByokTimeoutError, EmptyReplyError, RefusalError, error_category, error_message
 from byok.providers import provider_label
+from services import tool_whispers
 from services.image_tool import anthropic_image_tool, validate_image_tool_call
 from utils.beijing_time import beijing_now
 from utils.city_name import normalize_city
@@ -571,6 +572,7 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
     discuss_note_conversation_id = ctx.conversation_id
     persistence_failed = False
     platform_failure = False
+    whisper_state = {}
 
     def label():
         return chat._sse({"reply_model": {"source": "byok", "label": provider_label("anthropic", ctx.byok_config["model"])}})
@@ -763,6 +765,10 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                 state.trace["agent_tools"].append(name)
                 args = tool.get("input")
                 args = args if isinstance(args, dict) else {}
+                if name != "generate_image":
+                    ev = tool_whispers.whisper_for_tool(name, whisper_state)
+                    if ev is not None:
+                        yield chat._sse(ev)
                 if name in song_tool_names:
                     if song_conversation_id is None:
                         try:

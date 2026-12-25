@@ -33,7 +33,7 @@ const Section = ({
   children: React.ReactNode;
 }) => (
   <section className="grid min-w-0 grid-cols-[160px_minmax(0,1fr)] gap-6 border-t border-[color:var(--carve)] py-[22px] shadow-[inset_0_1px_0_var(--etch)] mobile:grid-cols-1 mobile:gap-3">
-    <h3 className="flex items-start gap-2 text-fs-16.5 font-medium leading-[1.8] tracking-[0.08em]">
+    <h3 className="flex items-start gap-2 text-fs-16.5 leading-[1.8] tracking-[0.08em]">
       <Icon size={14} className="mt-[7px] shrink-0" style={{ color: "var(--ink2)" }} />
       {title}
     </h3>
@@ -95,7 +95,7 @@ function ProfileForAccount({ username }: { username: string }) {
         <main className="flex min-w-0 flex-1 justify-center overflow-x-hidden overflow-y-auto p-3">
           <Glaze variant="panel" fur className="relative z-[1] box-border min-h-full w-full max-w-[712px] self-start rounded-[18px] px-12 pb-8 pt-7 mobile:px-6 mobile:pb-6 mobile:pt-5">
             <header className="pb-7">
-              <h1 className={`mt-[18px] text-fs-30 font-medium tracking-[0.16em] ${embedded ? " sr-only" : ""}`}>社交画像（旧版）</h1>
+              <h1 className={`mt-[18px] text-fs-30 tracking-[0.16em] ${embedded ? " sr-only" : ""}`}>社交画像（旧版）</h1>
               <p className="mt-2 text-fs-13 leading-[1.85] tracking-[0.04em] text-[color:var(--ink2)]">此前用于社交匹配的画像；新会话记忆在“我的分身”中查看</p>
               <div className="mt-3 flex items-center gap-1.5 text-fs-12 text-[color:var(--ink2)]"><Shield size={13} />本人查看</div>
             </header>

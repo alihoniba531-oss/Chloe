@@ -34,5 +34,5 @@ export function ContentValue({ value }: { value: unknown }) {
 }
 
 export function ContentSection({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="min-w-0 space-y-3 border-b border-[color:var(--carve)] pb-5 last:border-0"><h3 className="font-medium tracking-[.12em]">{title}</h3>{children}</section>;
+  return <section className="min-w-0 space-y-3 border-b border-[color:var(--carve)] pb-5 last:border-0"><h3 className="tracking-[.12em]">{title}</h3>{children}</section>;
 }

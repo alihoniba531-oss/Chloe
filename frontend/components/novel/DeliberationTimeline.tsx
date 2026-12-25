@@ -44,7 +44,7 @@ export default function DeliberationTimeline({ meeting, panelMode }: { meeting: 
       <ContentSection title="顾问意见">{critiques.length ? critiques.map((critique, index) => {
         const advisorObjections = objections.filter(item => item.author === critique.author && /^O\d+$/.test(text(item.id)));
         const items = advisorObjections.length ? advisorObjections : records(critique.objections);
-        return <section key={text(critique.author) || index} className="space-y-3 border-l border-[color:var(--carve)] pl-3"><h4 className="font-medium">{text(critique.author_name) || text(critique.author)}</h4>
+        return <section key={text(critique.author) || index} className="space-y-3 border-l border-[color:var(--carve)] pl-3"><h4 className="font-normal">{text(critique.author_name) || text(critique.author)}</h4>
           {items.map((item, n) => <div key={text(item.id) || n} className="space-y-1"><p><span className="tag">{item.severity === "major" ? "重" : "轻"}</span> <span className="readout">{text(item.id)}</span> {text(item.target)}</p><p className="whitespace-pre-wrap">问题：{text(item.problem)}</p><p className="whitespace-pre-wrap text-[color:var(--ink2)]">改法：{text(item.suggestion)}</p></div>)}
           <p className="whitespace-pre-wrap">值得保留：{text(critique.keep)}</p></section>;
       }) : <p className="text-[color:var(--ink2)]">本章没有顾问意见。</p>}</ContentSection>

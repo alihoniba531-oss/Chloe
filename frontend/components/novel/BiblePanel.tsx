@@ -43,7 +43,7 @@ function CharacterCard({ character, state, editable, busy, onSave }: {
     finally { setSaving(false); }
   };
   return <section className="ceramic-card min-w-0 space-y-3 p-3">
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><h4 className="min-w-0 break-words font-medium">{text(character.name)} <span className="readout text-fs-12 text-[color:var(--ink2)]">{id}</span></h4>{editable && !draft && <button type="button" className="btn btn-quiet min-h-10" disabled={busy} onClick={() => { setDraft({ appearance: text(character.appearance), personality: text(character.personality), motivation: text(character.motivation) }); setError(""); setNotice(""); }}>修改</button>}</div>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2"><h4 className="min-w-0 break-words">{text(character.name)} <span className="readout text-fs-12 text-[color:var(--ink2)]">{id}</span></h4>{editable && !draft && <button type="button" className="btn btn-quiet min-h-10" disabled={busy} onClick={() => { setDraft({ appearance: text(character.appearance), personality: text(character.personality), motivation: text(character.motivation) }); setError(""); setNotice(""); }}>修改</button>}</div>
     {appearanceLength(text(character.appearance)) < 20 && <p className="text-fs-13 text-[color:var(--ink2)]">外形未写全，改编时需要补</p>}
     {editable && draft ? <form className="min-w-0 space-y-3" onSubmit={event => { event.preventDefault(); setNotice(""); void save().then(message => { if (message) setNotice(message); }); }}>
       <fieldset disabled={busy || saving} className="min-w-0 space-y-3">
@@ -58,7 +58,7 @@ function CharacterCard({ character, state, editable, busy, onSave }: {
 }
 
 function BibleSection({ title, open = false, children }: { title: string; open?: boolean; children: ReactNode }) {
-  return <details open={open} className="min-w-0 border-b border-[color:var(--carve)] py-2 last:border-0"><summary className="min-h-10 cursor-pointer py-2 font-medium tracking-[.12em]">{title}</summary><div className="space-y-4 pb-4 pt-2">{children}</div></details>;
+  return <details open={open} className="min-w-0 border-b border-[color:var(--carve)] py-2 last:border-0"><summary className="min-h-10 cursor-pointer py-2 tracking-[.12em]">{title}</summary><div className="space-y-4 pb-4 pt-2">{children}</div></details>;
 }
 
 export default function BiblePanel({ bible, loading, status, busy, onSaveCharacter }: {
@@ -73,8 +73,8 @@ export default function BiblePanel({ bible, loading, status, busy, onSaveCharact
     {loading && <LoadingState>正在加载完整圣经…</LoadingState>}
     <BibleSection title="罗盘" open><ContentValue value={Object.fromEntries(["logline", "theme", "core_conflict", "protagonist", "candidate_endings", "main_threads"].map(key => [key, compass[key]]))} /></BibleSection>
     <BibleSection title="人物卡">{records(locked.characters).map((character, index) => <CharacterCard key={text(character.id) || index} character={character} state={states[text(character.id)]} editable={editableStatuses.includes(status)} busy={busy} onSave={onSaveCharacter} />)}</BibleSection>
-    <BibleSection title="伏笔账本">{["open", "resolved"].map(status => <section key={status} className="space-y-3"><h4 className="font-medium">{status === "open" ? "未回收" : "已回收"}</h4>{foreshadowing.filter(item => status === "open" ? item.status === "open" : item.status !== "open").map((item, index) => <div key={text(item.id) || index} className="space-y-1 border-l border-[color:var(--carve)] pl-3"><p><span className="readout">{text(item.id)}</span> {text(item.description)}</p><p className="text-fs-12 text-[color:var(--ink2)]">埋下：{item.planted_chapter === 0 ? "立项时" : <>第 <span className="readout">{text(item.planted_chapter)}</span> 章</>}{item.resolved_chapter != null && <>；回收：第 <span className="readout">{text(item.resolved_chapter)}</span> 章</>}</p>{!!item.note && <p>{text(item.note)}</p>}</div>)}</section>)}</BibleSection>
-    <BibleSection title="卷摘要和章节摘要"><h4 className="font-medium">卷摘要</h4><ContentValue value={dynamic.arc_summaries} /><h4 className="font-medium">章节摘要</h4><ContentValue value={dynamic.chapter_summaries} /></BibleSection>
+    <BibleSection title="伏笔账本">{["open", "resolved"].map(status => <section key={status} className="space-y-3"><h4 className="font-normal">{status === "open" ? "未回收" : "已回收"}</h4>{foreshadowing.filter(item => status === "open" ? item.status === "open" : item.status !== "open").map((item, index) => <div key={text(item.id) || index} className="space-y-1 border-l border-[color:var(--carve)] pl-3"><p><span className="readout">{text(item.id)}</span> {text(item.description)}</p><p className="text-fs-12 text-[color:var(--ink2)]">埋下：{item.planted_chapter === 0 ? "立项时" : <>第 <span className="readout">{text(item.planted_chapter)}</span> 章</>}{item.resolved_chapter != null && <>；回收：第 <span className="readout">{text(item.resolved_chapter)}</span> 章</>}</p>{!!item.note && <p>{text(item.note)}</p>}</div>)}</section>)}</BibleSection>
+    <BibleSection title="卷摘要和章节摘要"><h4 className="font-normal">卷摘要</h4><ContentValue value={dynamic.arc_summaries} /><h4 className="font-normal">章节摘要</h4><ContentValue value={dynamic.chapter_summaries} /></BibleSection>
     <BibleSection title="时间线"><ContentValue value={dynamic.timeline} /></BibleSection>
     <BibleSection title="世界规则与文风指南"><ContentValue value={locked.world_rules} /><ContentValue value={locked.style_guide} /></BibleSection>
     <BibleSection title="已用桥段"><ContentValue value={dynamic.used_beats} /></BibleSection>

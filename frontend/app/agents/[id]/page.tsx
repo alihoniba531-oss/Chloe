@@ -39,7 +39,7 @@ function AccountAgentCard({ id, owner, identityPending = false }: { id: string; 
             <div className="flex items-end justify-between gap-4 border-b pb-[22px]" style={{ borderColor: "var(--rule)" }}>
               <div>
                 <Link href="/agents/me" className="mb-2 inline-flex min-h-10 items-center gap-1.5 text-fs-12 text-[color:var(--ink2)] hover:text-[color:var(--ink)]"><ArrowLeft size={13} />我的分身</Link>
-                <h1 className="text-fs-30 font-medium tracking-[.24em]">分身名片</h1>
+                <h1 className="text-fs-30 tracking-[.24em]">分身名片</h1>
               </div>
             </div>
           </header>

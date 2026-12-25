@@ -116,7 +116,7 @@ function PostCard({ post }: { post: Post }) {
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5 mobile:min-w-0">
             <div className="grid h-6 w-6 place-items-center rounded-[6px] bg-[color:var(--slip)]">
-              <span className="text-fs-11 font-medium text-[color:var(--ink2)]">{(post.anon_id || "?")[0].toUpperCase()}</span>
+              <span className="text-fs-11 text-[color:var(--ink2)]">{(post.anon_id || "?")[0].toUpperCase()}</span>
             </div>
             <span className="readout text-fs-11 mobile:truncate">{post.anon_id}</span>
           </div>
@@ -160,7 +160,7 @@ function CategoryCard({
   return (
     <section className="min-w-0 pointer-events-auto">
       <div className="flex items-baseline justify-between gap-2 border-b border-[color:var(--carve)] pb-2 shadow-[0_1px_0_var(--etch)]">
-        <h2 className="text-fs-15 font-medium tracking-[.16em]">{title}</h2>
+        <h2 className="text-fs-15 tracking-[.16em]">{title}</h2>
         <button
           type="button"
           onClick={() => void feed.refresh()}
@@ -440,7 +440,7 @@ function PlazaContent() {
               <div className="flex shrink-0 items-center justify-between border-b px-5 py-3" style={{ borderColor: "var(--rule)" }}>
                 <div className="flex items-center gap-2 min-w-0">
                   <Flame size={14} className="shrink-0" style={{ color: "var(--ink)" }} />
-                  <span className="truncate text-fs-13 font-medium">{expanded.title}</span>
+                  <span className="truncate text-fs-13">{expanded.title}</span>
                 </div>
                 <button
                   onClick={() => setExpanded(null)}
@@ -465,19 +465,19 @@ function PlazaContent() {
                 )}
                 {expanded.whats_happening && (
                   <div>
-                    <div className="mb-1.5 text-fs-12 font-medium text-[color:var(--ink2)]">发生了什么</div>
+                    <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">发生了什么</div>
                     <div className="text-[color:var(--ink)]">{expanded.whats_happening}</div>
                   </div>
                 )}
                 {expanded.why_trending && (
                   <div>
-                    <div className="mb-1.5 text-fs-12 font-medium text-[color:var(--ink2)]">为什么上热搜</div>
+                    <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">为什么上热搜</div>
                     <div className="text-[color:var(--ink)]">{expanded.why_trending}</div>
                   </div>
                 )}
                 {expanded.key_facts && expanded.key_facts.length > 0 && (
                   <div>
-                    <div className="mb-1.5 text-fs-12 font-medium text-[color:var(--ink2)]">关键事实</div>
+                    <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">关键事实</div>
                     <ul className="space-y-1.5">
                       {expanded.key_facts.map((f, i) => (
                         <li key={i} className="flex gap-2 text-[color:var(--ink)]">
@@ -490,13 +490,13 @@ function PlazaContent() {
                 )}
                 {expanded.background && (
                   <div>
-                    <div className="mb-1.5 text-fs-12 font-medium text-[color:var(--ink2)]">背景</div>
+                    <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">背景</div>
                     <div className="text-[color:var(--ink2)] text-fs-13">{expanded.background}</div>
                   </div>
                 )}
                 {expanded.sources && expanded.sources.length > 0 && (
                   <div className="border-t pt-2" style={{ borderColor: "var(--rule)" }}>
-                    <div className="mb-2 text-fs-12 font-medium text-[color:var(--ink2)]">来源</div>
+                    <div className="mb-2 text-fs-12 text-[color:var(--ink2)]">来源</div>
                     <ul className="space-y-1">
                       {expanded.sources.map((s, i) => (
                         <li key={i}>
@@ -587,7 +587,7 @@ function PlazaContent() {
             }}
           >
             <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: "var(--rule)" }}>
-              <div className="flex items-center gap-2 text-fs-15 font-medium">
+              <div className="flex items-center gap-2 text-fs-15">
                 <Plus size={14} style={{ color: "var(--ink)" }} />
                 发布到世界
               </div>
@@ -614,7 +614,7 @@ function PlazaContent() {
               />
 
               <div>
-                <p className="mb-2 text-fs-12 font-medium text-[color:var(--ink2)]">标签（最多 5 个）</p>
+                <p className="mb-2 text-fs-12 text-[color:var(--ink2)]">标签（最多 5 个）</p>
                 <div className="flex flex-wrap gap-1.5">
                   {ALL_TAGS.map((tag) => {
                     const selected = selectedTags.includes(tag);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
 import { X } from "lucide-react";
 import Glaze from "@/components/Glaze";
 import { ErrorNotice, LoadingState } from "@/components/novel/NovelStates";
@@ -26,6 +26,7 @@ export type DeskFrameProps = {
   sheetExpanded: boolean;
   onToggleSheet: () => void;
   panelRef: Ref<HTMLElement>;
+  dialogOpen?: boolean;
   workspaceNav?: ReactNode;
   children: ReactNode;
 };
@@ -51,6 +52,7 @@ export default function DeskFrame({
   sheetExpanded,
   onToggleSheet,
   panelRef,
+  dialogOpen = false,
   workspaceNav,
   children,
 }: DeskFrameProps) {
@@ -62,7 +64,7 @@ export default function DeskFrame({
   }, []);
 
   const stageIndex = DESK_STAGES.findIndex(item => item.id === stage);
-  const handleStageKey = useCallback((event: KeyboardEvent<HTMLButtonElement>, orientation: "vertical" | "horizontal") => {
+  const handleStageKey = useCallback((event: ReactKeyboardEvent<HTMLButtonElement>, orientation: "vertical" | "horizontal") => {
     const next = deskStageByKey(stage, event.key, orientation);
     if (!next) return;
     event.preventDefault();
@@ -88,6 +90,53 @@ export default function DeskFrame({
       ? { boxShadow: "0 -8px 24px var(--drop)" }
       : { boxShadow: "none" };
 
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (mode !== "drawer") return;
+    const chatPanel = document.querySelector<HTMLElement>("[data-chat-panel]");
+    if (!chatPanel) return;
+    const previousAriaHidden = chatPanel.getAttribute("aria-hidden");
+    const hadInert = chatPanel.hasAttribute("inert");
+    const previousInert = chatPanel.getAttribute("inert");
+    try {
+      chatPanel.setAttribute("inert", "");
+      chatPanel.setAttribute("aria-hidden", "true");
+    } catch {
+      // 忽略不可写 DOM 状态
+    }
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== chatPanel && chatPanel.contains(active)) {
+      try {
+        document.querySelector<HTMLElement>("#desk-panel")?.focus();
+      } catch {
+        // 聚焦失败不阻断模态展示
+      }
+    }
+    return () => {
+      try {
+        if (!hadInert) chatPanel.removeAttribute("inert");
+        else if (previousInert !== null) chatPanel.setAttribute("inert", previousInert);
+        if (previousAriaHidden === null) chatPanel.removeAttribute("aria-hidden");
+        else chatPanel.setAttribute("aria-hidden", previousAriaHidden);
+      } catch {
+        // 忽略恢复失败
+      }
+    };
+  }, [mode]);
+
+  useEffect(() => {
+    if (mode !== "drawer" || dialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (typeof document !== "undefined" && document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [dialogOpen, mode, onClose]);
+
   const sheetStyle: CSSProperties | undefined = mode === "sheet" ? {
     ...(motionStyle ?? {}),
     bottom: `calc(var(--tabbar-h) + env(safe-area-inset-bottom) + ${composerHeight}px)`,
@@ -98,7 +147,7 @@ export default function DeskFrame({
 
   const panelClass = mode === "sheet"
     ? "flex h-full min-h-0 w-full flex-col overflow-hidden rounded-t-[14px] rounded-b-none border-t border-[color:var(--rule)] bg-[color:var(--paper)] outline-none"
-    : `flex h-full min-h-0 w-[448px] shrink-0 flex-col overflow-hidden border-l border-[color:var(--rule)] outline-none${mode === "drawer" ? " bg-[color:var(--paper)]" : ""}`;
+    : `flex h-full min-h-0 ${mode === "dock" ? "w-[396px] min-[1440px]:w-[448px]" : "w-[448px]"} shrink-0 flex-col overflow-hidden border-l border-[color:var(--rule)] outline-none${mode === "drawer" ? " bg-[color:var(--paper)]" : ""}`;
 
   const headerClass = mode === "sheet"
     ? "shrink-0 px-4 pb-2.5 pt-4"
@@ -165,6 +214,7 @@ export default function DeskFrame({
     </nav>
   );
 
+  // drawer 模式：role="dialog" aria-modal="true"；dock/sheet 不声明模态
   const panel = (
     <Glaze
       as="aside"
@@ -173,6 +223,8 @@ export default function DeskFrame({
       backdrop={false}
       id="desk-panel"
       aria-label="案头"
+      role={mode === "drawer" ? "dialog" : undefined}
+      aria-modal={mode === "drawer" ? "true" : undefined}
       tabIndex={-1}
       ref={panelRef}
       className={`drawer-panel ${panelClass}`}
@@ -244,14 +296,19 @@ export default function DeskFrame({
   }
 
   return (
-    <div
-      className={mode === "dock"
-        ? "flex flex-none w-[488px] py-3 pr-3"
-        : "fixed top-3 bottom-3 right-3 z-[50] w-[476px] flex"}
-      style={mode === "drawer" ? motionStyle : undefined}
-    >
-      {panel}
-      {verticalTabs}
-    </div>
+    <>
+      {mode === "drawer" && (
+        <div className="fixed inset-0 z-[49] bg-[color:var(--scrim)]" aria-hidden="true" onClick={onClose} />
+      )}
+      <div
+        className={mode === "dock"
+          ? "flex flex-none w-[436px] min-[1440px]:w-[488px] py-3 pr-3"
+          : "fixed top-3 bottom-3 right-3 z-[50] w-[476px] flex"}
+        style={mode === "drawer" ? motionStyle : undefined}
+      >
+        {panel}
+        {verticalTabs}
+      </div>
+    </>
   );
 }

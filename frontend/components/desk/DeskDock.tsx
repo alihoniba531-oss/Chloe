@@ -143,6 +143,7 @@ function DeskDockAccount({
 
   const [planDialog, setPlanDialog] = useState<ChapterDialogState | null>(null);
   const [readerDialog, setReaderDialog] = useState<ChapterDialogState | null>(null);
+  const [episodeDialogOpen, setEpisodeDialogOpen] = useState(false);
 
   const [candidate, setCandidate] = useState<StudioNovelCandidate | null | undefined>(undefined);
   const [candidateLoading, setCandidateLoading] = useState(false);
@@ -182,6 +183,7 @@ function DeskDockAccount({
 
   const handleEpisodeDialogOpenChange = useCallback((value: boolean) => {
     episodeDialogOpenRef.current = value;
+    setEpisodeDialogOpen(value);
     dialogOpenRef.current = planDialog !== null || readerDialog !== null || value;
   }, [planDialog, readerDialog]);
 
@@ -927,7 +929,7 @@ function DeskDockAccount({
   }, [mode, open]);
 
   useEffect(() => {
-    if (!open || (mode !== "drawer" && mode !== "sheet")) return;
+    if (!open || mode !== "sheet") return;
     const onKeyDown = (event: KeyboardEvent) => {
       const focused = document.activeElement;
       if (!panelRef.current?.contains(focused)) return;
@@ -1035,6 +1037,7 @@ function DeskDockAccount({
       sheetExpanded={sheetExpanded}
       onToggleSheet={() => setSheetExpanded(current => !current)}
       panelRef={panelRef}
+      dialogOpen={planDialog !== null || readerDialog !== null || episodeDialogOpen}
       workspaceNav={workspaceNav}
     >
       {content}

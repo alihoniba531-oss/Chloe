@@ -10,6 +10,7 @@ import { User, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch } from "@/lib/auth";
 import { useAccountIdentity, useAccountRequest } from "@/lib/useAccountIdentity";
+import { createPollGovernor, EMBED_VISIBILITY_EVENT, isImeEvent } from "@/lib/ergo";
 
 import { API_BASE as API, WS_BASE } from "@/lib/config";
 
@@ -48,6 +49,7 @@ function CloudCard({
   const [phase, setPhase] = useState<"in" | "stable" | "out">("in");
   const [showGreeting, setShowGreeting] = useState(false);
   const [greetingText, setGreetingText] = useState("");
+  const greetingComposingRef = useRef(false);
 
   useEffect(() => {
     const t1 = setTimeout(() => setPhase("stable"), 800);
@@ -78,14 +80,14 @@ function CloudCard({
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-1">
-            <span className="text-fs-18 font-medium tracking-[.12em] text-[color:var(--ink)]">神秘好友</span>
+            <span className="text-fs-18 tracking-[.12em] text-[color:var(--ink)]">神秘好友</span>
             <span className="tag tag-amber">
               {match.type}
             </span>
           </div>
           {match.interest_topic && (
             <p className="text-fs-12 text-[color:var(--ink2)] mb-1.5">
-              因为你聊到了 <span className="text-[color:var(--ink2)] font-medium">「{match.interest_topic}」</span>
+              因为你聊到了 <span className="text-[color:var(--ink2)]">「{match.interest_topic}」</span>
             </p>
           )}
           <p className="text-fs-15 text-[color:var(--ink)] leading-[1.8]">{match.reason}</p>
@@ -117,6 +119,8 @@ function CloudCard({
           <textarea
             value={greetingText}
             onChange={e => setGreetingText(e.target.value.slice(0, 50))}
+            onCompositionStart={() => { greetingComposingRef.current = true; }}
+            onCompositionEnd={() => { greetingComposingRef.current = false; }}
             placeholder="说点什么吧（可选，50字以内）"
             rows={2}
             className="w-full resize-none rounded-[10px] border border-[color:var(--carve)] bg-[color:var(--tile)] px-3 py-[9px] text-fs-16.5 leading-relaxed text-[color:var(--ink)] outline-none placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)]"
@@ -161,6 +165,7 @@ function MatchForAccount({ username }: { username: string }) {
   const wsRef = useRef<WebSocket | null>(null);
   const selectedRoomIdRef = useRef<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const isComposingRef = useRef(false);
 
   // 加载 rooms
   const loadRooms = useCallback(() => {
@@ -180,8 +185,16 @@ function MatchForAccount({ username }: { username: string }) {
   useEffect(() => {
     let mounted = true;
     const lastIds = new Set<number>();
+    const governor = createPollGovernor(8000);
+    let iframeVisible = true;
+    const currentEnv = () => ({
+      docHidden: typeof document !== "undefined" && document.visibilityState === "hidden",
+      iframeVisible,
+      nowMs: Date.now(),
+    });
+    let lastEnv = currentEnv();
 
-    async function poll() {
+    async function pollPending() {
       if (!isCurrentOwner()) return;
       try {
         const r = await apiFetch(`${API}/match/pending`);
@@ -210,9 +223,49 @@ function MatchForAccount({ username }: { username: string }) {
       } catch {}
     }
 
+    const poll = () => {
+      const env = currentEnv();
+      lastEnv = env;
+      if (!governor.shouldTick(env)) return;
+      void pollPending();
+    };
+
+    const onVisibility = () => {
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (typeof document !== "undefined" && document.visibilityState === "visible" && transition.shouldCatchUp) {
+        poll();
+      }
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (typeof window === "undefined" || typeof window.location === "undefined") return;
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type !== EMBED_VISIBILITY_EVENT) return;
+      if (typeof event.data?.visible !== "boolean") return;
+      if (event.data.visible === iframeVisible) return;
+      iframeVisible = event.data.visible;
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (transition.shouldCatchUp && governor.shouldTick(next)) poll();
+    };
+
     poll();
     const timer = setInterval(poll, 8000); // 每 8s 查一次新匹配
-    return () => { mounted = false; clearInterval(timer); };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onVisibility);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("message", onMessage);
+    }
+    return () => {
+      mounted = false;
+      clearInterval(timer);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (typeof window !== "undefined") window.removeEventListener("message", onMessage);
+    };
   }, [isCurrentOwner]);
 
   const removeCard = useCallback((id: number) => {
@@ -298,7 +351,7 @@ function MatchForAccount({ username }: { username: string }) {
   };
 
   const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); handleSend(); }
+    if (e.key === "Enter" && !e.shiftKey && !isImeEvent(e, isComposingRef.current)) { e.preventDefault(); handleSend(); }
   };
 
   const searchParams = useSearchParams();
@@ -315,7 +368,7 @@ function MatchForAccount({ username }: { username: string }) {
           {/* 最近聊天釉片；联系人用刻线与清釉选中片。 */}
           <Glaze as="aside" variant="panel" lens={false} fur className="relative z-10 m-3 mr-0 flex w-[min(16rem,30%)] shrink-0 flex-col rounded-[18px] mobile:mb-0 mobile:w-auto">
             <div className="mx-5 border-b py-5" style={{ borderColor: "var(--carve)", boxShadow: "0 1px 0 var(--etch)" }}>
-              <p className="text-fs-18 font-medium tracking-[.18em]">最近聊天</p>
+              <p className="text-fs-18 tracking-[.18em]">最近聊天</p>
             </div>
             <div className="flex-1 min-h-0 overflow-y-auto p-2 mobile:flex mobile:flex-none mobile:overflow-x-auto mobile:overflow-y-hidden">
               {rooms.length === 0 ? (
@@ -333,9 +386,9 @@ function MatchForAccount({ username }: { username: string }) {
                   )}
                 >
                   <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[6px] bg-[color:var(--slip)]">
-                    <span className="text-fs-13 font-medium" style={{ color: "var(--ink)" }}>{room.peer[0]}</span>
+                    <span className="text-fs-13" style={{ color: "var(--ink)" }}>{room.peer[0]}</span>
                   </div>
-                  <span className="text-fs-15 font-medium truncate">{room.peer}</span>
+                  <span className="text-fs-15 truncate">{room.peer}</span>
                 </button>
               ))}
             </div>
@@ -347,7 +400,7 @@ function MatchForAccount({ username }: { username: string }) {
               <div className="flex-1 relative overflow-hidden mobile:flex mobile:min-h-0 mobile:flex-col mobile:gap-3 mobile:overflow-y-auto mobile:p-3">
                 {pendingMatches.length === 0 ? (
                   <section data-match-empty className="relative z-[1] mx-auto max-h-full max-w-[520px] overflow-y-auto px-6 pb-6 pt-10 text-fs-13 leading-[1.85] text-[color:var(--ink2)] mobile:px-1 mobile:pt-2">
-                    <h2 className="text-fs-15 leading-[inherit] font-medium tracking-[.16em] text-[color:var(--ink)]">匹配是什么</h2>
+                    <h2 className="text-fs-15 leading-[inherit] tracking-[.16em] text-[color:var(--ink)]">匹配是什么</h2>
                     {rooms.length > 0 && <p className="mt-3">从「最近聊天」选一位，就能继续和对方聊天。</p>}
                     <p className="mt-3">这是旧版的真人连接：系统曾根据对话和社交画像（旧版），推荐可能聊得来的人。推荐卡约 25 秒后淡出，淡出后不会再出现。</p>
                     <p className="mt-2">在卡片上点「认识下」，再点「发送打招呼」（招呼可以不写）。双方都这样做之后，对方会出现在「最近聊天」里。</p>
@@ -377,9 +430,9 @@ function MatchForAccount({ username }: { username: string }) {
                 {/* header */}
                 <Glaze as="header" variant="strip" lens className="relative z-[2] flex shrink-0 items-center gap-3 rounded-[16px] px-5 py-4 mobile:px-4">
                   <div className="grid h-7 w-7 place-items-center rounded-[6px] bg-[color:var(--slip)]">
-                    <span className="text-fs-12 font-medium" style={{ color: "var(--ink)" }}>{selected.peer[0]}</span>
+                    <span className="text-fs-12" style={{ color: "var(--ink)" }}>{selected.peer[0]}</span>
                   </div>
-                  <p className="text-fs-18 font-medium tracking-[.1em] mobile:min-w-0 mobile:truncate">{selected.peer}</p>
+                  <p className="text-fs-18 tracking-[.1em] mobile:min-w-0 mobile:truncate">{selected.peer}</p>
                 </Glaze>
 
                 {/* 消息列表 */}
@@ -409,6 +462,8 @@ function MatchForAccount({ username }: { username: string }) {
                       value={input}
                       onChange={e => setInput(e.target.value)}
                       onKeyDown={handleKey}
+                      onCompositionStart={() => { isComposingRef.current = true; }}
+                      onCompositionEnd={() => { isComposingRef.current = false; }}
                       placeholder="发消息…"
                       rows={1}
                       className="flex-1 resize-none bg-transparent text-fs-16.5 outline-none py-1.5 leading-[1.8] max-h-[100px] text-[color:var(--ink)] placeholder:text-[color:var(--ink2)] mobile:min-w-0"

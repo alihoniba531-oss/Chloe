@@ -31,7 +31,7 @@ export default function SetupCard({ aspect, setup, busy, onSave }: { aspect: "16
         <span className="chip">语言 {castingLanguageLabel(setup.language)}</span>
         <span className="chip">定妆图 {sheetSizeLabel}</span>
       </div>
-      <p className="readout text-fs-13">开工已确认：<b><time dateTime={setup.confirmed_at}>{formatCastingTime(setup.confirmed_at)}</time></b></p>
+      <p className="readout text-fs-13">开工已确认：<span className="text-[color:var(--ink)]"><time dateTime={setup.confirmed_at}>{formatCastingTime(setup.confirmed_at)}</time></span></p>
       <button type="button" className="btn btn-quiet min-h-10" disabled={busy} onClick={() => { setResolution(setup.resolution); setVideoModel(setup.video_model); setLanguage(setup.language); setEditing(true); }}>修改</button>
     </div> : <fieldset disabled={blocked} className="min-w-0 space-y-4">
       <div className="min-w-0 space-y-1 text-fs-13">

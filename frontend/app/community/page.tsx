@@ -17,7 +17,7 @@ function CommunityContent() {
           <header className="mx-auto w-full max-w-[1236px] shrink-0 px-[72px] pb-[22px] pt-7 mobile:px-4 mobile:pt-4">
             <div className="flex items-end justify-between gap-4 border-b pb-[22px]" style={{ borderColor: "var(--rule)" }}>
               <div>
-                <h1 className="text-fs-30 font-medium tracking-[.24em]">社群</h1>
+                <h1 className="text-fs-30 tracking-[.24em]">社群</h1>
                 <p className="mt-2 text-fs-15 tracking-[.04em] text-[color:var(--ink2)]">发现志同道合的人</p>
               </div>
             </div>

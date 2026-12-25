@@ -20,9 +20,9 @@ export default function CastingQuoteDialog({ quote, model, busy, onConfirm, onCl
     <p>模型：{model}</p>
     <ul className="min-w-0 space-y-2">{quote.items.map((line, index) => <li key={line.item_id ?? index} className="ceramic-card flex min-w-0 flex-wrap items-center justify-between gap-2 p-3">
       <span className="min-w-0 break-words">{looks ? castingLookQuoteLineLabel(line, index) : line.name}</span>
-      <span className="readout">{looks ? formatCastingMoney(line.unit, quote.currency) : `${line.versions} 版 × ${formatCastingMoney(line.unit, quote.currency)}`} = <b>{formatCastingMoney(line.est, quote.currency)}</b></span>
+      <span className="readout">{looks ? formatCastingMoney(line.unit, quote.currency) : `${line.versions} 版 × ${formatCastingMoney(line.unit, quote.currency)}`} = <span className="text-[color:var(--ink)]">{formatCastingMoney(line.est, quote.currency)}</span></span>
     </li>)}</ul>
-    <p>合计 <span className="readout"><b>{formatCastingMoney(quote.total, quote.currency)}</b></span></p>
+    <p>合计 <span className="readout"><span className="text-[color:var(--ink)]">{formatCastingMoney(quote.total, quote.currency)}</span></span></p>
     {sheets && <p className="text-fs-13 text-[color:var(--ink2)]">定妆图由 Seedream 5.0 生成，一律 2560×1440，一图两区：三视图 + 细节栏，纯白背景。</p>}
     {looks && <p className="text-fs-13 text-[color:var(--ink2)]">导演模型补全造型说明</p>}
     <p role="status">{remaining > 0 ? `报价剩余有效时间 ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}` : "报价已过期，请取消后重新报价"}</p>

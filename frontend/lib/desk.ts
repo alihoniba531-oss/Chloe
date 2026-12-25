@@ -23,13 +23,30 @@ function defaultPrefs(): DeskPrefs {
 }
 
 export function deskMode(width: number): DeskMode {
-  if (width >= 1440) return "dock";
+  if (!Number.isFinite(width)) return "sheet";
+  if (width >= 1200) return "dock";
   if (width >= 768) return "drawer";
   return "sheet";
 }
 
 export function deskAutoOpens(width: number): boolean {
   return deskMode(width) !== "sheet";
+}
+
+export function deskPanelWidth(width: number): number {
+  if (!Number.isFinite(width)) return 420;
+  if (width >= 1440) return 448;
+  if (width >= 1200) return 396;
+  if (width >= 768) return 420;
+  return Math.max(0, Math.min(420, width - 40));
+}
+
+export function deskNeedsScrim(width: number): boolean {
+  return deskMode(width) === "drawer";
+}
+
+export function deskDismissOnEscape(width: number): boolean {
+  return deskMode(width) !== "dock";
 }
 
 export function deskStageByKey(

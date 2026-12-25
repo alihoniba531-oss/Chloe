@@ -20,7 +20,7 @@ export default function PlanEditor({ beatSheet, chapter, maxScenes = 10, busy, o
   };
   const field = (key: "title" | "chapter_goal" | "opening_hook" | "ending_hook", label: string) => <label className="block space-y-2" key={key}><span className="text-fs-13 text-[color:var(--ink2)]">{label}</span><textarea className={fieldClass} rows={key === "title" ? 1 : 3} value={draft[key]} disabled={busy} onChange={event => update(key, event.target.value)} /></label>;
   return <section className="min-w-0 space-y-5" aria-label="细纲编辑器">
-    <h2 className="text-fs-22 font-medium tracking-[.24em]">第 <span className="readout">{chapter}</span> 章细纲</h2>
+    <h2 className="text-fs-22 tracking-[.24em]">第 <span className="readout">{chapter}</span> 章细纲</h2>
     {error && <ErrorNotice message={error} />}
     {field("title", "章名")}{field("chapter_goal", "本章目标")}
     <fieldset className="space-y-4" disabled={busy}><legend className="mb-3 text-fs-13 text-[color:var(--ink2)]">场景</legend>

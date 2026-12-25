@@ -92,24 +92,25 @@ process.stdout.write(JSON.stringify({
   stages: desk.DESK_STAGES,
   defaultPrefs: desk.DESK_DEFAULT_PREFS,
   modes: [
-    desk.deskMode(1440), desk.deskMode(1439), desk.deskMode(768),
-    desk.deskMode(767), desk.deskMode(NaN),
+    desk.deskMode(1440), desk.deskMode(1280), desk.deskMode(1200),
+    desk.deskMode(1199), desk.deskMode(768), desk.deskMode(767),
+    desk.deskMode(NaN),
   ],
 }));
 """, payload)
     # 顺序、文案、enabled 与默认偏好逐项精确比对。
     assert result["stages"] == payload["stages"]
     assert result["defaultPrefs"] == DEFAULT_PREFS
-    assert result["modes"] == ["dock", "drawer", "drawer", "sheet", "sheet"]
+    assert result["modes"] == ["dock", "dock", "dock", "drawer", "drawer", "sheet", "sheet"]
 
 
 def test_desk_auto_opens_only_for_desktop_and_tablet_modes():
     result = run_desk("""
 process.stdout.write(JSON.stringify({
-  widths: [767, 768, 1439, 1440].map(width => desk.deskAutoOpens(width)),
+  widths: [767, 768, 1199, 1200, 1440].map(width => desk.deskAutoOpens(width)),
 }));
 """, {})
-    assert result["widths"] == [False, True, True, True]
+    assert result["widths"] == [False, True, True, True, True]
 
 
 def test_is_revision_conflict_only_when_revision_really_changed():

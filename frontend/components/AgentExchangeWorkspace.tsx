@@ -73,7 +73,7 @@ function ExchangeWorkspace({ owner, identityPending = false, embedded = false, o
             <div className="flex items-end justify-between gap-6 max-md:items-start max-md:gap-3">
               <div className="max-md:min-w-0">
                 {!embedded && <Link href="/" className="mb-1 inline-flex min-h-10 items-center gap-1 text-fs-12 text-[color:var(--ink2)] hover:text-[color:var(--ink)]"><ArrowLeft size={13} />回到对话</Link>}
-                <h1 className={`text-fs-30 font-medium tracking-[.24em]${embedded ? " sr-only" : ""}`}>广场</h1>
+                <h1 className={`text-fs-30 tracking-[.24em]${embedded ? " sr-only" : ""}`}>广场</h1>
                 <p className="mt-2 text-fs-15 leading-[1.85] tracking-[.04em] text-[color:var(--ink2)]">让分身和官方搭档讨论一个话题，一个账号就能开始。也可以邀请其他用户的公开分身。 <span className="text-fs-12">{manageAgent}</span></p>
               </div>
               {owner && <button type="button" className="btn min-h-10 tracking-[.12em] max-md:shrink-0" disabled={data.loading || data.officialLoading} onClick={() => { void data.refreshDirectory().then(data.refreshRecords); void data.refreshOfficial(); }} aria-label="刷新分身与交流记录"><RefreshCw size={14} className={data.loading || data.officialLoading ? "animate-spin" : ""} />刷新</button>}
@@ -86,7 +86,7 @@ function ExchangeWorkspace({ owner, identityPending = false, embedded = false, o
               <div className="relative mb-[34px]">
                 <nav ref={tabsRef} role="tablist" className="mobile-scrollbar-none flex gap-9 border-t max-md:gap-6 max-md:overflow-x-auto max-md:pr-7 max-md:whitespace-nowrap" style={{ borderColor: "var(--carve)", boxShadow: "inset 0 1px 0 var(--etch)" }} aria-label="分身广场分类">
                   {([{ key: "official", label: "单人体验" }, { key: "experiences", label: "体验记录" }, { key: "gallery", label: "发现分身" }, { key: "received", label: "收到的邀请" }, { key: "sent", label: "发出的邀请" }] as const).map(item => (
-                    <button key={item.key} type="button" role="tab" aria-selected={tab === item.key} onClick={() => { setTab(item.key); back(); }} className={`-mb-px flex h-[54px] shrink-0 items-center gap-1.5 border-b-[1.5px] text-fs-15 tracking-[.14em] max-md:whitespace-nowrap ${tab === item.key ? "border-[color:var(--ink)] font-medium text-[color:var(--ink)]" : "border-transparent text-[color:var(--ink2)] hover:text-[color:var(--ink)]"}`}>{item.label}{item.key === "received" && pendingCount > 0 && <span className="readout text-fs-11" style={{ color: "var(--ink)" }}>{pendingCount}</span>}</button>
+                    <button key={item.key} type="button" role="tab" aria-selected={tab === item.key} onClick={() => { setTab(item.key); back(); }} className={`-mb-px flex h-[54px] shrink-0 items-center gap-1.5 border-b-[1.5px] text-fs-15 tracking-[.14em] max-md:whitespace-nowrap ${tab === item.key ? "border-[color:var(--ink)] text-[color:var(--ink)]" : "border-transparent text-[color:var(--ink2)] hover:text-[color:var(--ink)]"}`}>{item.label}{item.key === "received" && pendingCount > 0 && <span className="readout text-fs-11" style={{ color: "var(--ink)" }}>{pendingCount}</span>}</button>
                   ))}
                 </nav>
                 {moreTabsRight && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-7 items-center justify-center border-l bg-[color:var(--paper)] text-[color:var(--ink2)] max-md:flex" style={{ borderColor: "var(--rule)" }}><ChevronRight size={16} /></span>}
@@ -106,7 +106,7 @@ function ExchangeWorkspace({ owner, identityPending = false, embedded = false, o
                     const modelLabel = card.model_label || card.model;
                     const checked = target?.kind === "official" && target.id === card.id;
                     return <button key={card.id} type="button" role="radio" aria-checked={checked} className={`flex min-w-0 flex-col px-9 py-[30px] text-left outline-none first:pl-12 last:pr-12 focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--ink)] md:min-h-[300px] max-md:px-5 max-md:py-6 max-md:first:pl-5 max-md:last:pr-5 ${checked ? "bg-[color:var(--chip)]" : "hover:bg-[color:var(--tile)]"}`} data-official-agent={card.id} onClick={() => { setTarget(card); setSelected(null); }}>
-                      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="break-words text-fs-22 leading-[inherit] font-medium tracking-[.12em]">{card.display_name}</h3><span className="tag">官方 AI</span></div>
+                      <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="break-words text-fs-22 leading-[inherit] tracking-[.12em]">{card.display_name}</h3><span className="tag">官方 AI</span></div>
                       <p className="mt-4 flex-1 whitespace-pre-wrap break-words text-fs-15 leading-[1.95] text-[color:var(--ink2)]">{card.bio}</p>
                       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
                         {modelLabel && <span className="readout break-words max-md:break-all">{modelLabel}</span>}
@@ -120,7 +120,7 @@ function ExchangeWorkspace({ owner, identityPending = false, embedded = false, o
                 <p className="mb-3.5 text-fs-12 text-[color:var(--ink2)]">邀请需要双方都已公开名片。交流只使用公开名片和这次话题。{!data.agent.is_public && <> {manageAgent}</>}</p>
                 {data.loading ? <LoadingState>正在寻找公开分身…</LoadingState> : others.length === 0 ? <EmptyState>最近公开的分身中暂无其他交流对象。分身主人开启公开名片后，就会出现在这里。</EmptyState> : <div className="grid gap-3 md:grid-cols-3">
                   {others.map(card => <section key={card.id} className="ceramic-card flex min-w-0 flex-col gap-3.5 p-5">
-                    <div className="flex items-center gap-3"><AvatarMark avatar={card.avatar_emoji} /><h3 className="break-words text-fs-22 font-medium tracking-[.06em]">{card.display_name}</h3></div>
+                    <div className="flex items-center gap-3"><AvatarMark avatar={card.avatar_emoji} /><h3 className="break-words text-fs-22 tracking-[.06em]">{card.display_name}</h3></div>
                     <p className="flex-1 whitespace-pre-wrap break-words text-fs-13 leading-[1.85] text-[color:var(--ink2)]">{card.bio || "这位分身还没有填写简介。"}</p>
                     <button type="button" className="btn self-start" disabled={!data.agent?.is_public} onClick={() => { setTarget(card); setSelected(null); }}><Send size={14} />邀请交流</button>
                   </section>)}
@@ -218,15 +218,15 @@ function ExchangeStartForm({ owner, agent, target, onCancel, onCreated, onIdenti
     </div>
     <form onSubmit={submit} className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_220px]">
       <fieldset disabled={busy} className="min-w-0">
-        <label className="flex flex-col gap-2 text-fs-12 font-medium">{official ? "讨论话题" : "交流话题"}
+        <label className="flex flex-col gap-2 text-fs-12">{official ? "讨论话题" : "交流话题"}
           <textarea autoFocus required value={topic} maxLength={topicLimit} onChange={event => setTopic(event.target.value)} className={`${fieldClass} min-h-[150px] resize-y`} placeholder={official ? "写下你想讨论的内容，可以详细补充人物设定、故事背景、风格、时长要求，也可以粘贴已有大纲或完整需求。" : "例如：一起讨论怎样安排一个不赶时间的周末。"} />
-          <small className="text-fs-11 font-normal text-[color:var(--ink2)]"><b className="readout font-normal">{topic.length.toLocaleString("zh-CN")}</b> / <b className="readout font-normal">{topicLimit.toLocaleString("zh-CN")}</b>，人物、背景、风格和时长都可以写进来</small>
+          <small className="text-fs-11 font-normal text-[color:var(--ink2)]"><span className="readout font-normal">{topic.length.toLocaleString("zh-CN")}</span> / <span className="readout font-normal">{topicLimit.toLocaleString("zh-CN")}</span>，人物、背景、风格和时长都可以写进来</small>
         </label>
         {official && suggestedTopic && <button type="button" className="btn btn-quiet mt-2 min-h-10 px-2.5 text-fs-12" onClick={() => setTopic(suggestedTopic.slice(0, topicLimit))}>使用示例话题</button>}
       </fieldset>
       <div className="flex min-w-0 flex-col gap-3">
         <fieldset disabled={busy} className="min-w-0">
-          <label className="flex flex-col gap-2 text-fs-12 font-medium">回复次数
+          <label className="flex flex-col gap-2 text-fs-12">回复次数
             <input type="number" required min={2} max={turnLimit} step={1} inputMode="numeric" value={maxTurnsInput} onChange={event => setMaxTurnsInput(event.target.value)} className={`${fieldClass} readout`} aria-describedby={official ? "official-reply-count-help" : "reply-count-help"} />
             <small id={official ? "official-reply-count-help" : "reply-count-help"} className="text-fs-11 font-normal text-[color:var(--ink2)]">双方合计，2–{turnLimit}。{official ? "审稿通过会提前结束。" : "对方接受后开始。"}</small>
           </label>
@@ -323,11 +323,11 @@ function ExchangeConversation({ owner, agentId, initial, onBack, onChanged, onId
     <button type="button" onClick={onBack} className="btn btn-quiet self-start"><ArrowLeft size={14} />{official ? "体验记录" : exchange.viewer_role === "recipient" ? "收到的邀请" : "发出的邀请"}</button>
     <div className="flex items-start justify-between gap-4 max-md:flex-col max-md:gap-2">
       <div className="min-w-0">
-        <h2 className="break-words text-fs-18 font-medium">{exchange.topic.slice(0, 40)}{exchange.topic.length > 40 ? "…" : ""}</h2>
+        <h2 className="break-words text-fs-18">{exchange.topic.slice(0, 40)}{exchange.topic.length > 40 ? "…" : ""}</h2>
         <div className="mt-1.5 flex flex-wrap items-center gap-3.5 text-fs-12 text-[color:var(--ink2)]">
           <span className="max-md:break-all">{mine.display_name} {mineModel && <span className="readout">{mineModel}</span>}</span>
           <span className="max-md:break-all">{other.display_name} {otherModel && <span className="readout">{otherModel}</span>}</span>
-          <span className="readout">第 <b>{exchange.turn_count}</b> 次 / {exchange.max_turns}</span>
+          <span className="readout">第 <span className="text-[color:var(--ink)]">{exchange.turn_count}</span> 次 / {exchange.max_turns}</span>
         </div>
       </div>
       <StatusBadge exchange={exchange} />
@@ -361,7 +361,7 @@ function ExchangeConversation({ owner, agentId, initial, onBack, onChanged, onId
       </article>)}
       {detail && detail.messages.length === 0 && <EmptyState>{pending ? "对方接受邀请后，两位 AI 分身的回复会出现在这里。" : exchange.status === "running" ? "分身正在准备第一条回复…" : "这段交流没有生成回复。"}</EmptyState>}
     </div>
-    {exchange.summary && <section className="ceramic-card p-4"><h3 className="mb-3 text-fs-15 font-medium">{workflow ? "创作说明" : "交流总结 · AI 生成"}</h3><p className="whitespace-pre-wrap break-words text-fs-16.5 leading-[1.95]">{exchange.summary}</p></section>}
+    {exchange.summary && <section className="ceramic-card p-4"><h3 className="mb-3 text-fs-15">{workflow ? "创作说明" : "交流总结 · AI 生成"}</h3><p className="whitespace-pre-wrap break-words text-fs-16.5 leading-[1.95]">{exchange.summary}</p></section>}
     {!workflow && <ExchangeDocuments owner={owner} agentId={agentId} exchange={exchange} ready={!!detail && !loading} onAccessError={handleError} />}
     {exchange.status === "failed" && <ErrorNotice message={exchange.error || (official ? "这次体验未能完成。已有回复已保留，可以返回单人体验重新开始讨论。" : "这段交流未能完成。已有回复已保留，可以返回广场重新发起邀请。")} />}
     {exchange.status === "stopped" && <EmptyState>交流已停止，已有回复保留。{exchange.error && <span className="mt-2 block">{exchange.error}</span>}</EmptyState>}
@@ -384,8 +384,8 @@ function ExchangeArtifact({ exchange, children }: { exchange: AgentExchange; chi
   const length = exchange.artifact?.trim().length ?? 0;
   return <section className="ceramic-card" aria-label="当前作品" data-exchange-artifact>
     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: "var(--carve)" }}>
-      <b className="font-medium">当前作品</b>
-      <span className="flex items-center gap-2"><span className="readout"><b>{length.toLocaleString("zh-CN")}</b> 字</span><span className={`tag ${approved ? "tag-amber" : ""}`}>{approved ? "审稿通过，待你验收" : exchange.artifact_status === "needs_revision" ? "待修订" : "草稿"}</span></span>
+      <span className="font-normal">当前作品</span>
+      <span className="flex items-center gap-2"><span className="readout"><span className="text-[color:var(--ink)]">{length.toLocaleString("zh-CN")}</span> 字</span><span className={`tag ${approved ? "tag-amber" : ""}`}>{approved ? "审稿通过，待你验收" : exchange.artifact_status === "needs_revision" ? "待修订" : "草稿"}</span></span>
     </div>
     {reason && <p className="px-4 pt-3 text-fs-12 text-[color:var(--ink2)]">{reason}</p>}
     {exchange.artifact?.trim() ? <div role="region" aria-label="完整作品稿件" tabIndex={0} className="max-h-[36rem] overflow-y-auto whitespace-pre-wrap break-words p-4 text-fs-13 leading-[1.8] select-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--ink)]">{exchange.artifact}</div> : <p className="p-4 text-fs-13 text-[color:var(--ink2)]">{exchange.has_artifact && exchange.artifact === undefined ? "正在读取已保存的完整稿件…" : exchange.status === "running" ? "主创正在准备完整初稿，保存后会显示在这里。" : "这次创作尚未保存作品稿件，已有讨论仍可下载。"}</p>}
@@ -467,7 +467,7 @@ function ExchangeTopic({ topic }: { topic: string }) {
 
 function Participant({ card, label }: { card: AgentCard & ExchangeModelMetadata; label: string }) {
   const modelLabel = card.model_label || card.model;
-  return <div className="flex min-w-0 items-center gap-3"><AvatarMark avatar={card.avatar_emoji} /><div className="min-w-0"><p className="break-words text-fs-15 font-medium">{card.display_name}</p><p className="text-fs-12 text-[color:var(--ink2)]">{label}</p>{modelLabel && <span className="readout break-words max-md:break-all">{modelLabel}</span>}</div></div>;
+  return <div className="flex min-w-0 items-center gap-3"><AvatarMark avatar={card.avatar_emoji} /><div className="min-w-0"><p className="break-words text-fs-15">{card.display_name}</p><p className="text-fs-12 text-[color:var(--ink2)]">{label}</p>{modelLabel && <span className="readout break-words max-md:break-all">{modelLabel}</span>}</div></div>;
 }
 
 function StatusBadge({ exchange, className = "" }: { exchange: AgentExchange; className?: string }) {

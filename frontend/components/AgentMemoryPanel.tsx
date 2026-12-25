@@ -90,8 +90,8 @@ function AccountMemoryPanel({ owner, identityPending = false }: { owner: string;
   return (
     <section className="mt-3.5 flex min-w-0 flex-col gap-3 border-t pt-[22px]" style={{ borderColor: "var(--rule)" }} aria-labelledby="private-memory-title">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="private-memory-title" className="text-fs-18 font-medium tracking-[.12em]">私有记忆</h3>
-        <span className="readout">{revision === null ? "仅自己可见" : <>修订 <b>{revision}</b></>}</span>
+        <h3 id="private-memory-title" className="text-fs-18 tracking-[.12em]">私有记忆</h3>
+        <span className="readout">{revision === null ? "仅自己可见" : <>修订 <span className="text-[color:var(--ink)]">{revision}</span></>}</span>
       </div>
       <p className="text-fs-13 leading-[1.85] text-[color:var(--ink2)]">分身从交流中整理的兴趣、需求与个人画像。这些内容不出现在公开名片里。</p>
       {!owner ? (identityPending ? <p className="text-fs-12 text-[color:var(--ink2)]" role="status">正在加载身份…</p> : <p className="text-fs-12 text-[color:var(--ink2)]" role="status">请登录后查看私有记忆。</p>) : loading ? <p className="flex items-center gap-2 text-fs-12 text-[color:var(--ink2)]" role="status"><Loader2 size={13} className="animate-spin" />正在加载记忆…</p>

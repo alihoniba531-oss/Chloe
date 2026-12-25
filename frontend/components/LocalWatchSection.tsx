@@ -12,6 +12,7 @@ import {
   setLocalWatchNotifications, localWatchDraft, localWatchRulePayload, localWatchCaptureMessage, type LocalWatchDevice, type LocalWatchWindow,
   type LocalWatchRule, type LocalWatchRuleDraft, type LocalWatchKind,
 } from "@/lib/localWatch";
+import { createPollGovernor, EMBED_VISIBILITY_EVENT } from "@/lib/ergo";
 
 const inputClass = "h-[42px] w-full rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3 text-fs-16.5 shadow-[inset_0_1px_2px_var(--pool)] outline-none placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50";
 const noteClass = "text-fs-13 leading-[1.85] text-[color:var(--ink2)]";
@@ -107,8 +108,42 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
     let stopped = false;
     let pending = false;
     let active: AbortController | null = null;
+    let iframeVisible = true;
+    const governor = typeof createPollGovernor !== "undefined"
+      ? createPollGovernor(10_000)
+      : (() => {
+          let lastCatchup = -Infinity;
+          const isVisible = (env = { docHidden: true, iframeVisible: false, nowMs: 0 }) => !env.docHidden && env.iframeVisible;
+          return {
+            shouldTick: (env = { docHidden: true, iframeVisible: false, nowMs: 0 }) => isVisible(env),
+            onVisibilityChange(
+              prev = { docHidden: true, iframeVisible: false, nowMs: 0 },
+              next = { docHidden: true, iframeVisible: false, nowMs: 0 },
+            ) {
+              const becameVisible = !isVisible(prev) && isVisible(next);
+              if (becameVisible && next.nowMs - lastCatchup >= 1500) {
+                lastCatchup = next.nowMs;
+                return { shouldCatchUp: true, keepAliveMounted: true };
+              }
+              return { shouldCatchUp: false, keepAliveMounted: true };
+            },
+          };
+        })();
+    const currentEnv = () => ({
+      docHidden: typeof document !== "undefined" && document.visibilityState === "hidden",
+      iframeVisible,
+      nowMs: Date.now(),
+    });
+    let lastEnv = currentEnv();
     const tick = async () => {
-      if (stopped || pending || document.visibilityState !== "visible") return;
+      if (stopped || pending) return;
+      const env = currentEnv();
+      lastEnv = env;
+      if (!governor.shouldTick(env)) {
+        active?.abort();
+        return;
+      }
+      if (document.visibilityState !== "visible") return;
       // A separate account lane keeps status polling from cancelling a slow
       // initial load of devices, windows, conversations and model settings.
       const request = beginRulesRead();
@@ -136,15 +171,36 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
       }
     };
     const onVisible = () => {
+      const next = currentEnv();
+      governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
       if (document.visibilityState === "visible") void tick();
       else active?.abort();
     };
+    const onMessage = (event = { origin: "", data: { type: "", visible: false } }) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type !== (typeof EMBED_VISIBILITY_EVENT !== "undefined" ? EMBED_VISIBILITY_EVENT : "chloe:embed-visibility")) return;
+      if (typeof event.data?.visible !== "boolean") return;
+      if (event.data.visible === iframeVisible) return;
+      iframeVisible = event.data.visible;
+      const next = currentEnv();
+      const transition = governor.onVisibilityChange(lastEnv, next);
+      lastEnv = next;
+      if (!iframeVisible) active?.abort();
+      else if (transition.shouldCatchUp && governor.shouldTick(next)) void tick();
+    };
     const timer = window.setInterval(onVisible, 10_000);
     document.addEventListener("visibilitychange", onVisible);
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("message", onMessage);
+    }
     return () => {
       stopped = true;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
+        window.removeEventListener("message", onMessage);
+      }
       active?.abort();
     };
   }, [available, beginRulesRead, username]);
@@ -271,7 +327,7 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
       {success && <p role="status" className={noteClass}>{success}</p>}
 
       <div className="space-y-2">
-        <h3 className="text-fs-15 font-medium">设备</h3>
+        <h3 className="text-fs-15">设备</h3>
         <label className="block text-fs-13" htmlFor="local-watch-device-name">设备名称</label>
         <input id="local-watch-device-name" className={inputClass} value={deviceName} maxLength={60} disabled={disabled} onChange={event => setDeviceName(event.target.value)} />
         <button className={buttonClass} disabled={disabled || devices.filter(device => !device.revoked).length >= 3} onClick={createDevice}>生成设备令牌</button>
@@ -293,7 +349,7 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
       </div>
 
       <div className="space-y-2 border-t border-[color:var(--carve)] pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-fs-15 font-medium">最近发现的窗口</h3><button className={buttonClass} disabled={disabled} onClick={() => void refresh()}>刷新</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-fs-15">最近发现的窗口</h3><button className={buttonClass} disabled={disabled} onClick={() => void refresh()}>刷新</button></div>
         {windows.length ? <ul className="space-y-2">{windows.map((window, index) => <li key={`${window.bundle_id}-${index}`}>
           <button className="w-full rounded-[8px] border border-[color:var(--rule2)] p-3 text-left disabled:opacity-50" disabled={disabled || rules.length >= 20} onClick={() => {
             editRule(); setDraft({ ...emptyRule(),
@@ -305,9 +361,9 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
       </div>
 
       <div className="space-y-3 border-t border-[color:var(--carve)] pt-4">
-        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-fs-15 font-medium">规则（{rules.length}/20）</h3><button className={buttonClass} disabled={disabled || rules.length >= 20} onClick={() => editRule()}>新建规则</button></div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-fs-15">规则（{rules.length}/20）</h3><button className={buttonClass} disabled={disabled || rules.length >= 20} onClick={() => editRule()}>新建规则</button></div>
         <ul className="space-y-3" aria-label="本机监控规则">{rules.map(rule => <li key={rule.id} className="space-y-2 rounded-[8px] border border-[color:var(--rule2)] p-3">
-          <p className="break-all text-fs-15 font-medium">{rule.name} <span className={noteClass}>（{typeLabels[rule.kind]}，{rule.enabled ? "已启用" : "已停用"}）</span></p>
+          <p className="break-all text-fs-15">{rule.name} <span className={noteClass}>（{typeLabels[rule.kind]}，{rule.enabled ? "已启用" : "已停用"}）</span></p>
           <p className={`${noteClass} break-all`}>应用：{rule.app_match || "任意"}；标题：{rule.title_match || "任意"}</p>
           <p role="status" className={`break-all ${rule.capture?.ok || rule.capture?.neutral ? noteClass : "text-fs-13 leading-[1.85] text-[color:var(--seal)]"}`}>{localWatchCaptureMessage(rule)}</p>
           <div className="flex flex-wrap gap-2">
@@ -319,7 +375,7 @@ export default function LocalWatchSection({ username, sectionClass, headingClass
           </div>
         </li>)}</ul>
         {formOpen && <form onSubmit={saveRule} className="space-y-3 rounded-[8px] border border-[color:var(--rule2)] p-3">
-          <h4 className="text-fs-15 font-medium">{editingId === null ? "新建规则" : "编辑规则"}</h4>
+          <h4 className="text-fs-15">{editingId === null ? "新建规则" : "编辑规则"}</h4>
           <label className="block space-y-1 text-fs-13">名称（1–30 字）<input className={inputClass} value={draft.name} required maxLength={30} disabled={disabled} onChange={event => setDraft({ ...draft, name: event.target.value })} /></label>
           <label className="block space-y-1 text-fs-13">应用名包含<input className={inputClass} value={draft.app_match} maxLength={60} placeholder="例如：微信" disabled={disabled} onChange={event => setDraft({ ...draft, app_match: event.target.value })} /></label>
           <label className="block space-y-1 text-fs-13">窗口标题包含<input className={inputClass} value={draft.title_match} maxLength={60} placeholder="例如：工作群（应用名和标题至少填一项）" disabled={disabled} onChange={event => setDraft({ ...draft, title_match: event.target.value })} /></label>
