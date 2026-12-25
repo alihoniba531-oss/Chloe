@@ -74,7 +74,15 @@ def whisper_for_tool(
     if not isinstance(tool_name, str):
         return None
     message = SLOW_TOOL_WHISPERS.get(tool_name)
-    if not message or tool_name == "generate_image":
+    if not message and tool_name != "generate_image":
+        try:
+            from services import tool_registry
+            fallback = tool_registry.whisper_map().get(tool_name)
+        except Exception:
+            fallback = None
+        if isinstance(fallback, str) and fallback:
+            message = fallback
+    if not isinstance(message, str) or not message or tool_name == "generate_image":
         return None
     event = {"status": tool_name, "message": message, "source": "tool"}
     if state is None:

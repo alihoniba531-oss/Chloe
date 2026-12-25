@@ -214,6 +214,11 @@ def domestic_tools_for_turn(ctx, state) -> list[dict]:
         ))
     if studio_gate.allow_studio(ctx.user, auth_method):
         tools.append(_tool("list_studio_projects", {}, []))
+        from services import tool_registry
+        tools.append(deepcopy(tool_registry.openai_tool_schema("read_studio_project")))
+    if os.getenv("CHLOE_LOCAL_WATCH", "1") != "0" and os.getenv("CHLOE_LOCAL_WATCH_CHAT", "1") != "0":
+        from services import tool_registry
+        tools.append(deepcopy(tool_registry.openai_tool_schema("read_local_watch")))
     if claude._song_turn_enabled(ctx, state):
         tools.extend(_song_tools())
     return tools
@@ -286,6 +291,25 @@ async def _agent_messages(ctx, state):
     song_block = await claude._song_project_block(ctx, state)
     if song_block:
         parts.append(song_block)
+    trace = getattr(state, "trace", None)
+    if not isinstance(trace, dict):
+        trace = {}
+    mode = trace.get("mode", "friend")
+    if not isinstance(mode, str) or not mode:
+        mode = "friend"
+    crisis = bool(getattr(state, "crisis", False) or getattr(state, "crisis_level", None) is not None)
+    forbid_reason = trace.get("agent_forbid_reason")
+    if not crisis and mode == "friend" and not forbid_reason:
+        try:
+            from services import workspace_pulse
+            pulse = await workspace_pulse.collect_workspace_pulse(
+                ctx, state, mode=mode, forbid_tools=bool(forbid_reason),
+                include_song=not bool(song_block),
+            )
+        except Exception:
+            pulse = ""
+        if pulse:
+            parts.append(pulse)
     user_text = ctx.user_content or ctx.message or ""
     if ctx.has_image and user_text != "[发了一张图片]" and "[发了一张图片]" not in user_text:
         parts.append("[发了一张图片]")
@@ -366,6 +390,24 @@ def _studio_projects_text(projects) -> str:
         if len(lines) >= 30:
             break
     return "\n".join(lines) if lines else "你还没有短片工作室项目。"
+
+
+def _clear_pulse_studio_cache(state) -> None:
+    """Invalidate the per-turn Pulse studio-project cache after start_film."""
+    if state is None:
+        return
+    try:
+        delattr(state, "_workspace_pulse_studio_projects")
+        return
+    except Exception:
+        pass
+    try:
+        if isinstance(state, dict):
+            state.pop("_workspace_pulse_studio_projects", None)
+        else:
+            setattr(state, "_workspace_pulse_studio_projects", None)
+    except Exception:
+        pass
 
 
 async def stream_domestic_agent(ctx, state):
@@ -847,39 +889,43 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                             if song_context.get("project_id"):
                                 touched_song_project = song_context["project_id"]
                 elif name in claude._NOVEL_CLIENT_INTENTS:
-                    params, error = claude._novel_tool_params(name, args)
-                    if error:
-                        result_text = error
-                        state.trace["agent_tool_errors"] += 1
-                    else:
-                        task = asyncio.create_task(chat.run_slow(
-                            chat.execute_intent, claude._NOVEL_CLIENT_INTENTS[name], params,
-                            username=ctx.user, auth_method=ctx.auth_method,
-                        ))
-                        try:
-                            async with aclosing(_wait_task(task, deadline, ": tool\n\n", _TOOL_HEARTBEAT_SECONDS)) as waiting:
-                                async for event in waiting:
-                                    yield event
-                            result = task.result()
-                        except (claude._AgentBudgetError, chat.ResourceNotFound):
-                            raise
-                        except Exception:
-                            result = "小说暂时无法读取，请稍后再试。"
+                    try:
+                        params, error = claude._novel_tool_params(name, args)
+                        if error:
+                            result_text = error
                             state.trace["agent_tool_errors"] += 1
-                        if isinstance(result, dict) and result.get("type") == "card":
-                            result_text = str(result.get("error") or "\n".join(result.get("points") or []))
-                            if result.get("error"):
-                                state.trace["agent_tool_errors"] += 1
-                            state.full_response += "［卡片：" + chat._summarize_card_for_history(result) + "］"
-                            delivered = True
-                            yield chat._sse({"card": result, "append": True})
                         else:
-                            result_text = (
-                                result.get("model_text", result.get("text", ""))
-                                if isinstance(result, dict) else result
-                            )
-                            if isinstance(result, dict) and not result.get("success"):
+                            task = asyncio.create_task(chat.run_slow(
+                                chat.execute_intent, claude._NOVEL_CLIENT_INTENTS[name], params,
+                                username=ctx.user, auth_method=ctx.auth_method,
+                            ))
+                            try:
+                                async with aclosing(_wait_task(task, deadline, ": tool\n\n", _TOOL_HEARTBEAT_SECONDS)) as waiting:
+                                    async for event in waiting:
+                                        yield event
+                                result = task.result()
+                            except (claude._AgentBudgetError, chat.ResourceNotFound):
+                                raise
+                            except Exception:
+                                result = "小说暂时无法读取，请稍后再试。"
                                 state.trace["agent_tool_errors"] += 1
+                            if isinstance(result, dict) and result.get("type") == "card":
+                                result_text = str(result.get("error") or "\n".join(result.get("points") or []))
+                                if result.get("error"):
+                                    state.trace["agent_tool_errors"] += 1
+                                state.full_response += "［卡片：" + chat._summarize_card_for_history(result) + "］"
+                                delivered = True
+                                yield chat._sse({"card": result, "append": True})
+                            else:
+                                result_text = (
+                                    result.get("model_text", result.get("text", ""))
+                                    if isinstance(result, dict) else result
+                                )
+                                if isinstance(result, dict) and not result.get("success"):
+                                    state.trace["agent_tool_errors"] += 1
+                    finally:
+                        if name == "start_film":
+                            _clear_pulse_studio_cache(state)
                 elif name in claude._DISCUSS_CLIENT_INTENTS:
                     params = claude._discuss_tool_params(name, args)
                     task = asyncio.create_task(chat.run_slow(
@@ -1171,12 +1217,48 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                     else:
                         try:
                             from studio import store as studio_store
-                            projects = await studio_store.list_projects(ctx.user)
-                        except Exception:
-                            result_text = "短片工作室项目暂时无法读取，请稍后再试"
+                            projects = None
+                            if hasattr(state, "_workspace_pulse_studio_projects"):
+                                cached = getattr(state, "_workspace_pulse_studio_projects")
+                                if (
+                                    isinstance(cached, dict)
+                                    and cached.get("owner") == ctx.user
+                                    and isinstance(cached.get("projects"), list)
+                                ):
+                                    projects = cached["projects"]
+                            if projects is None:
+                                projects = await studio_store.list_projects(ctx.user)
+                        except Exception as exc:
+                            from services import tool_envelope
+                            result_text = tool_envelope.sanitize_tool_error("list_studio_projects", str(exc))
                             state.trace["agent_tool_errors"] += 1
                         else:
-                            result_text = _studio_projects_text(projects)
+                            from services import tool_envelope
+                            result_text = tool_envelope.wrap_tool_output(
+                                "list_studio_projects", _studio_projects_text(projects), untrusted=True,
+                            )
+                elif name == "read_studio_project":
+                    try:
+                        from services import unified_tools
+                        result_text, is_error = await unified_tools.execute_read_studio_project(
+                            ctx.user, getattr(ctx, "auth_method", None), args,
+                        )
+                        if is_error:
+                            state.trace["agent_tool_errors"] += 1
+                    except Exception as exc:
+                        from services import tool_envelope
+                        result_text = tool_envelope.sanitize_tool_error("read_studio_project", str(exc))
+                        state.trace["agent_tool_errors"] += 1
+                elif name == "read_local_watch":
+                    try:
+                        from services import unified_tools
+                        result_text, is_error = await unified_tools.execute_read_local_watch(ctx.user, args)
+                        if is_error:
+                            state.trace["agent_tool_errors"] += 1
+                    except Exception as exc:
+                        from services import tool_envelope
+                        result_text = tool_envelope.sanitize_tool_error("read_local_watch", str(exc))
+                        state.trace["agent_tool_errors"] += 1
                 elif name in ("web_search", "fetch_card"):
                     query = args.get("query")
                     if not isinstance(query, str) or not query.strip():

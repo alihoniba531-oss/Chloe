@@ -152,7 +152,19 @@ def client_tools_for_turn(ctx, state):
     novel_enabled = novel_intents_enabled(ctx.user, crisis)
     discuss_read = discuss_config.chat_enabled(ctx.user, crisis)
     discuss_cards = discuss_config.chat_cards_enabled(ctx.user) and not crisis
-    if not novel_enabled and not song_enabled and not discuss_read and not discuss_cards:
+    unified_enabled = os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0") == "1" and not crisis
+    unified_extras = []
+    if unified_enabled:
+        from services import tool_registry
+        from studio.gate import allow_studio
+        if allow_studio(ctx.user, getattr(ctx, "auth_method", None)):
+            unified_extras.extend([
+                deepcopy(tool_registry.anthropic_tool_schema("list_studio_projects")),
+                deepcopy(tool_registry.anthropic_tool_schema("read_studio_project")),
+            ])
+        if os.getenv("CHLOE_LOCAL_WATCH", "1") != "0" and os.getenv("CHLOE_LOCAL_WATCH_CHAT", "1") != "0":
+            unified_extras.append(deepcopy(tool_registry.anthropic_tool_schema("read_local_watch")))
+    if not novel_enabled and not song_enabled and not discuss_read and not discuss_cards and not unified_extras:
         # Preserve the original object, including its serialized request shape.
         return CLAUDE_CLIENT_TOOLS
     tools = CLAUDE_CLIENT_TOOLS
@@ -181,6 +193,12 @@ def client_tools_for_turn(ctx, state):
         tools = tools + [DRAFT_DISCUSS_TASK_TOOL, DRAFT_DISCUSS_NOTE_TOOL]
     if song_enabled:
         tools = _append_song_tools(tools)
+    if unified_extras:
+        existing = {tool["name"] for tool in tools}
+        for extra in unified_extras:
+            if extra["name"] not in existing:
+                tools = tools + [extra]
+                existing.add(extra["name"])
     return tools
 
 
@@ -312,6 +330,22 @@ async def _agent_messages(ctx, state):
     song_block = await _song_project_block(ctx, state)
     if song_block:
         blocks.append({"type": "text", "text": song_block})
+    if os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0") == "1" and not (
+        getattr(state, "crisis", False) or getattr(state, "crisis_level", None) is not None
+    ):
+        try:
+            from services import workspace_pulse
+            trace = getattr(state, "trace", None)
+            mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
+            if not isinstance(mode, str) or not mode:
+                mode = "friend"
+            pulse = await workspace_pulse.collect_workspace_pulse(
+                ctx, state, mode=mode, forbid_tools=False, include_song=not bool(song_block),
+            )
+        except Exception:
+            pulse = ""
+        if pulse:
+            blocks.append({"type": "text", "text": pulse})
     if ctx.has_image:
         image = await asyncio.to_thread(_claude_image_source, ctx.image_base64)
         blocks.append({"type": "image", "source": image})
@@ -1093,6 +1127,43 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                             result_text = result.get("error") or "图片生成失败，请稍后再试"
                             state.trace["agent_tool_errors"] += 1
                             yield chat._sse({"status": "image_failed", "source": "tool"})
+                elif name == "list_studio_projects":
+                    from studio.gate import allow_studio
+                    if not allow_studio(ctx.user, getattr(ctx, "auth_method", None)):
+                        result_text = "你没有短片工作室的使用权限。"
+                        state.trace["agent_tool_errors"] += 1
+                    else:
+                        try:
+                            from studio import store as studio_store
+                            from services import unified_tools
+                            projects = await studio_store.list_projects(ctx.user)
+                            result_text = await unified_tools.format_studio_projects_result(projects)
+                        except Exception as exc:
+                            from services import tool_envelope
+                            result_text = tool_envelope.sanitize_tool_error("list_studio_projects", str(exc))
+                            state.trace["agent_tool_errors"] += 1
+                elif name == "read_studio_project":
+                    try:
+                        from services import unified_tools
+                        result_text, is_error = await unified_tools.execute_read_studio_project(
+                            ctx.user, getattr(ctx, "auth_method", None), args,
+                        )
+                        if is_error:
+                            state.trace["agent_tool_errors"] += 1
+                    except Exception as exc:
+                        from services import tool_envelope
+                        result_text = tool_envelope.sanitize_tool_error("read_studio_project", str(exc))
+                        state.trace["agent_tool_errors"] += 1
+                elif name == "read_local_watch":
+                    try:
+                        from services import unified_tools
+                        result_text, is_error = await unified_tools.execute_read_local_watch(ctx.user, args)
+                        if is_error:
+                            state.trace["agent_tool_errors"] += 1
+                    except Exception as exc:
+                        from services import tool_envelope
+                        result_text = tool_envelope.sanitize_tool_error("read_local_watch", str(exc))
+                        state.trace["agent_tool_errors"] += 1
                 else:
                     required = next(item["input_schema"]["required"] for item in CLAUDE_CLIENT_TOOLS if item["name"] == name)
                     params = {key: args.get(key) for key in required}
