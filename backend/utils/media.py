@@ -164,8 +164,11 @@ def _strip_video_metadata(source: str, destination: str, ext: str) -> None:
         if not executable:
             raise HTTPException(status_code=503, detail="服务器暂时无法处理视频，请改发图片")
         container = {"mp4": "mp4", "mov": "mov", "webm": "webm"}[ext]
+        input_demuxer = {"mp4": "mov", "mov": "mov", "webm": "matroska"}[ext]
         argv = [
-            executable, "-nostdin", "-y", "-i", str(source),
+            executable, "-nostdin", "-y",
+            "-protocol_whitelist", "file,pipe", "-f", input_demuxer,
+            "-i", str(source),
             "-map", "0:V:0", "-map", "0:a:0?", "-c", "copy",
             "-map_metadata", "-1", "-map_metadata:s", "-1", "-map_chapters", "-1",
             "-dn", "-sn", "-fflags", "+bitexact",

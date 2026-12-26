@@ -37,8 +37,12 @@ type PaletteItem = {
   run: () => void;
 };
 
-export default function CommandPalette({
-  open,
+export default function CommandPalette(props: CommandPaletteProps) {
+  if (!props.open) return null;
+  return <CommandPaletteDialog {...props} />;
+}
+
+function CommandPaletteDialog({
   onClose,
   onNewChat,
   onToggleDesk,
@@ -55,13 +59,8 @@ export default function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setActiveIndex(0);
     inputRef.current?.focus();
-  }, [open]);
-
-  if (!open) return null;
+  }, []);
 
   const drawerItem = (key: string, label: string, description: string, name: CommandPaletteDrawer): PaletteItem => ({
     key,

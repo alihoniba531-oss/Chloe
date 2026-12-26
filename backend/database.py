@@ -153,7 +153,7 @@ DISCUSS_NOTE_CARDS_INDEX = (
 async def _safe_migrate(db, sql: str):
     """跑一句"老库迁移"DDL（ALTER TABLE / CREATE INDEX 等）。
     "列已存在 / 索引已存在"是这类语句的预期错（库已迁过），静默吞；
-    其他错误打 console 日志，便于发现真问题。"""
+    其他错误打脱敏日志、尝试回滚后向上抛出，避免半迁移静默启动。"""
     try:
         await db.execute(sql)
     except Exception as e:
@@ -161,6 +161,11 @@ async def _safe_migrate(db, sql: str):
         if "duplicate column" in msg or "already exists" in msg:
             return  # 已迁过，正常
         print(f"[init_db] migrate failed type={type(e).__name__}")
+        try:
+            await db.rollback()
+        except Exception:
+            pass
+        raise
 
 
 async def _users_exist(db, *usernames: str) -> bool:

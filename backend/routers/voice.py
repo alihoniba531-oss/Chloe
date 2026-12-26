@@ -344,6 +344,36 @@ def _pcm_to_wav(audio_bytes: bytes, sample_rate: int = ASR_SAMPLE_RATE) -> bytes
 
 def _ffmpeg_to_wav(audio_bytes: bytes, input_suffix: str = ".webm") -> bytes:
     """Synchronously transcode audio to 16 kHz mono/16-bit WAV."""
+    detected_demuxer = None
+    if len(audio_bytes) >= 12 and audio_bytes[:4] == b"RIFF" and audio_bytes[8:12] == b"WAVE":
+        detected_demuxer = "wav"
+    elif audio_bytes.startswith(b"\x1a\x45\xdf\xa3"):
+        detected_demuxer = "matroska"
+    elif audio_bytes.startswith(b"OggS"):
+        detected_demuxer = "ogg"
+    elif len(audio_bytes) >= 8 and audio_bytes[4:8] == b"ftyp":
+        detected_demuxer = "mov"
+    elif audio_bytes.startswith(b"fLaC"):
+        detected_demuxer = "flac"
+    elif audio_bytes.startswith(b"ID3") or (
+        len(audio_bytes) >= 2 and audio_bytes[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")
+    ):
+        detected_demuxer = "mp3"
+    if input_suffix == ".wav":
+        input_demuxer = "wav"
+    else:
+        input_demuxer = detected_demuxer
+    if input_demuxer is None:
+        head = audio_bytes[:4096].lstrip().lower()
+        unsafe_prefixes = (
+            b"#extm3u", b"ffconcat", b"<?xml", b"<mpd", b"<asx", b"[playlist]",
+        )
+        unsafe_markers = (
+            b"#ext-x-", b"ffconcat version", b"file://", b"http://", b"https://",
+            b"ftp://", b"rtsp://", b"concat:", b"subfile:", b"crypto:", b"data:",
+        )
+        if head.startswith(unsafe_prefixes) or any(marker in head for marker in unsafe_markers):
+            raise ValueError("unsupported audio playlist or URI payload")
     inp = None
     out = None
     try:
@@ -354,25 +384,33 @@ def _ffmpeg_to_wav(audio_bytes: bytes, input_suffix: str = ".webm") -> bytes:
         out.close()
 
         ffmpeg = shutil.which("ffmpeg") or r"D:\Program Files\软件\ffmpeg\bin\ffmpeg.exe"
+        argv = [
+            ffmpeg,
+            "-nostdin",
+            "-y",
+            "-protocol_whitelist",
+            "file,pipe",
+        ]
+        if input_demuxer is not None:
+            argv.extend(["-f", input_demuxer])
+        argv.extend([
+            "-i",
+            inp.name,
+            "-t",
+            str(ASR_MAX_DURATION_SECONDS),
+            "-vn",
+            "-ar",
+            str(ASR_SAMPLE_RATE),
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "wav",
+            out.name,
+        ])
         proc = subprocess.run(
-            [
-                ffmpeg,
-                "-y",
-                "-i",
-                inp.name,
-                "-t",
-                str(ASR_MAX_DURATION_SECONDS),
-                "-vn",
-                "-ar",
-                str(ASR_SAMPLE_RATE),
-                "-ac",
-                "1",
-                "-c:a",
-                "pcm_s16le",
-                "-f",
-                "wav",
-                out.name,
-            ],
+            argv,
             capture_output=True,
             timeout=10,
         )
@@ -507,6 +545,9 @@ async def asr_recognize_endpoint(request: Request, req: AsrRequest, user: str = 
         return {"text": "", "error": "empty audio"}
     if len(audio_bytes) > ASR_MAX_SOURCE_BYTES:
         raise HTTPException(status_code=413, detail="audio exceeds 10MB limit")
+    rejected = rate_limit.peek_daily_cap("asr", user)
+    if rejected is not None:
+        return rejected
 
     # WebM/Opus 需要转成 WAV 16kHz mono/16-bit；裸 PCM 则先补 WAV 头。
     if req.format.lower() == "pcm":

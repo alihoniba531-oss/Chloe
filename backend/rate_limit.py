@@ -145,6 +145,17 @@ def check_daily_cap(kind: str, user: str) -> JSONResponse | None:
     return None
 
 
+def peek_daily_cap(kind: str, user: str) -> JSONResponse | None:
+    if not daily_caps_enabled() or not limiter.enabled:
+        return None
+    amount = daily_cap(kind)
+    item = _DailyLimitItem(amount)
+    identifiers = ("daily", kind, user, database._today_shanghai())
+    if not limiter.limiter.test(item, *identifiers, cost=1):
+        return daily_cap_response(kind, amount)
+    return None
+
+
 def check_watch_daily_cap(user: str) -> bool:
     """Consume a watch judgement slot even in local DEV_MODE; return exceeded."""
     item = _DailyLimitItem(daily_cap("watch_judge"))

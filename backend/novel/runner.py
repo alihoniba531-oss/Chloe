@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from copy import deepcopy
 import hashlib
 import inspect
@@ -14,6 +15,7 @@ from uuid import uuid4
 from weakref import WeakKeyDictionary
 
 from rate_limit import check_chat_daily_cap, check_daily_cap
+from utils import db_txn
 from utils.background_tasks import create_background_task
 
 from .bible import apply_volume_plan, build_setup
@@ -36,6 +38,8 @@ _owners: dict[str, str] = {}
 _semaphores = WeakKeyDictionary()
 _operation_locks = WeakKeyDictionary()
 _editing = set()
+_held_operation_locks: ContextVar[frozenset[str]] = ContextVar(
+    "novel_held_operation_locks", default=frozenset())
 
 
 def is_editing(novel_id):
@@ -48,9 +52,23 @@ def _operation_lock(novel_id):
 
 
 @asynccontextmanager
+async def _hold_operation_lock(novel_id):
+    held = _held_operation_locks.get()
+    if novel_id in held:
+        yield
+        return
+    async with _operation_lock(novel_id):
+        token = _held_operation_locks.set(held | {novel_id})
+        try:
+            yield
+        finally:
+            _held_operation_locks.reset(token)
+
+
+@asynccontextmanager
 async def editing_novel(novel_id):
     """Keep edits serial and block queued activations while the worker drains."""
-    async with _operation_lock(novel_id):
+    async with _hold_operation_lock(novel_id):
         _editing.add(novel_id)
         try:
             yield
@@ -79,6 +97,23 @@ async def _rows(db, sql, args=()):
         return [dict(value) for value in await cursor.fetchall()]
 
 
+async def _run_write(action):
+    """Run ``action(db)`` in one cancellation-safe write transaction."""
+    async def transaction():
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                result = await action(db)
+            except BaseException:
+                await db.rollback()
+                raise
+            else:
+                await db.commit()
+                return result
+
+    return await db_txn.drain(transaction())
+
+
 def _slots():
     loop = asyncio.get_running_loop()
     try:
@@ -98,7 +133,7 @@ async def start_novel(novel_id, username, *, recovering=False):
         return None
     # Claim and registration share the edit lock. An edit cannot begin draining
     # after the claim commits but before the new worker appears in TASKS.
-    async with _operation_lock(novel_id):
+    async with _hold_operation_lock(novel_id):
         return await _start_novel_locked(novel_id, username, recovering=recovering)
 
 
@@ -115,48 +150,92 @@ async def _start_novel_locked(novel_id, username, *, recovering=False):
         await asyncio.gather(existing, return_exceptions=True)
         return await _start_novel_locked(novel_id, username, recovering=recovering)
     token = str(uuid4())
-    async with get_db() as db:
-        await db.execute("BEGIN IMMEDIATE")
+
+    async def claim_token(db):
         book = await _row(db, "SELECT n.* FROM novels n JOIN users u ON u.username=n.username "
                           "WHERE n.id=? AND n.username=?", (novel_id, username))
         if is_editing(novel_id) or book is None or book["status"] not in ("setup_running", "running") or book["run_token"]:
             return None
         await db.execute("UPDATE novels SET run_token=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND username=?",
                          (token, novel_id, username))
-        await db.commit()
-    task = create_background_task(_run(novel_id, username, token, recovering=recovering),
-                                  label=f"novel:{novel_id}")
-    TASKS[novel_id], _owners[novel_id] = task, username
+        return token
 
-    def finished(completed):
-        if TASKS.get(novel_id) is completed:
-            TASKS.pop(novel_id, None)
-            _owners.pop(novel_id, None)
-    task.add_done_callback(finished)
-    return task
+    async def release_claim():
+        """Clear the token only if it is still the one this caller claimed."""
+        async def clear_token(db):
+            await db.execute(
+                "UPDATE novels SET run_token=NULL WHERE id=? AND username=? AND run_token=?",
+                (novel_id, username, token))
+
+        try:
+            await _run_write(clear_token)
+        except asyncio.CancelledError:
+            logger.warning("novel_id=%s status=claim_clear_cancelled", novel_id)
+        except Exception as error:
+            logger.warning("novel_id=%s status=claim_clear_failed type=%s",
+                           novel_id, type(error).__name__)
+
+    try:
+        claimed = await _run_write(claim_token)
+    except asyncio.CancelledError:
+        await release_claim()
+        raise
+    if claimed is None:
+        return None
+
+    task = None
+    try:
+        task = create_background_task(_run(novel_id, username, token, recovering=recovering),
+                                      label=f"novel:{novel_id}")
+        TASKS[novel_id], _owners[novel_id] = task, username
+
+        def finished(completed):
+            if TASKS.get(novel_id) is completed:
+                TASKS.pop(novel_id, None)
+                _owners.pop(novel_id, None)
+        task.add_done_callback(finished)
+        return task
+    except BaseException:
+        if task is not None:
+            if TASKS.get(novel_id) is task:
+                TASKS.pop(novel_id, None)
+                _owners.pop(novel_id, None)
+            if not task.done():
+                task.cancel()
+        await release_claim()
+        raise
 
 
 async def cancel_novel(novel_id, username):
     """Drain the worker before refunding and invalidating its token."""
-    task = TASKS.get(novel_id)
-    if task is not None and _owners.get(novel_id) == username and task is not asyncio.current_task():
-        if not task.done():
-            async def cancel_and_drain():
-                task.cancel()
-                await asyncio.gather(task, return_exceptions=True)
+    async with _hold_operation_lock(novel_id):
+        async with get_db() as db:
+            row = await _row(db, "SELECT run_token FROM novels WHERE id=? AND username=?",
+                             (novel_id, username))
+        observed_token = row["run_token"] if row is not None else None
+        task = TASKS.get(novel_id)
+        if task is not None and _owners.get(novel_id) == username and task is not asyncio.current_task():
+            if not task.done():
+                async def cancel_and_drain():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
 
-            if task.get_loop() is asyncio.get_running_loop():
-                await cancel_and_drain()
-            else:
-                # Foreground service tooling can run on a different event loop
-                # from the HTTP worker. Cancel and drain on the owning loop
-                # before invalidating its token or refunding its reservations.
-                await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(
-                    cancel_and_drain(), task.get_loop()))
-    await NovelBilling(username, novel_id).refund_reserved()
-    async with get_db() as db:
-        await db.execute("UPDATE novels SET run_token=NULL WHERE id=? AND username=?", (novel_id, username))
-        await db.commit()
+                if task.get_loop() is asyncio.get_running_loop():
+                    await cancel_and_drain()
+                else:
+                    # Foreground service tooling can run on a different event loop
+                    # from the HTTP worker. Cancel and drain on the owning loop
+                    # before invalidating its token or refunding its reservations.
+                    await asyncio.wrap_future(asyncio.run_coroutine_threadsafe(
+                        cancel_and_drain(), task.get_loop()))
+        await NovelBilling(username, novel_id).refund_reserved()
+        if observed_token:
+            async def clear_token(db):
+                await db.execute(
+                    "UPDATE novels SET run_token=NULL WHERE id=? AND username=? AND run_token=?",
+                    (novel_id, username, observed_token))
+
+            await _run_write(clear_token)
 
 
 async def cancel_user_tasks(username):
