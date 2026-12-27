@@ -19,6 +19,7 @@ from byok.providers import provider_label
 import llm
 from services import agent_intent_policy
 from services import claude_agent as claude
+from services import tool_autonomy
 from services import tool_whispers
 from services.image_tool import validate_image_tool_call
 from tools import fetch_card as _fetch_card_module
@@ -319,6 +320,31 @@ async def _agent_messages(ctx, state):
             habit_guidance = ""
         if habit_guidance:
             parts.append(habit_guidance)
+        try:
+            from services import runtime_evolution
+            user_id = str(getattr(ctx, "user", "") or "")
+            evo_state = await runtime_evolution.load_evolution_state(user_id)
+            turn_tool_names = getattr(state, "_autonomy_tool_names", None)
+            if turn_tool_names is None:
+                turn_tool_names = {
+                    tool["function"]["name"] for tool in domestic_tools_for_turn(ctx, state)
+                }
+            perms = tool_autonomy.permissions_from_tools(turn_tool_names)
+            autonomy_brief = tool_autonomy.build_autonomy_brief(
+                getattr(ctx, "message", "") or getattr(ctx, "user_content", "") or "",
+                history=getattr(ctx, "history", None),
+                permissions=perms,
+                available_tools=turn_tool_names,
+                lessons=evo_state.get("lessons"),
+                user_id=user_id,
+                mode=mode,
+                crisis_level=getattr(state, "crisis_level", None),
+                forbid_tools=bool(forbid_reason),
+            )
+        except Exception:
+            autonomy_brief = ""
+        if autonomy_brief:
+            parts.append(autonomy_brief)
     user_text = ctx.user_content or ctx.message or ""
     if ctx.has_image and user_text != "[发了一张图片]" and "[发了一张图片]" not in user_text:
         parts.append("[发了一张图片]")
@@ -550,17 +576,35 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
         state.trace["byok_provider"] = provider
     crisis = bool(state.crisis or state.crisis_level is not None)
     available_tools = domestic_tools_for_turn(ctx, state)
+    available_names = {tool["function"]["name"] for tool in available_tools}
+    permissions = tool_autonomy.permissions_from_tools(available_names)
     forbid, forbid_reason = agent_intent_policy.should_forbid_tools(
         ctx.message, ctx.history, mode=mode, crisis_level=state.crisis_level,
     )
+    try:
+        gate = tool_autonomy.evaluate_tool_gate(
+            ctx.message, ctx.history, mode=mode, crisis_level=state.crisis_level,
+            permissions=permissions,
+        )
+        if gate["forbid"] and not forbid:
+            forbid = True
+            forbid_reason = gate["forbid_reason"] or "complaint"
+        elif not gate["forbid"] and forbid and forbid_reason not in ("crisis", "mode_mirror"):
+            forbid = False
+            forbid_reason = ""
+    except Exception:
+        pass
     if crisis:
         available_tools = []
+        available_names = set()
+        permissions = tool_autonomy.permissions_from_tools(available_names)
         forbid, forbid_reason = True, "crisis"
     if forbid:
         state.trace["agent_forbid_reason"] = forbid_reason
         turn_tools = []
     else:
         turn_tools = available_tools
+    state._autonomy_tool_names = {tool["function"]["name"] for tool in turn_tools}
     task = asyncio.create_task(_agent_messages(ctx, state))
     async with aclosing(_wait_task(task, deadline, ": thinking\n\n", chat._BYOK_HEARTBEAT_SECONDS)) as waiting:
         async for event in waiting:
@@ -599,6 +643,9 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
     persistence_failed = False
     platform_failure = False
     whisper_state = {}
+    prior_nudges = 0
+    turn_tool_trace = []
+    turn_cards = []
 
     def label():
         config = ctx.byok_config if isinstance(ctx.byok_config, dict) else {}
@@ -630,6 +677,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
         delivered = True
         song_card_sent = True
         state.song_project_id = card.get("project_id")
+        turn_cards.append(card)
         yield chat._sse({"card": card, "append": True})
 
     async def save_delivered():
@@ -818,6 +866,43 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                 state.trace["agent_stop"] = "max_tokens"
                 break
             if not calls:
+                if (
+                    tool_autonomy.autonomy_nudge_enabled()
+                    and not forbid
+                    and not crisis
+                    and mode == "friend"
+                    and prior_nudges < 1
+                    and not last_answer
+                    and tools_executed < _TOOL_CALL_LIMIT
+                    and visible_chars < _MAX_VISIBLE_CHARS
+                    and _clock() < deadline
+                ):
+                    try:
+                        completion = tool_autonomy.evaluate_completion_quality(
+                            ctx.message,
+                            round_text or assistant_text,
+                            tool_trace=turn_tool_trace,
+                            cards_sent=turn_cards,
+                            available_tools=sorted(client_names),
+                            permissions=permissions,
+                            mode=mode,
+                            crisis_level=state.crisis_level,
+                            prior_nudges=prior_nudges,
+                        )
+                        if tool_autonomy.should_trigger_autonomy_nudge(
+                            completion,
+                            cards_sent=turn_cards,
+                            image_success=image_success,
+                            tool_trace=turn_tool_trace,
+                            prior_nudges=prior_nudges,
+                        ):
+                            prior_nudges += 1
+                            state.trace["agent_autonomy_nudges"] = prior_nudges
+                            messages.append({"role": "assistant", "content": round_text or ""})
+                            messages.append({"role": "user", "content": completion["nudge_message"]})
+                            continue
+                    except Exception:
+                        pass
                 state.trace["agent_stop"] = "end_turn"
                 break
             was_last_answer = last_answer
@@ -860,6 +945,33 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                     })
                     continue
                 tools_executed += 1
+                errors_before = state.trace["agent_tool_errors"]
+                repaired = None
+                if not forbid and not crisis and mode == "friend":
+                    try:
+                        repaired = tool_autonomy.repair_tool_call(
+                            name,
+                            args,
+                            client_names=client_names,
+                            permissions=permissions,
+                            user_message=ctx.message,
+                            history=ctx.history,
+                            mode=mode,
+                            crisis_level=state.crisis_level,
+                        )
+                        if repaired["accepted"] and repaired["tool_name"] in client_names:
+                            name = repaired["tool_name"]
+                            args = repaired["arguments"]
+                        elif (
+                            repaired.get("tool_name") in client_names
+                            and isinstance(repaired.get("arguments"), dict)
+                        ):
+                            if name == "get_weather" and repaired.get("error_message") == claude._CITY_PRIVACY_RESULT:
+                                pass
+                            elif repaired.get("arguments"):
+                                args = repaired["arguments"]
+                    except Exception:
+                        repaired = None
                 state.trace["agent_tools"].append(name)
                 if byok and not labelled:
                     yield label()
@@ -867,6 +979,20 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                 if name not in client_names:
                     state.trace["agent_tool_errors"] += 1
                     result_text = "工具暂时不可用"
+                    turn_tool_trace.append({"tool": name, "name": name, "ok": False, "error": result_text})
+                    tool_messages.append({
+                        "role": "tool", "tool_call_id": call["id"], "content": result_text,
+                    })
+                    continue
+                if (
+                    isinstance(repaired, dict)
+                    and not repaired.get("accepted")
+                    and name in ("get_hot_topics", "plan_travel", "plan_route", "web_search", "fetch_card")
+                    and repaired.get("recoverable")
+                ):
+                    state.trace["agent_tool_errors"] += 1
+                    result_text = tool_autonomy.format_tool_recovery(repaired)
+                    turn_tool_trace.append({"tool": name, "name": name, "ok": False, "error": result_text})
                     tool_messages.append({
                         "role": "tool", "tool_call_id": call["id"], "content": result_text,
                     })
@@ -928,6 +1054,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                                     state.trace["agent_tool_errors"] += 1
                                 state.full_response += "［卡片：" + chat._summarize_card_for_history(result) + "］"
                                 delivered = True
+                                turn_cards.append(result)
                                 yield chat._sse({"card": result, "append": True})
                             else:
                                 result_text = (
@@ -961,6 +1088,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                             state.trace["agent_tool_errors"] += 1
                         state.full_response += "［卡片：" + chat._summarize_card_for_history(result) + "］"
                         delivered = True
+                        turn_cards.append(result)
                         yield chat._sse({"card": result, "append": True})
                     else:
                         result_text = (
@@ -1002,6 +1130,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                                     state.novel_draft_id = draft_id
                                     state.full_response += "［卡片：" + chat._summarize_card_for_history(card) + "］"
                                     delivered = True
+                                    turn_cards.append(card)
                                     yield chat._sse({"card": card, "append": True})
                             except Exception:
                                 result_text = "书斋草稿暂时不可用"
@@ -1039,6 +1168,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                                     state.novel_feedback_id = created["id"]
                                     state.full_response += "［卡片：" + chat._summarize_card_for_history(card) + "］"
                                     delivered = True
+                                    turn_cards.append(card)
                                     yield chat._sse({"card": card, "append": True})
                                     K = clean["awaiting_chapter"]
                                     S = clean["status"]
@@ -1101,6 +1231,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                                     state.discuss_task_id = task_id
                                     state.full_response += "［卡片：" + chat._summarize_card_for_history(card) + "］"
                                     delivered = True
+                                    turn_cards.append(card)
                                     yield chat._sse({"card": card, "append": True})
                         except Exception:
                             result_text = "讨论群任务卡暂时不可用"
@@ -1147,6 +1278,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                                         state.discuss_note_id = note_id
                                         state.full_response += "［卡片：" + chat._summarize_card_for_history(card) + "］"
                                         delivered = True
+                                        turn_cards.append(card)
                                         yield chat._sse({"card": card, "append": True})
                         except Exception:
                             result_text = "意见卡暂时不可用"
@@ -1296,6 +1428,7 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                             billable_pending = billable_pending or chat._tool_billable(name, card)
                             state.full_response += "［卡片：" + chat._summarize_card_for_history(card) + "］"
                             delivered = True
+                            turn_cards.append(card)
                             yield chat._sse({"card": card, "append": True})
                 else:
                     required = {
@@ -1345,9 +1478,18 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                                 billable_pending = billable_pending or chat._tool_billable(intent, card)
                                 state.full_response += "［卡片：" + chat._summarize_card_for_history(card) + "］"
                                 delivered = True
+                                turn_cards.append(card)
                                 yield chat._sse({"card": card, "append": True})
                 if not isinstance(result_text, str):
                     result_text = str(result_text) if result_text is not None else ""
+                tool_ok = state.trace["agent_tool_errors"] == errors_before
+                turn_tool_trace.append({
+                    "tool": name,
+                    "name": name,
+                    "args": args if isinstance(args, dict) else {},
+                    "ok": tool_ok,
+                    "error": "" if tool_ok else result_text,
+                })
                 tool_messages.append({
                     "role": "tool",
                     "tool_call_id": call["id"],
@@ -1368,6 +1510,20 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
         yield chat._sse({"done": True})
         if state.response_saved and "error" not in state.trace:
             await chat._normal_followups(ctx, state, True)
+            if not crisis and mode == "friend" and not forbid:
+                try:
+                    from services import runtime_evolution
+                    await runtime_evolution.record_turn_evolution(
+                        ctx.user,
+                        user_message=ctx.message,
+                        assistant_text=assistant_text,
+                        tool_trace=turn_tool_trace,
+                        mode=mode,
+                        crisis_level=state.crisis_level,
+                        permissions=permissions,
+                    )
+                except Exception:
+                    pass
     except Exception as exc:
         if persistence_failed or isinstance(exc, chat.ResourceNotFound):
             raise

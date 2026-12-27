@@ -361,6 +361,35 @@ async def _agent_messages(ctx, state):
                     blocks.append({"type": "text", "text": habit_guidance})
         except Exception:
             pass
+        try:
+            trace = getattr(state, "trace", None)
+            mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
+            if not isinstance(mode, str) or not mode:
+                mode = "friend"
+            forbid_reason = trace.get("agent_forbid_reason") if isinstance(trace, dict) else None
+            if mode == "friend" and not forbid_reason:
+                from services import runtime_evolution, tool_autonomy
+                user_id = str(getattr(ctx, "user", "") or "")
+                evo_state = await runtime_evolution.load_evolution_state(user_id)
+                turn_tool_names = getattr(state, "_autonomy_tool_names", None)
+                if turn_tool_names is None:
+                    turn_tool_names = {t["name"] for t in client_tools_for_turn(ctx, state)}
+                perms = tool_autonomy.permissions_from_tools(turn_tool_names)
+                autonomy_brief = tool_autonomy.build_autonomy_brief(
+                    getattr(ctx, "message", "") or getattr(ctx, "user_content", "") or "",
+                    history=getattr(ctx, "history", None),
+                    permissions=perms,
+                    available_tools=turn_tool_names,
+                    lessons=evo_state.get("lessons"),
+                    user_id=user_id,
+                    mode=mode,
+                    crisis_level=getattr(state, "crisis_level", None),
+                    forbid_tools=False,
+                )
+                if autonomy_brief:
+                    blocks.append({"type": "text", "text": autonomy_brief})
+        except Exception:
+            pass
     if ctx.has_image:
         image = await asyncio.to_thread(_claude_image_source, ctx.image_base64)
         blocks.append({"type": "image", "source": image})
@@ -591,6 +620,17 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
     messages = task.result()
     client_tools = client_tools_for_turn(ctx, state)
     client_names = {tool["name"] for tool in client_tools}
+    unified_autonomy = (
+        os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0") == "1"
+        and not (state.crisis or state.crisis_level is not None)
+        and mode == "friend"
+    )
+    autonomy_permissions = None
+    turn_tool_trace = []
+    if unified_autonomy:
+        from services import tool_autonomy
+        autonomy_permissions = tool_autonomy.permissions_from_tools(client_names)
+        state._autonomy_tool_names = set(client_names)
     song_tool_names = frozenset()
     if _song_turn_enabled(ctx, state):
         from song.tools import SONG_TOOL_NAMES as song_tool_names
@@ -814,6 +854,31 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                 state.trace["agent_tools"].append(name)
                 args = tool.get("input")
                 args = args if isinstance(args, dict) else {}
+                errors_before = state.trace["agent_tool_errors"]
+                if unified_autonomy:
+                    try:
+                        from services import tool_autonomy
+                        repaired = tool_autonomy.repair_tool_call(
+                            name,
+                            args,
+                            client_names=client_names,
+                            permissions=autonomy_permissions,
+                            user_message=ctx.message,
+                            history=ctx.history,
+                            mode=mode,
+                            crisis_level=state.crisis_level,
+                        )
+                        if repaired.get("accepted") and repaired.get("tool_name") == name:
+                            args = repaired["arguments"]
+                        elif (
+                            repaired.get("tool_name") == name
+                            and isinstance(repaired.get("arguments"), dict)
+                            and repaired.get("arguments")
+                            and not (name == "get_weather" and repaired.get("error_message") == _CITY_PRIVACY_RESULT)
+                        ):
+                            args = repaired["arguments"]
+                    except Exception:
+                        pass
                 if name != "generate_image":
                     ev = tool_whispers.whisper_for_tool(name, whisper_state)
                     if ev is not None:
@@ -1227,6 +1292,15 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
             if visible_chars >= 8000:
                 state.trace["agent_stop"] = "text_limit"
                 break
+            if unified_autonomy and tools_executed > 0 and result_text != _TOOL_LIMIT_RESULT:
+                tool_ok = state.trace["agent_tool_errors"] == errors_before
+                turn_tool_trace.append({
+                    "tool": name,
+                    "name": name,
+                    "args": args if isinstance(args, dict) else {},
+                    "ok": tool_ok,
+                    "error": "" if tool_ok else result_text,
+                })
             messages.extend([{"role": "assistant", "content": content},
                              {"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool.get("id"), "content": result_text}]}])
         async for event in deliver_song_card():
@@ -1245,6 +1319,20 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
         yield chat._sse({"done": True})
         if state.response_saved and "error" not in state.trace:
             await chat._normal_followups(ctx, state, True)
+            if unified_autonomy:
+                try:
+                    from services import runtime_evolution
+                    await runtime_evolution.record_turn_evolution(
+                        ctx.user,
+                        user_message=ctx.message,
+                        assistant_text=claude_text,
+                        tool_trace=turn_tool_trace,
+                        mode=mode,
+                        crisis_level=state.crisis_level,
+                        permissions=autonomy_permissions,
+                    )
+                except Exception:
+                    pass
     except Exception as exc:
         if persistence_failed or isinstance(exc, chat.ResourceNotFound):
             raise

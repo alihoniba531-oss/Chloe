@@ -447,6 +447,8 @@ async def init_db():
         # owner_username 单独成列，"清空某用户全部槽位"才能写成等值匹配；
         # 绝不用 LIKE/GLOB 前缀匹配 state_key——用户名含 % _ * ? 会误删他人数据。
         await db.execute(CHAT_SLOT_STATE_DDL)
+        from services.runtime_evolution import ensure_evolution_table
+        await ensure_evolution_table(db)
 
         # 能确定归属的旧广场帖回填 owner_username；无法匹配的历史行保持 NULL，
         # 删除账户时还会再次按当前 HMAC + 旧 MD5 别名兜底查找。
@@ -1084,6 +1086,8 @@ async def delete_account_data(username: str) -> dict:
         await db.execute("DELETE FROM user_time_tag_prefs WHERE username = ?", (username,))
         await db.execute("DELETE FROM user_states WHERE username = ?", (username,))
         await db.execute("DELETE FROM chat_slot_state WHERE owner_username = ?", (username,))
+        from services.runtime_evolution import delete_evolution_state
+        await delete_evolution_state(db, username)
         await db.execute("DELETE FROM events WHERE username = ?", (username,))
         await db.execute("DELETE FROM invite_codes WHERE username = ?", (username,))
         if user_row["phone"]:

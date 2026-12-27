@@ -253,6 +253,8 @@ async def clear_memory(username):
         )
         # A deliberate erase also removes the older social profile shown by /profile.
         await db.execute("UPDATE users SET profile_json = '{}' WHERE username = ?", (username,))
+        from services.runtime_evolution import delete_evolution_state
+        await delete_evolution_state(db, username)
         await db.commit()
 
 
