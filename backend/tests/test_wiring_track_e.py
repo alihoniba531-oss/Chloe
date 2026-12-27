@@ -480,3 +480,107 @@ def test_s2_dedupe_bold_refusal_and_40k_redos():
         permissions={"novel": True},
         max_chars=120,
     )
+
+
+def test_b2_round2_adversarial_polarity_complaints_and_double_modifiers():
+    active_bili = {
+        "id": "lsn_bili",
+        "owner": "alice",
+        "domain": "hot_topics",
+        "kind": "preference",
+        "slot": "hot_topics_source",
+        "rule": "看热榜优先看B站",
+        "status": "active",
+        "hits": 2,
+        "failures": 0,
+        "explicit_positive": True,
+        "updated_at": 100.0,
+        "source_key": "pref:hot_topics:bili",
+    }
+    active_brief = {
+        "id": "lsn_brief",
+        "owner": "alice",
+        "domain": "general",
+        "kind": "preference",
+        "slot": "tone_brevity",
+        "rule": "回答简短",
+        "status": "active",
+        "hits": 2,
+        "failures": 0,
+        "explicit_positive": True,
+        "updated_at": 200.0,
+        "source_key": "pref:general:brief",
+    }
+    active_table = {
+        "id": "lsn_table",
+        "owner": "alice",
+        "domain": "general",
+        "kind": "preference",
+        "slot": "output_format",
+        "rule": "默认表格展示",
+        "status": "active",
+        "hits": 2,
+        "failures": 0,
+        "explicit_positive": True,
+        "updated_at": 300.0,
+        "source_key": "pref:general:table",
+    }
+    existing = [active_bili, active_brief, active_table]
+
+    # All 6 skeptic repro cases + complaint-with-以后 must demote target and store ZERO new rules.
+    neg_cases = [
+        ("别再优先看B站了，B站新闻太假", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("别再用简短回答了，我觉得简短不太行", [], "lsn_brief"),
+        ("不要看B站了，B站太水了", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("不要用表格了，表格看着太累", [], "lsn_table"),
+        ("不要用B站了，因为B站不太靠谱", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("不要看B站了，以后B站太水了", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("忘掉刚才那个偏好", [], "lsn_table"),
+        ("忘掉我之前的那条偏好", [], "lsn_table"),
+    ]
+    for msg, trace, expected_demoted_id in neg_cases:
+        out = runtime_evolution.distill_lessons_from_trace(
+            "alice", msg, trace, existing_lessons=existing, now_ts=500.0
+        )
+        cands = out["candidates"]
+        assert cands, f"expected demotion for {msg!r}, got empty"
+        assert all(ev.get("outcome") == "correction" and "rule" not in ev for ev in cands), (
+            f"spurious rule stored for {msg!r}: {cands}"
+        )
+        assert expected_demoted_id in [ev.get("id") for ev in cands], (
+            f"expected {expected_demoted_id} demoted for {msg!r}, got {cands}"
+        )
+
+    # Same-clause negation + switch verb still extracts positive target and demotes old value.
+    d_inline = runtime_evolution.distill_lessons_from_trace(
+        "alice",
+        "别看B站改为微博",
+        [{"tool": "get_hot_topics", "ok": True}],
+        existing_lessons=existing,
+        now_ts=600.0,
+    )
+    assert any(ev.get("id") == "lsn_bili" and ev.get("outcome") == "correction" for ev in d_inline["candidates"])
+    assert any("微博" in str(ev.get("rule") or "") and "B站" not in str(ev.get("rule") or "") for ev in d_inline["candidates"])
+
+    # Natural wording polish for general tone_brevity switch.
+    d_tone = runtime_evolution.distill_lessons_from_trace(
+        "alice",
+        "别再简短回答了，改成详细一点",
+        [],
+        existing_lessons=existing,
+        now_ts=610.0,
+    )
+    assert any(ev.get("id") == "lsn_brief" and ev.get("outcome") == "correction" for ev in d_tone["candidates"])
+    pos_tone = [ev for ev in d_tone["candidates"] if "rule" in ev]
+    assert len(pos_tone) == 1 and pos_tone[0]["rule"] == "回答详细一点" and pos_tone[0].get("slot") == "tone_brevity"
+
+    # Self-contradictory switch ("不要用表格了，以后改成表格") must NOT store a positive table rule.
+    d_contra = runtime_evolution.distill_lessons_from_trace(
+        "alice",
+        "不要用表格了，以后改成表格",
+        [],
+        existing_lessons=existing,
+        now_ts=620.0,
+    )
+    assert all("rule" not in ev for ev in d_contra["candidates"]), d_contra
+    assert any(ev.get("id") == "lsn_table" and ev.get("outcome") == "correction" for ev in d_contra["candidates"])

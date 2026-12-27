@@ -1034,9 +1034,19 @@ _PURE_NEG_CUE_RE = re.compile(
     r"别再用|不要再用|不再用|别再|不要再|不再|别这么|不要这么|别太|不要太|别给我推|别推|别查|别看|别用|不要查|不要看|不要用|别放|忘掉|忘记|取消|撤掉|删掉|去掉|停用|禁用"
 )
 _FORGET_PREF_RE = re.compile(
-    r"(?:忘掉|忘记|取消|撤掉|删掉|去掉|停用)(?:刚才|上面|之前|原来|那个|这个|那条|这条)?(?:偏好|规则|习惯)"
+    r"(?:忘掉|忘记|取消|撤掉|删掉|去掉|停用)(?:我)?(?:刚才|上面|之前|原来)?(?:的)?(?:那个|这个|那条|这条)?(?:的)?(?:偏好|规则|习惯)"
 )
 _NEG_CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！!？?\n]+")
+_COMPLAINT_OR_REASON_RE = re.compile(
+    r"^(?:因为|由于|毕竟|其实|我觉得|我感觉|感觉|看着|看久了|听着|用着|以前|之前|刚才|本来|每次)"
+    r"|不太|不好|不行|不靠谱|不准|不方便|不舒服|不喜欢|不满意|不合适|不够|没那么|没用|没意思|看不清|看不懂|太费劲|烦死|好烦"
+    r"|太水|太假|太累|太差|太乱|太慢|太长|太短|太啰嗦|太繁琐|太难|太枯燥|很水|很假|很累|很差|很乱|很啰嗦|冗长|糟糕|垃圾|离谱"
+)
+_POSITIVE_SWITCH_INTENT_RE = re.compile(
+    r"改成|换成|改为|换为|只看|仅看|只查|以后|往后|之后|从现在起|默认|优先|请用|请改|请换|帮我用|给我用|想要|想看|希望|还是用|还是看"
+)
+_SWITCH_VERB_RE = re.compile(r"^(?:改成|换成|改为|换为|只看|仅看|只查)")
+_DIRECT_NEG_PREFIX_RE = re.compile(r"(?:别再?|不要再?|不再|别老|不要老)(?:给我|帮我|替我)?$")
 _POSITIVE_FB_RE = re.compile(
     r"不错|很好|省心|刚刚好|很棒|赞|满意|喜欢|就这样|挺好|好使|舒服|清楚|合心意|正合适|真方便"
 )
@@ -1057,7 +1067,7 @@ _DIRECTIVE_PREF_RE = re.compile(
     r"帮我|给我|提醒|汇报|回复|总结|默认|优先|只看|只查|简洁|简短|分点|要点|条|查|列|推荐|格式|风格"
 )
 _AVOID_EXTRACT_RE = re.compile(
-    r"(?:别再?|不要再?|不再)(?:给我|帮我|替我)?(?:推荐|推送|推|查|看|用|提|列|发|放)?\s*([A-Za-z0-9\u4e00-\u9fff]{1,12})"
+    r"(?:别再?|不要再?|不再)(?:给我|帮我|替我)?(?:优先|默认|总是|一直)?(?:推荐|推送|推|查|看|用|提|列|发|放)?\s*([A-Za-z0-9\u4e00-\u9fff]{1,12})"
 )
 _PREFER_EXTRACT_RE = re.compile(
     r"(?:改成|换成|改为|换为|只看|仅看|只查|默认(?:先)?(?:看|查|用|列)?|优先(?:参考|看|查|用|列)?)\s*([A-Za-z0-9\u4e00-\u9fff]{1,16})"
@@ -1325,13 +1335,28 @@ def _make_correction_event(old: dict, uid: str, now_ts: int | float) -> dict:
     }
 
 
-def _find_positive_replacement_clause(text: str, domain: str) -> str:
+def _find_positive_replacement_clause(
+    text: str,
+    domain: str,
+    neg_targets: set[tuple[str, str]] | None = None,
+) -> str:
+    blocked = neg_targets or set()
     for clause in _NEG_CLAUSE_SPLIT_RE.split(str(text or "")):
         c = clause.strip()
-        if not c or _PURE_NEG_CUE_RE.search(c):
+        if not c or _PURE_NEG_CUE_RE.search(c) or _CORRECTION_CUE_RE.search(c):
             continue
-        if _PREFER_EXTRACT_RE.search(c) or _infer_slot(domain, c):
-            return c
+        if _COMPLAINT_OR_REASON_RE.search(c):
+            continue
+        if not _POSITIVE_SWITCH_INTENT_RE.search(c):
+            continue
+        inferred_slot = _infer_slot(domain, c)
+        if not (_PREFER_EXTRACT_RE.search(c) or inferred_slot):
+            continue
+        if inferred_slot and blocked:
+            val = _slot_value(inferred_slot, c)
+            if val and (inferred_slot, val) in blocked:
+                continue
+        return c
     return ""
 
 
@@ -1608,30 +1633,65 @@ def distill_lessons_from_trace(
 
     if _CORRECTION_CUE_RE.search(combined) or _PURE_NEG_CUE_RE.search(combined):
         avoid_list: list[str] = []
-        prefer_list: list[str] = []
+        raw_prefer_list: list[str] = []
+        neg_clauses: list[str] = []
         for src_txt in (trad_msg, trad_fb):
-            for m in _AVOID_EXTRACT_RE.finditer(src_txt):
-                tok = _clean_slot(m.group(1))
-                if tok and tok not in avoid_list and tok not in ("任何东西", "这个", "那个"):
-                    avoid_list.append(tok)
-            for m in _PREFER_EXTRACT_RE.finditer(src_txt):
-                tok = _clean_slot(m.group(1))
-                if domain == "hot_topics" and tok.endswith("热榜") and len(tok) > 2:
-                    tok = tok[:-2]
-                if tok and tok not in prefer_list:
-                    prefer_list.append(tok)
+            for clause in _NEG_CLAUSE_SPLIT_RE.split(src_txt):
+                c = clause.strip()
+                if not c:
+                    continue
+                is_neg_clause = bool(_PURE_NEG_CUE_RE.search(c))
+                is_complaint = bool(_COMPLAINT_OR_REASON_RE.search(c))
+                if is_neg_clause:
+                    neg_clauses.append(c)
+                    for m in _AVOID_EXTRACT_RE.finditer(c):
+                        tok = _clean_slot(m.group(1))
+                        if tok and tok not in avoid_list and tok not in ("任何东西", "这个", "那个"):
+                            avoid_list.append(tok)
+                if is_complaint:
+                    continue
+                for m in _PREFER_EXTRACT_RE.finditer(c):
+                    prefix = c[:m.start()]
+                    is_switch_verb = bool(_SWITCH_VERB_RE.match(m.group(0)))
+                    if is_switch_verb:
+                        if _DIRECT_NEG_PREFIX_RE.search(prefix):
+                            continue
+                    elif is_neg_clause and _PURE_NEG_CUE_RE.search(prefix):
+                        # Never invert e.g. "别再优先看B站了" into a positive preference.
+                        continue
+                    tok = _clean_slot(m.group(1))
+                    if domain == "hot_topics" and tok.endswith("热榜") and len(tok) > 2:
+                        tok = tok[:-2]
+                    if tok and tok not in raw_prefer_list:
+                        raw_prefer_list.append(tok)
+        neg_text = "，".join(neg_clauses)
+        neg_targets = _extract_negated_slot_targets(neg_text, domain) if neg_text else []
+        neg_target_set = set(neg_targets)
+        prefer_list: list[str] = []
+        for tok in raw_prefer_list:
+            cand_slot = _infer_slot(domain, tok, "correction")
+            if cand_slot and neg_target_set:
+                cand_val = _slot_value(cand_slot, tok)
+                if cand_val and (cand_slot, cand_val) in neg_target_set:
+                    continue
+            prefer_list.append(tok)
         pos_clause = (
             ""
             if prefer_list
             else (
-                _find_positive_replacement_clause(trad_msg, domain)
-                or _find_positive_replacement_clause(trad_fb, domain)
+                _find_positive_replacement_clause(trad_msg, domain, neg_target_set)
+                or _find_positive_replacement_clause(trad_fb, domain, neg_target_set)
             )
         )
         if domain != "weather" and prefer_list:
             label = _DOMAIN_LABELS.get(domain, "汇报")
             # Emit only the positive target so demoted old values never linger in guidance.
-            rule = f"{label}时优先参考{prefer_list[0]}"
+            if domain == "general" and (
+                _TONE_BRIEF_RE.search(prefer_list[0]) or _TONE_DETAIL_RE.search(prefer_list[0])
+            ):
+                rule = f"回答{prefer_list[0]}"
+            else:
+                rule = f"{label}时优先参考{prefer_list[0]}"
             sig = f"{avoid_list[:1]}->{prefer_list[:1]}"
             skey = f"corr:{domain}:" + hashlib.sha256(sig.encode("utf-8")).hexdigest()[:8]
             slot_hint = _infer_slot(domain, rule, "correction")
@@ -1663,7 +1723,6 @@ def distill_lessons_from_trace(
                 )
         elif domain != "weather" and existing_active:
             # Pure negative feedback (B2): NEVER store negative phrasing as a new rule.
-            neg_targets = _extract_negated_slot_targets(combined, domain)
             avoid_low = [t.lower() for t in avoid_list if len(t) >= 2]
             avoid_sources = {c for c in (_canon_hot_source(t) for t in avoid_list) if c}
             matched_any = False
@@ -2411,7 +2470,12 @@ async def delete_user_lesson(username: str, lesson_id: str) -> dict | None:
         for item in lessons
     ):
         return None
-    remaining = [item for item in lessons if str(item.get("id") or "") != lid]
+    remaining = [
+        item for item in lessons
+        if isinstance(item, dict)
+        and str(item.get("owner") or "").strip() == uid
+        and str(item.get("id") or "") != lid
+    ]
     ok = await save_evolution_state(
         uid,
         {"lessons": remaining},
