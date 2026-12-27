@@ -261,3 +261,103 @@ process.stdout.write(JSON.stringify(result));
         assert proc.returncode == 0, proc.stderr
         chosen = json.loads(proc.stdout)
         assert all(val == "byok:self" for val in chosen.values()), chosen
+
+
+def test_settings_dialog_resume_budget_and_unavailable_model_validation():
+    from test_novel_p2_r1 import probe
+
+    assert probe(r"""
+function plain(node){if(Array.isArray(node))return node.map(plain).join('');if(node==null||typeof node==='boolean')return '';if(typeof node!=='object')return String(node);return plain(node.props?.children);}
+const Dialog = load('components/novel/NovelSettingsDialog.tsx').default;
+const saveBtn = d => all(d.tree, n => n.type === 'button' && n.props.className?.includes('btn-primary'))[0];
+
+// 1. paused/model_unavailable with 0 spent and 10000 budget saves and resumes without raising budget.
+{
+  const calls = [];
+  env.book.status = 'paused';
+  env.book.pause_reason = 'model_unavailable';
+  env.book.budget_strawberries = 10000;
+  env.book.spent_strawberries = 0;
+  delete env.book.config._budget_at_pause;
+  const dialog = mount(Dialog, {
+    book: env.book, catalog: env.catalog, busy: false, resumeAfter: true,
+    onSave: async (patch, resume) => { calls.push({ patch, resume }); }, onClose() {},
+  });
+  assert.equal(id(dialog, 'novel-adjust-budget-error'), undefined);
+  saveBtn(dialog).props.onClick();
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].resume, true);
+  assert.deepEqual(calls[0].patch, {});
+  assert.equal(id(dialog, 'novel-adjust-budget-error'), undefined);
+}
+
+// 2. failed/step_failed with 0 spent and 10000 budget saves and resumes without raising budget.
+{
+  const calls = [];
+  env.book.status = 'failed';
+  env.book.pause_reason = 'step_failed';
+  env.book.budget_strawberries = 10000;
+  env.book.spent_strawberries = 0;
+  delete env.book.config._budget_at_pause;
+  const dialog = mount(Dialog, {
+    book: env.book, catalog: env.catalog, busy: false, resumeAfter: true,
+    onSave: async (patch, resume) => { calls.push({ patch, resume }); }, onClose() {},
+  });
+  saveBtn(dialog).props.onClick();
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].resume, true);
+  assert.deepEqual(calls[0].patch, {});
+}
+
+// 3. paused/model_unavailable with active role on unavailable model blocks save and renders inline alert.
+{
+  let saves = 0;
+  const cat = JSON.parse(JSON.stringify(env.catalog));
+  cat.models = cat.models.map(m => m.id === 'deepseek:deepseek-flash'
+    ? { ...m, available: false, unavailable_reason: '当前环境未配置' }
+    : { ...m, available: true });
+  env.book.status = 'paused';
+  env.book.pause_reason = 'model_unavailable';
+  env.book.budget_strawberries = 10000;
+  env.book.spent_strawberries = 0;
+  env.book.config.panel_mode = 'critique';
+  env.book.config.agents = {
+    editor: 'dashscope:qwen3.8-max',
+    writer: 'deepseek:deepseek-flash',
+    archivist: 'dashscope:qwen3.8-max',
+  };
+  const dialog = mount(Dialog, {
+    book: env.book, catalog: cat, busy: false, resumeAfter: true,
+    onSave: async () => { saves++; }, onClose() {},
+  });
+  saveBtn(dialog).props.onClick();
+  await flush();
+  assert.equal(saves, 0);
+  const alerts = all(dialog.tree, n => n.props?.role === 'alert').map(plain);
+  assert(alerts.some(text => text.includes('「writer」当前选择的模型暂不可用')), JSON.stringify(alerts));
+}
+
+// 4. paused/budget_80 still enforces minimumNovelResumeBudget and shows error near submit button too.
+{
+  let saves = 0;
+  env.book.status = 'paused';
+  env.book.pause_reason = 'budget_80';
+  env.book.budget_strawberries = 100;
+  env.book.spent_strawberries = 50;
+  env.book.config._budget_at_pause = 1000;
+  const dialog = mount(Dialog, {
+    book: env.book, catalog: env.catalog, busy: false, resumeAfter: true,
+    onSave: async () => { saves++; }, onClose() {},
+  });
+  saveBtn(dialog).props.onClick();
+  await flush();
+  assert.equal(saves, 0);
+  assert.equal(id(dialog, 'novel-adjust-budget-error').props.children, '预算至少要 1001 草莓才能继续');
+  const alerts = all(dialog.tree, n => n.props?.role === 'alert').map(plain);
+  assert.equal(alerts.filter(text => text === '预算至少要 1001 草莓才能继续').length, 2);
+}
+
+process.stdout.write(JSON.stringify(true));
+""") is True

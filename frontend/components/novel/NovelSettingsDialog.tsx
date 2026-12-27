@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import NovelModelFields from "@/components/novel/NovelModelFields";
 import { ErrorNotice, LoadingState } from "@/components/novel/NovelStates";
-import type { NovelAutomation, NovelCatalog, NovelDetail, NovelPatchInput } from "@/lib/novels";
+import { novelModelOptions, type NovelAutomation, type NovelCatalog, type NovelDetail, type NovelPatchInput } from "@/lib/novels";
 
 const fieldClass = "ceramic-card min-h-10 w-full min-w-0 rounded-[10px] px-4 py-3 text-fs-16.5 text-[color:var(--ink)] outline-none focus-visible:ring-1 focus-visible:ring-[color:var(--ink)] disabled:opacity-50";
 
@@ -21,17 +21,33 @@ export default function NovelSettingsDialog({ book, catalog, catalogError = "", 
   const [error, setError] = useState("");
   const [budgetError, setBudgetError] = useState("");
   const [batchError, setBatchError] = useState("");
-  const budgetAtPause = resumeAfter && book.pause_reason === "budget_80" && typeof book.config._budget_at_pause === "number" ? book.config._budget_at_pause : undefined;
-  const minimumBudget = resumeAfter ? minimumNovelResumeBudget(book.budget_strawberries, book.spent_strawberries, budgetAtPause) : Math.max(1, book.spent_strawberries);
+  const budgetAtPause = book.pause_reason === "budget_80" && typeof book.config._budget_at_pause === "number" ? book.config._budget_at_pause : undefined;
+  const needsHigherBudget = resumeAfter && (
+    book.spent_strawberries * 5 >= book.budget_strawberries * 4
+    || (book.pause_reason === "budget_80" && book.budget_strawberries <= (budgetAtPause ?? book.budget_strawberries))
+  );
+  const minimumBudget = needsHigherBudget ? minimumNovelResumeBudget(book.budget_strawberries, book.spent_strawberries, budgetAtPause) : Math.max(1, book.spent_strawberries);
   const canChangeModels = book.status === "paused" || book.status === "failed" || book.status.startsWith("awaiting_");
+  const bottomError = error || budgetError || batchError;
   useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); }; }, []);
   const save = async () => {
     const nextBudget = Number(budget);
     setError(""); setBudgetError(""); setBatchError("");
-    if (!Number.isInteger(nextBudget) || nextBudget < 1 || nextBudget > 10000000) { setBudgetError("预算须为不低于已花草莓的整数，最多 10000000。"); return; }
-    if (resumeAfter && nextBudget < minimumBudget) { setBudgetError(`预算至少要 ${minimumBudget} 草莓才能继续`); return; }
-    if (nextBudget < book.spent_strawberries) { setBudgetError("预算须为不低于已花草莓的整数，最多 10000000。"); return; }
-    if (!Number.isInteger(batch) || batch < 1 || batch > 10) { setBatchError("每批章数须为 1–10 的整数。"); return; }
+    if (!Number.isInteger(nextBudget) || nextBudget < 1 || nextBudget > 10000000) { setBudgetError("预算须为不低于已花草莓的整数，最多 10000000。"); ref.current?.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
+    if (needsHigherBudget && nextBudget < minimumBudget) { setBudgetError(`预算至少要 ${minimumBudget} 草莓才能继续`); ref.current?.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
+    if (nextBudget < book.spent_strawberries) { setBudgetError("预算须为不低于已花草莓的整数，最多 10000000。"); ref.current?.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
+    if (!Number.isInteger(batch) || batch < 1 || batch > 10) { setBatchError("每批章数须为 1–10 的整数。"); ref.current?.scrollTo?.({ top: 0, behavior: "smooth" }); return; }
+    if (canChangeModels && catalog && resumeAfter) {
+      for (const [role, model] of Object.entries(agents)) {
+        if (book.config.panel_mode === "solo" && !["editor", "writer", "archivist", "reviewer"].includes(role)) continue;
+        const selectedOption = novelModelOptions(catalog, role).find(option => option.value === model);
+        if (selectedOption?.available === false) {
+          const roleName = catalog.agents.find(agent => agent.id === role)?.name ?? role;
+          setError(`「${roleName}」当前选择的模型暂不可用，请先改选「我的模型」或其他可用模型。`);
+          return;
+        }
+      }
+    }
     const patch: NovelPatchInput = {};
     if (nextBudget !== book.budget_strawberries) patch.budget_strawberries = nextBudget;
     if (automation !== book.config.automation) patch.automation = automation;
@@ -46,6 +62,7 @@ export default function NovelSettingsDialog({ book, catalog, catalogError = "", 
       <label className="block space-y-2"><span className="text-fs-13">自动化方式</span><select className={fieldClass} value={automation} disabled={busy} onChange={event => setAutomation(event.target.value as NovelAutomation)}><option value="per_batch">每写 N 章停下来给我看</option><option value="per_chapter">每章先给我看细纲</option><option value="full_auto">全自动写到完结</option></select></label>
       {automation === "per_batch" && <label className="block space-y-2"><span className="text-fs-13">每批章数（1–10）</span><input className={fieldClass} type="number" min={1} max={10} step={1} value={batch} disabled={busy} aria-invalid={!!batchError} aria-describedby={batchError ? "novel-adjust-batch-error" : undefined} onChange={event => setBatch(Number(event.target.value))} />{batchError && <span id="novel-adjust-batch-error" role="alert" className="block text-fs-13">{batchError}</span>}</label>}
       {canChangeModels ? <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--carve)" }}><h3 className="tracking-[.12em]">智能体模型</h3>{catalog ? <NovelModelFields catalog={catalog} agents={agents} onChange={setAgents} disabled={busy} panelMode={book.config.panel_mode} /> : catalogError ? <ErrorNotice message={catalogError} /> : <LoadingState>正在加载可用模型…</LoadingState>}</section> : <p className="text-fs-15 leading-[1.9] text-[color:var(--ink2)]">暂停、出错或等待确认时，可以在这里调整各位智能体的模型。</p>}
+      {bottomError && <p role="alert" className="text-fs-13 leading-[1.85] text-[color:var(--ink)]">{bottomError}</p>}
       <button type="button" className="btn btn-primary min-h-10" disabled={busy} onClick={() => void save()}>{busy ? "正在保存…" : resumeAfter ? "保存并继续" : "保存调整"}</button>
     </div>
   </dialog>;
