@@ -38,6 +38,7 @@ import { CHAT_MODEL_REV_KEY, CLAUDE_EFFORTS, CHAT_MODEL_EFFORT_LABELS, CHAT_MODE
 import { createLocalWatchPoller, appendLocalWatchMessages, localWatchNotificationsEnabled, type LocalWatchAlert } from "@/lib/localWatch";
 import { deskAutoOpens, deskMode, deskSubjectFromCard, readDeskPrefs, updateDeskPrefs, type DeskSubject } from "@/lib/desk";
 import { clearDraft, createPollGovernor, draftKey, EMBED_VISIBILITY_EVENT, isImeEvent, loadDraft, postEmbedVisibility, resolveGlobalShortcut, saveDraft, shouldSubmitOnEnter } from "@/lib/ergo";
+import { getNextStepHints, reconcileReplyBubbles, stepPromptHistory } from "@/lib/habitFlow";
 import { stripMessageMarkdown } from "@/lib/messageMarkdown";
 import { splitTtsChunks } from "@/lib/ttsChunks";
 import { checkStudioAccess, createStudioNoticePoller, mergeStudioNotices, type StudioNotice } from "@/lib/studio";
@@ -504,6 +505,9 @@ export default function ChatPage() {
   }, []);
   const strawberryBalance = useStrawberryBalance();
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [turnMeta, setTurnMeta] = useState<{ convId: string; lastTool: string; crisis: boolean }>({ convId: "", lastTool: "", crisis: false });
+  const promptHistoryRef = useRef<{ cursor: number; savedDraft: string }>({ cursor: -1, savedDraft: "" });
+  const activeReplyIdRef = useRef<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -567,11 +571,17 @@ export default function ChatPage() {
   const openNovelAt = (path: string) => {
     if (!/^\/novels\/new\?embed=1&draft=[0-9a-f-]{36}$/.test(path)
       && !/^\/novels\/[0-9a-f-]{36}\?embed=1$/.test(path)) return;
+    if (typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
+      setDeskOpen(false);
+    }
     setNovelFrameSrc(path);
     setDrawer("novel");
   };
   const openStudioAt = (projectId: string | null) => {
     if (!studioAllowed) return;
+    if (typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
+      setDeskOpen(false);
+    }
     setDrawer("studio");
     if (projectId && /^[A-Za-z0-9_-]{1,64}$/.test(projectId)) {
       studioFrameRef.current?.contentWindow?.location.replace(`/studio/${projectId}?embed=1`);
@@ -2114,6 +2124,7 @@ export default function ChatPage() {
     if (!username || (!text && !pendingImage) || isLoading || chatAbortRef.current || conversationLoading || !currentConversation || isReadingImage || referenceReadControllerRef.current) return;
     if (imageRetry && pendingImage) return;
     if (imageRetry && (imageRetry.owner !== username || imageRetry.conversationId !== currentConversation.id)) return;
+    const requestConversationId = currentConversation.id;
     const sentImage = pendingImage;
     let requestReferenceImages = imageRetry ? imageRetry.referenceImages ?? [] : selectedReferenceImages.map(image => ({ ...image.source }));
     if (requestReferenceImages.length && (sentImage || requestReferenceImages.length > 3
@@ -2158,7 +2169,10 @@ export default function ChatPage() {
     chatScrollRef.current?.scrollToLatest();
     setMessages((prev) => [...prev, userMsg, typingMsg]);
     // Retrying a generation or sending voice text must preserve the user's draft.
-    if (textOverride === undefined) setInput("");
+    if (textOverride === undefined) {
+      setInput("");
+      promptHistoryRef.current = { cursor: -1, savedDraft: "" };
+    }
     if (sentImage) setPendingImage(null);
     if (requestReferenceImages.length && !imageRetry) setReferenceImages(null);
     setReferenceUploadError("");
@@ -2213,6 +2227,7 @@ export default function ChatPage() {
 
     let reply = "";
     const replyId = `${Date.now()}-reply`;
+    activeReplyIdRef.current = replyId;
     let generatingImage = requestMode !== "chat";
     let imageGenerationFromTool = false;
     let editingImage = requestMode === "image_edit";
@@ -2293,6 +2308,7 @@ export default function ChatPage() {
           if (data.crisis === true) {
             generatingImage = false;
             editingImage = false;
+            setTurnMeta({ convId: requestConversationId, lastTool: "", crisis: true });
             setMessages((prev) => prev.map((m) => m.id === replyId
               ? { ...m, generationStatus: undefined, imageGenerationRetry: undefined } : m));
           }
@@ -2349,6 +2365,10 @@ export default function ChatPage() {
             !editingImage
           ) {
             const whisper = data.message;
+            if (typeof data.status === "string" && data.status) {
+              const toolStatus = data.status;
+              setTurnMeta((prev) => ({ convId: requestConversationId, lastTool: toolStatus, crisis: prev.convId === requestConversationId ? prev.crisis : false }));
+            }
             setMessages((prev) => prev.map((m) => m.id === replyId
               ? { ...m, generationStatus: whisper } : m));
           }
@@ -2498,9 +2518,10 @@ export default function ChatPage() {
         if (isCurrentStream()) {
           if (ttsBuf.trim()) enqueueSpeech(ttsBuf, mySession);
           if (!ttsPlayingRef.current) playNextInQueue();
-          setMessages(prev => prev.map(m => m.id === replyId ? { ...m, generationStatus: undefined, isTyping: false } : m));
+          setMessages(prev => reconcileReplyBubbles(prev, { type: "finalize", replyId, keepError: true }));
           void refreshList();
         }
+        if (activeReplyIdRef.current === replyId) activeReplyIdRef.current = null;
         setIsLoading(false);
         chatAbortRef.current = null;
       }
@@ -2519,18 +2540,10 @@ export default function ChatPage() {
     streamDoneRef.current = true;
     clearTtsQueue();
     stopHandsFreeRecording({ discard: true });
+    const abortedReplyId = activeReplyIdRef.current ?? undefined;
+    activeReplyIdRef.current = null;
     setIsLoading(false);
-    setMessages(prev => prev.flatMap(message => {
-      if (message.id === "typing") {
-        return message.content.trim()
-          ? [{ ...message, isTyping: false, generationStatus: undefined }]
-          : [];
-      }
-      if (message.role === "assistant" && (message.isTyping || message.generationStatus !== undefined)) {
-        return [{ ...message, isTyping: false, generationStatus: undefined }];
-      }
-      return [message];
-    }));
+    setMessages(prev => reconcileReplyBubbles(prev, { type: "abort", replyId: abortedReplyId }));
   }, [clearTtsQueue, stopHandsFreeRecording, setMessages]);
 
   const bargeIn = useCallback(() => {
@@ -2541,16 +2554,55 @@ export default function ChatPage() {
     bargeInRef.current = bargeIn;
   }, [bargeIn]);
 
+  const userPromptHistory = useMemo(
+    () => messages
+      .filter((message) => message.role === "user" && typeof message.content === "string")
+      .map((message) => message.content),
+    [messages],
+  );
   const lastUserPrompt = useMemo(() => {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (message.role === "user" && typeof message.content === "string") {
-        const content = message.content.trim();
-        if (content && content !== "[发了一张图片]") return message.content;
-      }
+    for (let index = userPromptHistory.length - 1; index >= 0; index -= 1) {
+      const content = userPromptHistory[index].trim();
+      if (content && content !== "[发了一张图片]") return userPromptHistory[index];
     }
     return "";
-  }, [messages]);
+  }, [userPromptHistory]);
+  const currentConversationId = currentConversation?.id ?? "";
+  const lastToolUsed = turnMeta.convId === currentConversationId ? turnMeta.lastTool : "";
+  const turnCrisisActive = turnMeta.convId === currentConversationId ? turnMeta.crisis : false;
+  const nextStepHints = useMemo(() => {
+    if (!lastToolUsed || turnCrisisActive) return [];
+    return getNextStepHints({
+      mode: "friend",
+      crisis: turnCrisisActive,
+      permissions: {
+        novel: true,
+        novel_feedback: true,
+        studio: studioAllowed,
+        song: true,
+        discuss_read: discussAllowed,
+        discuss_cards: discussAllowed,
+        local_watch: localWatchNotificationsEnabled(username),
+      },
+      lastTool: lastToolUsed,
+      unreadWatchCount: pendingLocalWatchAlerts.length,
+    });
+  }, [discussAllowed, lastToolUsed, pendingLocalWatchAlerts.length, studioAllowed, turnCrisisActive, username]);
+  const handleRunHint = useCallback((command: string) => {
+    setInput(command);
+    promptHistoryRef.current = { cursor: -1, savedDraft: "" };
+    try { saveDraft(window.localStorage, username, currentConversationId, command); } catch { /* 存储异常不影响输入 */ }
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 120) + "px";
+    });
+  }, [currentConversationId, username]);
+  useEffect(() => {
+    promptHistoryRef.current = { cursor: -1, savedDraft: "" };
+  }, [currentConversationId]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2579,7 +2631,16 @@ export default function ChatPage() {
         setDeskOpenPersisted(!deskOpen);
       } else if (action === "recall_last_prompt") {
         event.preventDefault();
-        setInput(lastUserPrompt);
+        const stepped = stepPromptHistory({
+          input,
+          history: userPromptHistory,
+          cursor: promptHistoryRef.current.cursor,
+          savedDraft: promptHistoryRef.current.savedDraft,
+          allowDraftRoundtrip: true,
+        }, "up");
+        if (!stepped.changed) return;
+        promptHistoryRef.current = { cursor: stepped.cursor, savedDraft: stepped.savedDraft };
+        setInput(stepped.input);
         requestAnimationFrame(() => {
           const el = textareaRef.current;
           if (!el) return;
@@ -2606,7 +2667,7 @@ export default function ChatPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [paletteOpen, mobileSheetOpen, conversationPickerOpen, showHistory, drawer, deskOpen, isLoading, input, lastUserPrompt, closeDrawer, setDeskOpenPersisted, handleStopGeneration]);
+  }, [paletteOpen, mobileSheetOpen, conversationPickerOpen, showHistory, drawer, deskOpen, isLoading, input, lastUserPrompt, userPromptHistory, closeDrawer, setDeskOpenPersisted, handleStopGeneration]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey) return;
@@ -2617,7 +2678,47 @@ export default function ChatPage() {
     handleSend();
   };
 
+  const handleComposerKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeEvent(e, isComposingRef.current)) return;
+    if (
+      !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !paletteOpen &&
+      (e.key === "ArrowUp" || e.key === "ArrowDown")
+    ) {
+      const target = e.currentTarget as HTMLTextAreaElement;
+      const browsing = promptHistoryRef.current.cursor !== -1;
+      const atStart = target.selectionStart === 0 && target.selectionEnd === 0;
+      const canStepUp = e.key === "ArrowUp" && (browsing || input.trim() === "" || atStart);
+      const canStepDown = e.key === "ArrowDown" && browsing;
+      if (canStepUp || canStepDown) {
+        const stepped = stepPromptHistory({
+          input,
+          history: userPromptHistory,
+          cursor: promptHistoryRef.current.cursor,
+          savedDraft: promptHistoryRef.current.savedDraft,
+          allowDraftRoundtrip: true,
+        }, e.key === "ArrowUp" ? "up" : "down");
+        if (stepped.changed) {
+          e.preventDefault();
+          promptHistoryRef.current = { cursor: stepped.cursor, savedDraft: stepped.savedDraft };
+          setInput(stepped.input);
+          requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (!el) return;
+            el.style.height = "auto";
+            el.style.height = Math.min(el.scrollHeight, 120) + "px";
+          });
+          return;
+        }
+      }
+    }
+    if (!shouldSubmitOnEnter(e, isComposingRef.current, "chat", { disabled: conversationLoading || !currentConversation })) {
+      return;
+    }
+    handleKeyDown(e);
+  };
+
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    promptHistoryRef.current = { cursor: -1, savedDraft: "" };
     setInput(e.target.value);
     try { saveDraft(window.localStorage, username, currentConversation?.id ?? "", e.target.value); } catch { /* 存储异常不影响输入 */ }
     const el = e.target;
@@ -2803,7 +2904,7 @@ export default function ChatPage() {
   );
 
   const desktopWorkspaceNav = (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-nowrap items-center gap-1 whitespace-nowrap [&>button]:shrink-0 [&>button]:whitespace-nowrap [&>button]:px-2 [&>button]:text-fs-12">
       <button type="button" className={cn("chip", agentOpen && "chip-on")} aria-controls="agent-drawer" aria-expanded={agentOpen} onClick={() => toggleDrawer("agent")}>分身</button>
       <button type="button" className={cn("chip", exchangeOpen && "chip-on")} aria-controls="exchange-drawer" aria-expanded={exchangeOpen} onClick={() => toggleDrawer("exchange")}>广场</button>
       <button type="button" className={cn("chip", plazaOpen && "chip-on")} aria-controls="plaza-drawer" aria-expanded={plazaOpen} onClick={() => toggleDrawer("plaza")}>世界</button>
@@ -2976,11 +3077,11 @@ export default function ChatPage() {
                 >
                   <span className="theme-day">夜</span><span className="theme-night">昼</span>
                 </button>
-                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-fs-12 text-[color:var(--ink2)] max-md:flex-col max-md:items-end max-md:gap-0 max-md:leading-none" title="平台模型每条消息消耗 10 颗；自带模型聊天不扣">
+                <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-fs-12 text-[color:var(--ink2)] max-md:gap-0.5 max-md:leading-none" title="平台模型每条消息消耗 10 颗；自带模型聊天不扣">
                   <span className="readout font-normal" style={{ color: strawberryBalance !== null && strawberryBalance < 30 ? "var(--seal)" : "var(--ink)" }}>
                     {strawberryBalance === null ? "…" : strawberryBalance}
                   </span>
-                  <span className="text-fs-11 text-[color:var(--ink2)] max-md:text-fs-11">草莓</span>
+                  <span className="shrink-0 whitespace-nowrap text-fs-11 text-[color:var(--ink2)] max-md:text-fs-11">草莓</span>
                 </span>
               </div>
             </Glaze>
@@ -3067,6 +3168,21 @@ export default function ChatPage() {
                     <span className="min-w-0 flex-1 text-[color:var(--ink2)]">{micNotice}</span>
                     <button type="button" onClick={() => setMicNotice(null)} className="btn btn-quiet h-7 shrink-0 px-2.5 text-fs-12 max-md:h-9">知道了</button>
                   </div>}
+                  {!isLoading && !turnCrisisActive && nextStepHints.length > 0 && (
+                    <div className="mb-2 flex flex-wrap items-center gap-1.5" aria-label="下一步建议">
+                      {nextStepHints.map((hint) => (
+                        <button
+                          key={hint.id}
+                          type="button"
+                          onClick={() => handleRunHint(hint.command)}
+                          title={hint.reason}
+                          className="chip h-7 max-w-full truncate px-2.5 text-fs-11 text-[color:var(--ink2)] hover:text-[color:var(--ink)] max-md:h-8"
+                        >
+                          {hint.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
                 {referenceUploadError && <p role="alert" className="mb-2 text-fs-12 text-[color:var(--seal)]">{referenceUploadError}</p>}
                 {hasReferenceImages && <div className="mb-2 rounded-[10px] bg-[color:var(--slip)]/50 p-2">
@@ -3099,7 +3215,7 @@ export default function ChatPage() {
                         </button>
                       </div>
                     )}
-                    <textarea ref={textareaRef} value={input} onChange={handleInput} onKeyDown={handleKeyDown}
+                    <textarea ref={textareaRef} value={input} onChange={handleInput} onKeyDown={handleComposerKeyDown}
                       disabled={conversationLoading || !currentConversation}
                       onCompositionStart={() => { isComposingRef.current = true; }}
                       onCompositionEnd={() => { isComposingRef.current = false; }}
@@ -3451,10 +3567,17 @@ export default function ChatPage() {
           if (name === "discuss" && !discussAllowed) return;
           if (name === "plaza") setWorldTab("plaza");
           if (name === "settings") setSettingsTab("settings");
-          toggleDrawer(name);
+          closeMobilePanelsFromNavigation();
+          if (drawer !== name && typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
+            setDeskOpen(false);
+          }
+          setDrawer(name);
         }}
         studioAllowed={studioAllowed}
         discussAllowed={discussAllowed}
+        username={username}
+        nextStepHints={nextStepHints}
+        onRunHint={handleRunHint}
       />
 
       <ChatMobileNav

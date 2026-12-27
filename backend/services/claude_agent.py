@@ -346,6 +346,21 @@ async def _agent_messages(ctx, state):
             pulse = ""
         if pulse:
             blocks.append({"type": "text", "text": pulse})
+        try:
+            trace = getattr(state, "trace", None)
+            mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
+            if not isinstance(mode, str) or not mode:
+                mode = "friend"
+            forbid_reason = trace.get("agent_forbid_reason") if isinstance(trace, dict) else None
+            if mode == "friend" and not forbid_reason:
+                from services import habit_memory
+                habit_guidance = habit_memory.extract_turn_habit_guidance(
+                    ctx, state, mode=mode, forbid_tools=False,
+                )
+                if habit_guidance:
+                    blocks.append({"type": "text", "text": habit_guidance})
+        except Exception:
+            pass
     if ctx.has_image:
         image = await asyncio.to_thread(_claude_image_source, ctx.image_base64)
         blocks.append({"type": "image", "source": image})

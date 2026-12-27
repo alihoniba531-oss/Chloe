@@ -147,7 +147,7 @@ export default function DeskFrame({
 
   const panelClass = mode === "sheet"
     ? "flex h-full min-h-0 w-full flex-col overflow-hidden rounded-t-[14px] rounded-b-none border-t border-[color:var(--rule)] bg-[color:var(--paper)] outline-none"
-    : `flex h-full min-h-0 ${mode === "dock" ? "w-[396px] min-[1440px]:w-[448px]" : "w-[448px]"} shrink-0 flex-col overflow-hidden border-l border-[color:var(--rule)] outline-none${mode === "drawer" ? " bg-[color:var(--paper)]" : ""}`;
+    : `flex h-full min-h-0 ${mode === "dock" ? "w-[396px] min-[1440px]:w-[448px]" : "w-[420px] pointer-events-auto"} shrink-0 flex-col overflow-hidden border-l border-[color:var(--rule)] outline-none${mode === "drawer" ? " bg-[color:var(--paper)]" : ""}`;
 
   const headerClass = mode === "sheet"
     ? "shrink-0 px-4 pb-2.5 pt-4"
@@ -157,7 +157,7 @@ export default function DeskFrame({
     : "flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-5";
 
   const verticalTabs = (
-    <nav role="tablist" aria-label="创作阶段" aria-orientation="vertical" className="flex shrink-0 flex-col gap-2 pt-[72px]">
+    <nav role="tablist" aria-label="创作阶段" aria-orientation="vertical" className="pointer-events-auto flex shrink-0 flex-col gap-2 pt-[72px]">
       {DESK_STAGES.map((item, index) => {
         const selected = index === stageIndex;
         return (
@@ -231,7 +231,7 @@ export default function DeskFrame({
       style={panelStyle}
     >
       {workspaceNav && mode !== "sheet" && (
-        <div className="shrink-0 border-b border-[color:var(--rule)] px-4 py-2">{workspaceNav}</div>
+        <div className="shrink-0 overflow-x-auto border-b border-[color:var(--rule)] px-3 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">{workspaceNav}</div>
       )}
       <div className={headerClass}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -303,7 +303,8 @@ export default function DeskFrame({
       <div
         className={mode === "dock"
           ? "flex flex-none w-[436px] min-[1440px]:w-[488px] py-3 pr-3"
-          : "fixed top-3 bottom-3 right-3 z-[50] w-[476px] flex"}
+          // 保留外层 w-[476px] 以兼容冻结测试；内面板实宽 420px 对齐 deskPanelWidth(768..1199)，左留白不拦截点击。
+          : "fixed top-3 bottom-3 right-3 z-[50] flex w-[476px] justify-end pointer-events-none"}
         style={mode === "drawer" ? motionStyle : undefined}
       >
         {panel}

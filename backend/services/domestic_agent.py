@@ -310,6 +310,15 @@ async def _agent_messages(ctx, state):
             pulse = ""
         if pulse:
             parts.append(pulse)
+        try:
+            from services import habit_memory
+            habit_guidance = habit_memory.extract_turn_habit_guidance(
+                ctx, state, mode=mode, forbid_tools=bool(forbid_reason),
+            )
+        except Exception:
+            habit_guidance = ""
+        if habit_guidance:
+            parts.append(habit_guidance)
     user_text = ctx.user_content or ctx.message or ""
     if ctx.has_image and user_text != "[发了一张图片]" and "[发了一张图片]" not in user_text:
         parts.append("[发了一张图片]")
@@ -855,14 +864,18 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                 if byok and not labelled:
                     yield label()
                     labelled = True
+                if name not in client_names:
+                    state.trace["agent_tool_errors"] += 1
+                    result_text = "工具暂时不可用"
+                    tool_messages.append({
+                        "role": "tool", "tool_call_id": call["id"], "content": result_text,
+                    })
+                    continue
                 if name != "generate_image":
                     ev = tool_whispers.whisper_for_tool(name, whisper_state)
                     if ev is not None:
                         yield chat._sse(ev)
-                if name not in client_names:
-                    state.trace["agent_tool_errors"] += 1
-                    result_text = "工具暂时不可用"
-                elif name in song_tool_names:
+                if name in song_tool_names:
                     if song_conversation_id is None:
                         try:
                             from agent_store import resolve_chat_conversation

@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { isImeEvent } from "@/lib/ergo";
+import {
+  loadPaletteFrecency,
+  rankPaletteItems,
+  recordPaletteUsage,
+  type NextStepHint,
+  type PaletteItemInput,
+} from "@/lib/habitFlow";
 
 export type CommandPaletteDrawer =
   | "agent"
@@ -28,14 +36,23 @@ export interface CommandPaletteProps {
   onOpenDrawer: (name: CommandPaletteDrawer) => void;
   studioAllowed: boolean;
   discussAllowed: boolean;
+  username?: string;
+  nextStepHints?: readonly NextStepHint[];
+  onRunHint?: (command: string) => void;
 }
 
-type PaletteItem = {
-  key: string;
-  label: string;
-  description: string;
+type PaletteActionItem = PaletteItemInput & {
   run: () => void;
+  recordUsage?: boolean;
 };
+
+function readStorage(): Storage | null {
+  try {
+    return typeof window !== "undefined" ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 export default function CommandPalette(props: CommandPaletteProps) {
   if (!props.open) return null;
@@ -53,59 +70,145 @@ function CommandPaletteDialog({
   onOpenDrawer,
   studioAllowed = false,
   discussAllowed = false,
+  username = "",
+  nextStepHints = [],
+  onRunHint,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const [frecency, setFrecency] = useState(() => loadPaletteFrecency(readStorage(), username));
+  const [openedAt] = useState(() => Date.now());
   const inputRef = useRef<HTMLInputElement>(null);
+  const isComposingRef = useRef(false);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
-  const drawerItem = (key: string, label: string, description: string, name: CommandPaletteDrawer): PaletteItem => ({
-    key,
-    label,
-    description,
-    run: () => onOpenDrawer(name),
-  });
+  const items = useMemo<PaletteActionItem[]>(() => {
+    const drawerItem = (
+      key: string,
+      label: string,
+      description: string,
+      name: CommandPaletteDrawer,
+      aliases: readonly string[],
+    ): PaletteActionItem => ({
+      key,
+      label,
+      description,
+      aliases,
+      kind: "drawer",
+      allowed: true,
+      recordUsage: true,
+      run: () => onOpenDrawer(name),
+    });
 
-  const items: PaletteItem[] = [
-    {
-      key: "new-chat",
-      label: "新对话",
-      description: "开始一段新的对话",
-      run: () => onNewChat(),
-    },
-    {
-      key: "toggle-desk",
-      label: deskOpen ? "收起案头" : "打开案头",
-      description: `案头当前：${deskOpen ? "已打开" : "已关闭"}`,
-      run: () => onToggleDesk(),
-    },
-    ...conversations.slice(0, 6).map((conversation, index): PaletteItem => ({
-      key: `conversation-${conversation.id}`,
-      label: conversation.title?.trim() || "未命名对话",
-      description: conversation.id === currentConversationId ? "当前对话" : `最近会话 ${index + 1}`,
-      run: () => onSelectConversation(conversation.id),
-    })),
-    drawerItem("drawer-agent", "分身", "打开分身抽屉", "agent"),
-    drawerItem("drawer-exchange", "广场", "打开广场抽屉", "exchange"),
-    drawerItem("drawer-plaza", "世界", "打开世界抽屉", "plaza"),
-    drawerItem("drawer-novel", "书斋", "打开书斋抽屉", "novel"),
-    ...(studioAllowed ? [drawerItem("drawer-studio", "工作室", "打开工作室抽屉", "studio")] : []),
-    ...(discussAllowed ? [drawerItem("drawer-discuss", "讨论群", "打开讨论群抽屉", "discuss")] : []),
-    drawerItem("drawer-settings", "设置", "打开设置抽屉", "settings"),
-  ];
+    const hintItems: PaletteActionItem[] = onRunHint
+      ? nextStepHints.slice(0, 3).map((hint) => ({
+          key: `hint:${hint.id}`,
+          label: hint.label,
+          description: hint.reason || "情境下一步",
+          aliases: ["建议", "下一步", hint.command],
+          kind: "hint",
+          allowed: true,
+          recordUsage: true,
+          run: () => onRunHint(hint.command),
+        }))
+      : [];
 
-  const normalized = query.trim().toLowerCase();
-  const filtered = normalized
-    ? items.filter(item =>
-        item.label.toLowerCase().includes(normalized) || item.description.toLowerCase().includes(normalized))
-    : items;
-  const boundedIndex = filtered.length ? Math.min(activeIndex, filtered.length - 1) : 0;
+    return [
+      ...hintItems,
+      {
+        key: "new-chat",
+        label: "新对话",
+        description: "开始一段新的对话",
+        aliases: ["new", "chat", "新建", "新聊天"],
+        kind: "command",
+        allowed: true,
+        recordUsage: true,
+        run: () => onNewChat(),
+      },
+      {
+        key: "toggle-desk",
+        label: deskOpen ? "收起案头" : "打开案头",
+        description: `案头当前：${deskOpen ? "已打开" : "已关闭"}`,
+        aliases: ["desk", "workbench", "案头", "工作台"],
+        kind: "command",
+        allowed: true,
+        recordUsage: true,
+        run: () => onToggleDesk(),
+      },
+      ...conversations.slice(0, 6).map((conversation, index): PaletteActionItem => ({
+        key: `conversation-${conversation.id}`,
+        label: conversation.title?.trim() || "未命名对话",
+        description: conversation.id === currentConversationId ? "当前对话" : `最近会话 ${index + 1}`,
+        aliases: ["会话", "对话"],
+        kind: "conversation",
+        allowed: true,
+        recordUsage: false,
+        run: () => onSelectConversation(conversation.id),
+      })),
+      drawerItem("drawer-agent", "分身", "打开分身抽屉", "agent", ["agent", "avatar", "分身"]),
+      drawerItem("drawer-exchange", "广场", "打开广场抽屉", "exchange", ["exchange", "square", "广场"]),
+      drawerItem("drawer-plaza", "世界", "打开世界抽屉", "plaza", ["world", "plaza", "match", "世界"]),
+      drawerItem("drawer-novel", "书斋", "打开书斋抽屉", "novel", ["novel", "book", "书斋", "小说"]),
+      ...(studioAllowed
+        ? [drawerItem("drawer-studio", "工作室", "打开工作室抽屉", "studio", ["studio", "film", "video", "工作室", "短片"])]
+        : []),
+      ...(discussAllowed
+        ? [drawerItem("drawer-discuss", "讨论群", "打开讨论群抽屉", "discuss", ["discuss", "group", "讨论群", "群聊"])]
+        : []),
+      drawerItem("drawer-settings", "设置", "打开设置抽屉", "settings", ["settings", "config", "设置", "配置"]),
+    ];
+  }, [
+    conversations,
+    currentConversationId,
+    deskOpen,
+    discussAllowed,
+    nextStepHints,
+    onNewChat,
+    onOpenDrawer,
+    onRunHint,
+    onSelectConversation,
+    onToggleDesk,
+    studioAllowed,
+  ]);
 
-  const executeItem = (item: PaletteItem | undefined) => {
+  const itemMap = useMemo(() => {
+    const map = new Map<string, PaletteActionItem>();
+    for (const item of items) map.set(item.key, item);
+    return map;
+  }, [items]);
+
+  const ranked = useMemo(() => {
+    const trimmed = query.trim();
+    const hintRows = !trimmed
+      ? items.filter((item) => item.kind === "hint")
+      : [];
+    const regularPool = !trimmed
+      ? items.filter((item) => item.kind !== "hint")
+      : items;
+    const rankedRegular = rankPaletteItems(regularPool, trimmed, frecency, openedAt);
+    const hintRanked = hintRows.map((item) => ({
+      key: item.key,
+      score: 0,
+      label: item.label,
+      description: item.description ?? "",
+      kind: "hint",
+    }));
+    return [...hintRanked, ...rankedRegular];
+  }, [frecency, items, openedAt, query]);
+
+  const boundedIndex = ranked.length ? Math.min(activeIndex, ranked.length - 1) : 0;
+
+  const executeItem = (key: string | undefined) => {
+    if (!key) return;
+    const item = itemMap.get(key);
     if (!item) return;
+    if (item.recordUsage) {
+      const next = recordPaletteUsage(readStorage(), username, item.key);
+      setFrecency(next);
+    }
     onClose();
     item.run();
   };
@@ -119,20 +222,20 @@ function CommandPaletteDialog({
     }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      if (!filtered.length) return;
-      setActiveIndex((boundedIndex + 1) % filtered.length);
+      if (!ranked.length) return;
+      setActiveIndex((boundedIndex + 1) % ranked.length);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      if (!filtered.length) return;
-      setActiveIndex((boundedIndex - 1 + filtered.length) % filtered.length);
+      if (!ranked.length) return;
+      setActiveIndex((boundedIndex - 1 + ranked.length) % ranked.length);
       return;
     }
     if (event.key === "Enter") {
-      if (event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
+      if (isImeEvent(event, isComposingRef.current)) return;
       event.preventDefault();
-      executeItem(filtered[boundedIndex] ?? filtered[0]);
+      executeItem(ranked[boundedIndex]?.key ?? ranked[0]?.key);
     }
   };
 
@@ -142,46 +245,60 @@ function CommandPaletteDialog({
       onClick={onClose}
     >
       <div
-        role="dialog" aria-modal="true" aria-label="快切面板"
+        role="dialog"
+        aria-modal="true"
+        aria-label="快切面板"
         className="w-full max-w-[560px] overflow-hidden rounded-[14px] border border-[color:var(--rule)] bg-[color:var(--paper)] text-[color:var(--ink)] shadow-[0_18px_48px_var(--scrim)]"
-        onClick={event => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
         <div className="border-b border-[color:var(--rule)] px-4 py-3">
           <input
             ref={inputRef}
             value={query}
-            onChange={event => {
+            onChange={(event) => {
               setQuery(event.target.value);
               setActiveIndex(0);
             }}
-            placeholder="输入命令或搜索对话…"
+            onCompositionStart={() => { isComposingRef.current = true; }}
+            onCompositionEnd={() => { isComposingRef.current = false; }}
+            placeholder="输入命令、拼音或搜索对话…"
             aria-label="搜索命令"
             className="w-full bg-transparent text-fs-15 text-[color:var(--ink)] outline-none placeholder:text-[color:var(--ink2)]"
           />
         </div>
         <div role="listbox" aria-label="快切选项" className="max-h-[52vh] overflow-y-auto p-1.5">
-          {filtered.length === 0 ? (
+          {ranked.length === 0 ? (
             <p className="px-3 py-4 text-fs-12 text-[color:var(--ink2)]">没有匹配的命令</p>
-          ) : filtered.map((item, index) => {
+          ) : ranked.map((entry, index) => {
             const active = index === boundedIndex;
+            const prevKind = index > 0 ? ranked[index - 1]?.kind : null;
+            const showHintHeader = index === 0 && entry.kind === "hint" && !query.trim();
+            const showCmdHeader = prevKind === "hint" && entry.kind !== "hint" && !query.trim();
             return (
-              <button
-                key={item.key}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => executeItem(item)}
-                className={`flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[8px] px-3 py-2 text-left ${
-                  active
-                    ? "bg-[color:var(--hi)] text-[color:var(--ink)]"
-                    : "text-[color:var(--ink2)] hover:bg-[color:var(--hi)]"
-                }`}
-              >
-                <span className="block text-fs-15 text-[color:var(--ink)]">{item.label}</span>
-                <span className="block text-fs-12 text-[color:var(--ink2)]">{item.description}</span>
-              </button>
+              <div key={entry.key}>
+                {showHintHeader && (
+                  <p className="px-3 pb-1 pt-1.5 text-fs-11 text-[color:var(--ink2)]">情境下一步</p>
+                )}
+                {showCmdHeader && (
+                  <p className="mt-1 border-t border-[color:var(--rule)] px-3 pb-1 pt-2 text-fs-11 text-[color:var(--ink2)]">全部命令</p>
+                )}
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => executeItem(entry.key)}
+                  className={`flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[8px] px-3 py-2 text-left ${
+                    active
+                      ? "bg-[color:var(--hi)] text-[color:var(--ink)]"
+                      : "text-[color:var(--ink2)] hover:bg-[color:var(--hi)]"
+                  }`}
+                >
+                  <span className="block text-fs-15 text-[color:var(--ink)]">{entry.label}</span>
+                  <span className="block text-fs-12 text-[color:var(--ink2)]">{entry.description}</span>
+                </button>
+              </div>
             );
           })}
         </div>

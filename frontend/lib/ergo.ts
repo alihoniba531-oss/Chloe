@@ -75,6 +75,16 @@ export function clearDraft(
   }
 }
 
+export interface KeyEventNativeLike {
+  isComposing?: boolean;
+  keyCode?: number | string;
+  which?: number | string;
+  shiftKey?: boolean;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  repeat?: boolean;
+}
+
 export interface KeyEventLike {
   key: string;
   shiftKey?: boolean;
@@ -83,7 +93,22 @@ export interface KeyEventLike {
   altKey?: boolean;
   repeat?: boolean;
   isComposing?: boolean;
-  keyCode?: number;
+  keyCode?: number | string;
+  which?: number | string;
+  nativeEvent?: KeyEventNativeLike | null;
+}
+
+export interface ComposerEnterContext {
+  disabled?: boolean;
+  canSubmit?: boolean;
+  isSubmitting?: boolean;
+  isSending?: boolean;
+  requireModEnter?: boolean;
+}
+
+export interface ComposerEnterDecision {
+  action: "submit" | "newline" | "ignore";
+  reason: string;
 }
 
 export type ComposingState = boolean | { current: boolean } | null | undefined;
@@ -118,24 +143,66 @@ export function isImeEvent(e: KeyEventLike, isComposingRef: ComposingState): boo
   } else if (isComposingRef?.current === true) {
     return true;
   }
-  if (!e) return false;
+  if (!e || typeof e !== "object") return false;
   if (e.isComposing === true) return true;
-  return e.keyCode === 229;
+  if (Number(e.keyCode) === 229 || Number(e.which) === 229) return true;
+  const nativeEvent = e.nativeEvent;
+  if (nativeEvent && typeof nativeEvent === "object") {
+    if (nativeEvent.isComposing === true) return true;
+    if (Number(nativeEvent.keyCode) === 229 || Number(nativeEvent.which) === 229) return true;
+  }
+  return false;
+}
+
+export function resolveComposerEnter(
+  e: KeyEventLike,
+  isComposingRef: ComposingState,
+  context: ComposerEnterContext = {},
+): ComposerEnterDecision {
+  if (!e || e.key !== "Enter") {
+    return { action: "ignore", reason: "not_enter" };
+  }
+  if (isImeEvent(e, isComposingRef)) {
+    return { action: "ignore", reason: "ime" };
+  }
+  const ne = e.nativeEvent && typeof e.nativeEvent === "object" ? e.nativeEvent : null;
+  if (e.repeat === true || ne?.repeat === true) {
+    return { action: "ignore", reason: "repeat" };
+  }
+  if (e.shiftKey === true || ne?.shiftKey === true) {
+    return { action: "newline", reason: "shift_enter" };
+  }
+  const ctx = context && typeof context === "object" ? context : {};
+  if (
+    ctx.disabled === true ||
+    ctx.canSubmit === false ||
+    ctx.isSubmitting === true ||
+    ctx.isSending === true
+  ) {
+    return { action: "ignore", reason: "disabled" };
+  }
+  const hasMod =
+    e.metaKey === true ||
+    e.ctrlKey === true ||
+    ne?.metaKey === true ||
+    ne?.ctrlKey === true;
+  if (ctx.requireModEnter === true && !hasMod) {
+    return { action: "newline", reason: "require_mod_enter" };
+  }
+  return { action: "submit", reason: "enter" };
 }
 
 /**
- * 四个输入表面统一拦截 IME、Shift+Enter 与连按 repeat。
+ * 四个输入表面统一拦截 IME、Shift+Enter、连按 repeat 与禁用态。
  */
 export function shouldSubmitOnEnter(
   e: KeyEventLike,
   isComposingRef: ComposingState,
   _surface?: string,
+  context?: ComposerEnterContext,
 ): boolean {
   void _surface;
-  if (!e || e.key !== "Enter" || e.shiftKey) return false;
-  if (e.repeat) return false;
-  if (isImeEvent(e, isComposingRef)) return false;
-  return true;
+  return resolveComposerEnter(e, isComposingRef, context).action === "submit";
 }
 
 /**

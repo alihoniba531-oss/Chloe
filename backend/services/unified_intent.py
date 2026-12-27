@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from services import agent_intent_policy, tool_registry
+from services import agent_intent_policy, habit_memory, tool_registry
 from utils.city_name import normalize_city
 
 
@@ -74,6 +74,8 @@ def should_forbid_tools_unified(
             index = text.find(marker)
             if 0 <= index < last_act:
                 return True, "meta_comment"
+    if habit_memory.is_implicit_crisis(text):
+        return True, "crisis"
     sanitized = _TECH_ADJ_RE.sub(" ", text)
     return agent_intent_policy.should_forbid_tools(
         sanitized, history, mode=mode, crisis_level=crisis_level
@@ -250,12 +252,12 @@ def _extract_weather_city(text: str) -> str:
         return ""
     before = text[:match.start()]
     segment = re.split(r"[，,。！？!?；;：:\n]", before)[-1]
-    city = _clean_city_candidate(segment)
-    if city:
+    city = habit_memory.clean_city_strict(segment) or _clean_city_candidate(segment)
+    if city and habit_memory.validate_weather_city(city, text):
         return city
     for candidate in re.findall(r"(?:我在|我人在|人在|位于)\s*([\u4e00-\u9fff]{2,10})", text):
-        cleaned = _clean_city_candidate(candidate)
-        if cleaned:
+        cleaned = habit_memory.clean_city_strict(candidate) or _clean_city_candidate(candidate)
+        if cleaned and habit_memory.validate_weather_city(cleaned, text):
             return cleaned
     return ""
 
@@ -402,13 +404,17 @@ _READ_VERB_RE = re.compile(
 )
 _READ_WORD_RE = re.compile(r"朗读|阅读|打开|看看|看一下|瞅瞅|念|读|看")
 _DRAFT_NOVEL_RE = re.compile(
-    r"(?:建|新建|创建)(?:一?本|个|一部)?(?:新)?书(?!斋)"
-    r"|(?<!打)开(?:一?本|个|一部)?(?:书(?!斋|名|店)|小说)"
-    r"|(?:建|新建|创建)(?:一?本|一个|一部|个)?小说"
+    r"(?:建|新建|创建)(?:一?本|个|一部)?[\u4e00-\u9fff]{0,6}?(?:新)?书(?!斋|名|店)"
+    r"|(?<!打)开(?:一?本|个|一部)?[\u4e00-\u9fff]{0,6}?(?:书(?!斋|名|店)|小说|故事)"
+    r"|(?:建|新建|创建)(?:一?本|一个|一部|个)?[\u4e00-\u9fff]{0,6}?(?:小说|故事)"
     r"|建书|新书|新建书"
     r"|(?:小说|故事|书).{0,4}草稿|草稿.{0,4}(?:小说|故事|书)"
-    r"|写(?:一?本|一部|个|篇)?小说"
+    r"|写(?:一?本|一部|个|篇)?[\u4e00-\u9fff]{0,6}?(?:小说|故事)"
     r"|准备建书|小说草稿|草稿卡"
+)
+_DRAFT_NOVEL_NEG_RE = re.compile(
+    r"(?:不要|别再?|不想|没想|不再|不用)\s*(?:帮我|给我|替我)?(?:新建|创建|建|开|写)"
+    r"(?:一?[本部位篇个])?[\u4e00-\u9fff]{0,6}?(?:小说|新书|故事)"
 )
 
 _SONG_SECTION_LABELS = (
@@ -686,7 +692,7 @@ def plan_tool_chain(
                         title = ""
             add_step("start_film", {"book": title})
 
-        if _DRAFT_NOVEL_RE.search(text):
+        if _DRAFT_NOVEL_RE.search(text) and not _DRAFT_NOVEL_NEG_RE.search(text):
             add_step("draft_novel", {
                 "title": _extract_book_title(text),
                 "seed_idea": text[:1500],
