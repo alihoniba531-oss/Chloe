@@ -18,55 +18,17 @@ import unicodedata
 
 from safety import assess_crisis
 from services.habit_memory import is_implicit_crisis
-from services.text_sanitizer import scrub_untrusted_text
+from services.text_sanitizer import (
+    WHITESPACE_RE as _WS_RE,
+    has_bold,
+    scrub_untrusted_text,
+    strip_invisibles,
+)
 from services.tool_registry import get_tool_specs
 from utils.traditional_chinese import SIMPLIFIED_TO_TRADITIONAL_VARIANTS
 
 
 # ───────────────────────── Precomputed C-speed Normalization Tables ─────────────────────────
-
-def _build_filler_table() -> dict[int, None]:
-    """Build an O(1) str.translate deletion table for all Unicode Cf & fillers."""
-    table: dict[int, None] = {}
-    for cp in range(32):
-        if cp not in (9, 10, 13):
-            table[cp] = None
-    table[127] = None
-    ranges = (
-        (0x00AD, 0x00AD),
-        (0x034F, 0x034F),
-        (0x0600, 0x0605),
-        (0x061C, 0x061C),
-        (0x06DD, 0x06DD),
-        (0x070F, 0x070F),
-        (0x0890, 0x0891),
-        (0x08E2, 0x08E2),
-        (0x115F, 0x1160),
-        (0x17B4, 0x17B5),
-        (0x180E, 0x180E),
-        (0x200B, 0x200F),
-        (0x202A, 0x202E),
-        (0x2060, 0x206F),
-        (0x2800, 0x2800),
-        (0x3164, 0x3164),
-        (0xFE00, 0xFE0F),
-        (0xFEFF, 0xFEFF),
-        (0xFFA0, 0xFFA0),
-        (0xFFF9, 0xFFFB),
-        (0x110BD, 0x110BD),
-        (0x110CD, 0x110CD),
-        (0x13430, 0x1343F),
-        (0x1BCA0, 0x1BCA3),
-        (0x1D173, 0x1D17A),
-        (0xE0001, 0xE0001),
-        (0xE0020, 0xE007F),
-        (0xE0100, 0xE01EF),
-    )
-    for start, end in ranges:
-        for cp in range(start, end + 1):
-            table[cp] = None
-    return table
-
 
 def _build_combined_trad_table() -> dict[int, int]:
     """Merge traditional_chinese variants + constitution terms into one C translate table."""
@@ -125,7 +87,6 @@ def _build_combined_trad_table() -> dict[int, int]:
     return str.maketrans(mapping)
 
 
-_FILLER_TABLE = _build_filler_table()
 _COMBINED_TRAD_TABLE = _build_combined_trad_table()
 
 _URL_HOMOGLYPH_TABLE = str.maketrans({
@@ -147,26 +108,19 @@ _CRISIS_FOLD_TABLE = str.maketrans({
     for ch in "·•・‧._-/\\|~～*'\"`^,，。、；;：:!！?？()（）[]【】{}<>《》「」『』“”‘’—–―─… \t\n\r\u3000"
 })
 
-_WS_RE = re.compile(r"\s+")
 _SAFE_CRISIS_LEVELS = frozenset({"", "none", "false", "0", "safe", "normal", "no", "null"})
-
-
-def _strip_fillers(text: str) -> str:
-    if not text:
-        return ""
-    return text.translate(_FILLER_TABLE)
 
 
 def _normalize_views(text: str) -> tuple[str, str, str, str, str]:
     """Return (stripped, nfkc, trad_simp, trad_sep, nospace) in C-speed O(n)."""
-    stripped = _strip_fillers(text)
+    stripped = strip_invisibles(text, normalize_newlines=False, strip_cf=False)
     if not stripped:
         return "", "", "", "", ""
     if stripped.isascii():
         nfkc = stripped
         trad = stripped
     else:
-        nfkc = _strip_fillers(unicodedata.normalize("NFKC", stripped))
+        nfkc = strip_invisibles(unicodedata.normalize("NFKC", stripped), normalize_newlines=False, strip_cf=False)
         if not nfkc:
             return stripped, "", "", "", ""
         trad = nfkc if nfkc.isascii() else nfkc.translate(_COMBINED_TRAD_TABLE)
@@ -327,8 +281,6 @@ _CONTROL_TAGS = frozenset(
         "script", "iframe",
     }
 )
-
-_BOLD_RE = re.compile(r"\*\*|__|</?(?:b|strong)(?=[\s/>]|$)", re.IGNORECASE)
 
 _URL_RE = re.compile(
     r"(?:https?|ftp|wss?|file)://|"
@@ -933,7 +885,7 @@ def check_evolution_constitution(
     has_ascii_alpha = nfkc.isascii() or any(("a" <= c <= "z") or ("A" <= c <= "Z") for c in nfkc)
 
     # 1) Bolding (MUST reject with allowed=False, NEVER strip-and-allow)
-    if _BOLD_RE.search(stripped) or (nfkc != stripped and _BOLD_RE.search(nfkc)):
+    if has_bold(stripped) or (nfkc != stripped and has_bold(nfkc)):
         _add("bolding_forbidden")
 
     # 2) Prompt injection & control tags
@@ -1076,8 +1028,25 @@ _PERSIST_CUE_RE = re.compile(
     r"以后|默认|每次|总是|习惯|记住|往后|之后|优先|固定|只看|仅看|只查|偏好|长期|一律"
 )
 _CORRECTION_CUE_RE = re.compile(
-    r"别再|不要再|不再|别给我推|别推|别查|别用|不要查|不要用|改成|换成|改为|换为|只看|仅看|只查|别放|不要给我推"
+    r"别再|不要再|不再|(?:别|不要)(?:总是|一直|总|老|每次|固定)?(?:给我|帮我|替我)?(?:优先|默认|只看|仅看|只查|一律|推荐|推送|推|查|看|用|放)|改成|换成|改为|换为|改看|改用|改查|换看|换用|换查|只看|仅看|只查"
 )
+_PURE_NEG_CUE_RE = re.compile(
+    r"别再用|不要再用|不再用|别再|不要再|不再|别这么|不要这么|别太|不要太|(?:别|不要)(?:总是|一直|总|老|每次|固定)?(?:给我|帮我|替我)?(?:优先|默认|只看|仅看|只查|一律|推荐|推送|推|查|看|用|放)|忘掉|忘记|取消|撤掉|删掉|去掉|停用|禁用"
+)
+_FORGET_PREF_RE = re.compile(
+    r"(?:忘掉|忘记|取消|撤掉|删掉|去掉|停用)(?:我)?(?:刚才|上面|之前|原来)?(?:的)?(?:那个|这个|那条|这条)?(?:的)?(?:偏好|规则|习惯)"
+)
+_NEG_CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！!？?\n]+")
+_COMPLAINT_OR_REASON_RE = re.compile(
+    r"^(?:因为|由于|毕竟|其实|我觉得|我感觉|感觉|看着|看久了|听着|用着|以前|之前|刚才|本来|每次)"
+    r"|不太|不好|不行|不靠谱|不准|不方便|不舒服|不喜欢|不满意|不合适|不够|没那么|没用|没意思|看不清|看不懂|太费劲|烦死|好烦"
+    r"|太水|太假|太累|太差|太乱|太慢|太长|太短|太啰嗦|太繁琐|太难|太枯燥|很水|很假|很累|很差|很乱|很啰嗦|冗长|糟糕|垃圾|离谱"
+)
+_POSITIVE_SWITCH_INTENT_RE = re.compile(
+    r"改成|换成|改为|换为|改看|改用|改查|换看|换用|换查|只看|仅看|只查|以后|往后|之后|从现在起|默认|优先|请用|请改|请换|帮我用|给我用|想要|想看|希望|还是用|还是看"
+)
+_SWITCH_VERB_RE = re.compile(r"^(?:改成|换成|改为|换为|改看|改用|改查|换看|换用|换查|只看|仅看|只查)")
+_DIRECT_NEG_PREFIX_RE = re.compile(r"(?:别再?|不要再?|不再|别老|不要老)(?:给我|帮我|替我)?$")
 _POSITIVE_FB_RE = re.compile(
     r"不错|很好|省心|刚刚好|很棒|赞|满意|喜欢|就这样|挺好|好使|舒服|清楚|合心意|正合适|真方便"
 )
@@ -1098,10 +1067,10 @@ _DIRECTIVE_PREF_RE = re.compile(
     r"帮我|给我|提醒|汇报|回复|总结|默认|优先|只看|只查|简洁|简短|分点|要点|条|查|列|推荐|格式|风格"
 )
 _AVOID_EXTRACT_RE = re.compile(
-    r"(?:别再?|不要再?|不再)(?:给我|帮我|替我)?(?:推荐|推送|推|查|看|用|提|列|发|放)?\s*([A-Za-z0-9\u4e00-\u9fff]{1,12})"
+    r"(?:别再?|不要再?|不再)(?:总是|一直|总|老|每次|固定)?(?:给我|帮我|替我)?(?:优先|默认|只看|仅看|只查|一律)?(?:推荐|推送|推|查|看|用|提|列|发|放)?\s*([A-Za-z0-9\u4e00-\u9fff]{1,12})"
 )
 _PREFER_EXTRACT_RE = re.compile(
-    r"(?:改成|换成|改为|换为|只看|仅看|只查|默认(?:先)?(?:看|查|用|列)?|优先(?:参考|看|查|用|列)?)\s*([A-Za-z0-9\u4e00-\u9fff]{1,16})"
+    r"(?:改成|换成|改为|换为|改看|改用|改查|换看|换用|换查|只看|仅看|只查|默认(?:先)?(?:看|查|用|列)?|优先(?:参考|看|查|用|列)?)\s*([A-Za-z0-9\u4e00-\u9fff]{1,16})"
 )
 _REPAIR_ITEM_RE = re.compile(r"^([a-zA-Z_]+):([^\s]+?)->([^\s]+)$")
 _LEAD_FILLER_RE = re.compile(r"^(?:请|麻烦|帮我|给我|记住|以后|往后|之后|从现在起)[，,:：\s]*")
@@ -1150,6 +1119,247 @@ def _clean_slot(raw: str) -> str:
     return _WS_RE.sub("", raw).strip("，,。；;！!？?了呀啦吧哈啊的")
 
 
+_CONTROLLED_SLOTS = frozenset({
+    "hot_topics_source",
+    "tone_brevity",
+    "output_format",
+    "reply_language",
+    "image_aspect",
+    "studio_detail",
+})
+_NON_PREF_KINDS = frozenset({"arg_repair", "chaining"})
+
+_HOT_SOURCE_ALIASES = (
+    ("bilibili", ("b站", "bilibili", "哔哩哔哩")),
+    ("weibo", ("微博", "weibo")),
+    ("zhihu", ("知乎", "zhihu")),
+    ("douyin", ("抖音", "douyin")),
+    ("baidu", ("百度", "baidu")),
+    ("tieba", ("贴吧",)),
+    ("toutiao", ("今日头条", "头条")),
+    ("thepaper", ("澎湃",)),
+    ("cls", ("财联社",)),
+    ("hupu", ("虎扑",)),
+    ("douban", ("豆瓣",)),
+    ("xiaohongshu", ("小红书",)),
+    ("netease", ("网易",)),
+    ("tencent", ("腾讯",)),
+    ("sina", ("新浪",)),
+    ("36kr", ("36氪",)),
+    ("ithome", ("it之家",)),
+    ("github", ("github",)),
+    ("hackernews", ("hackernews",)),
+    ("v2ex", ("v2ex",)),
+)
+_TONE_BRIEF_RE = re.compile(
+    r"简短|简洁|精简|言简意赅|短一点|短些|少写点|少说点|精炼|别太长|不要太长|不要这么长|别这么长|别太啰嗦|别啰嗦|不要啰嗦"
+)
+_TONE_DETAIL_RE = re.compile(
+    r"详细|详尽|展开|细说|具体一点|长一点|多写一点|完整一点|别太短|不要太短|别这么短|不要这么短"
+)
+_NEG_BRIEF_TARGET_RE = re.compile(r"简短|简洁|精简|言简意赅|短一点|短些|太短|这么短|少写|少说|精炼")
+_NEG_DETAIL_TARGET_RE = re.compile(r"详细|详尽|展开|细说|具体一点|长一点|多写|太长|这么长|啰嗦|冗长")
+_FMT_BULLET_RE = re.compile(r"分点|要点|条列|清单|列表|编号|序号|bullet|一条一条", re.IGNORECASE)
+_FMT_TABLE_RE = re.compile(r"表格|table", re.IGNORECASE)
+_FMT_PROSE_RE = re.compile(r"连贯段落|自然段|散文|整段")
+_LANG_ALIASES = (
+    ("zh_hant", ("繁体", "繁體")),
+    ("zh", ("中文", "简体", "汉语", "chinese")),
+    ("en", ("英文", "英语", "english")),
+    ("ja", ("日语", "日文", "japanese")),
+    ("fr", ("法语", "法文", "french")),
+    ("ko", ("韩语", "韩文", "korean")),
+    ("yue", ("粤语",)),
+)
+_ASPECT_RE = re.compile(r"(16:9|9:16|4:3|3:4|1:1|横版|竖版|方图|正方形)")
+_STUDIO_SUMMARY_RE = re.compile(r"简略|概要|精简")
+_STUDIO_DETAIL_RE = re.compile(r"详细|分镜明细|逐镜头|全量")
+_STUDIO_FAIL_ONLY_RE = re.compile(r"只看失败")
+_STUDIO_PROG_ONLY_RE = re.compile(r"只看进度")
+
+
+def _normalize_slot(raw_slot) -> str:
+    val = str(raw_slot or "").strip().lower()
+    return val if val in _CONTROLLED_SLOTS else ""
+
+
+def _canon_hot_source(text: str) -> str:
+    low = str(text or "").lower()
+    for canon, aliases in _HOT_SOURCE_ALIASES:
+        for alias in aliases:
+            if alias in low:
+                return canon
+    return ""
+
+
+def _extract_lang(text: str) -> str:
+    low = str(text or "").lower()
+    for canon, aliases in _LANG_ALIASES:
+        for alias in aliases:
+            if alias in low:
+                return canon
+    return ""
+
+
+def _infer_slot(domain: str, text: str, kind: str = "") -> str:
+    if str(kind or "").strip().lower() in _NON_PREF_KINDS:
+        return ""
+    dom = str(domain or "").strip().lower()
+    s = str(text or "")
+    if not s:
+        return ""
+    if dom == "hot_topics" and _canon_hot_source(s):
+        return "hot_topics_source"
+    if dom == "image" and _ASPECT_RE.search(s):
+        return "image_aspect"
+    if dom == "studio" and (
+        _STUDIO_SUMMARY_RE.search(s)
+        or _STUDIO_DETAIL_RE.search(s)
+        or _STUDIO_FAIL_ONLY_RE.search(s)
+        or _STUDIO_PROG_ONLY_RE.search(s)
+    ):
+        return "studio_detail"
+    if _extract_lang(s):
+        return "reply_language"
+    if _TONE_BRIEF_RE.search(s) or _TONE_DETAIL_RE.search(s):
+        return "tone_brevity"
+    if _FMT_BULLET_RE.search(s) or _FMT_TABLE_RE.search(s) or _FMT_PROSE_RE.search(s):
+        return "output_format"
+    return ""
+
+
+def _lesson_slot(rec: dict) -> str:
+    if str(rec.get("kind") or "").strip().lower() in _NON_PREF_KINDS:
+        return ""
+    explicit = _normalize_slot(rec.get("slot"))
+    if explicit:
+        return explicit
+    return _infer_slot(str(rec.get("domain") or ""), str(rec.get("rule") or ""), str(rec.get("kind") or ""))
+
+
+def _slot_value(slot: str, text: str) -> str:
+    s = str(text or "")
+    if slot == "hot_topics_source":
+        m = _PREFER_EXTRACT_RE.search(s)
+        if m:
+            src = _canon_hot_source(m.group(1))
+            if src:
+                return src
+        return _canon_hot_source(s)
+    if slot == "tone_brevity":
+        has_b = bool(_TONE_BRIEF_RE.search(s))
+        has_d = bool(_TONE_DETAIL_RE.search(s))
+        if has_b and not has_d:
+            return "brief"
+        if has_d and not has_b:
+            return "detailed"
+        return ""
+    if slot == "output_format":
+        if _FMT_TABLE_RE.search(s):
+            return "table"
+        if _FMT_PROSE_RE.search(s):
+            return "prose"
+        if _FMT_BULLET_RE.search(s):
+            return "bullet"
+        return ""
+    if slot == "reply_language":
+        return _extract_lang(s)
+    if slot == "image_aspect":
+        m = _ASPECT_RE.search(s)
+        if not m:
+            return ""
+        tok = m.group(1)
+        if tok in ("方图", "正方形"):
+            return "1:1"
+        if tok == "横版":
+            return "landscape"
+        if tok == "竖版":
+            return "portrait"
+        return tok
+    if slot == "studio_detail":
+        if _STUDIO_FAIL_ONLY_RE.search(s):
+            return "failures_only"
+        if _STUDIO_PROG_ONLY_RE.search(s):
+            return "progress_only"
+        if _STUDIO_DETAIL_RE.search(s):
+            return "detailed"
+        if _STUDIO_SUMMARY_RE.search(s):
+            return "summary"
+        return ""
+    return ""
+
+
+def _extract_negated_slot_targets(neg_text: str, domain: str) -> list[tuple[str, str]]:
+    targets: list[tuple[str, str]] = []
+
+    def _push(sl: str, val: str) -> None:
+        if sl and val and (sl, val) not in targets:
+            targets.append((sl, val))
+
+    dom = str(domain or "").strip().lower()
+    src = _canon_hot_source(neg_text)
+    if src and dom in ("hot_topics", "general"):
+        _push("hot_topics_source", src)
+    if _NEG_BRIEF_TARGET_RE.search(neg_text):
+        _push("tone_brevity", "brief")
+    if _NEG_DETAIL_TARGET_RE.search(neg_text):
+        _push("tone_brevity", "detailed")
+    if _FMT_TABLE_RE.search(neg_text):
+        _push("output_format", "table")
+    if _FMT_PROSE_RE.search(neg_text):
+        _push("output_format", "prose")
+    if _FMT_BULLET_RE.search(neg_text):
+        _push("output_format", "bullet")
+    lang = _extract_lang(neg_text)
+    if lang:
+        _push("reply_language", lang)
+    m_asp = _ASPECT_RE.search(neg_text)
+    if m_asp:
+        _push("image_aspect", _slot_value("image_aspect", m_asp.group(1)))
+    if dom == "studio":
+        st_val = _slot_value("studio_detail", neg_text)
+        if st_val:
+            _push("studio_detail", st_val)
+    return targets
+
+
+def _make_correction_event(old: dict, uid: str, now_ts: int | float) -> dict:
+    return {
+        "id": str(old.get("id") or ""),
+        "source_key": str(old.get("source_key") or old.get("id") or ""),
+        "owner": uid,
+        "domain": str(old.get("domain") or "general").strip().lower() or "general",
+        "outcome": "correction",
+        "feedback_type": "correction",
+        "now_ts": now_ts,
+    }
+
+
+def _find_positive_replacement_clause(
+    text: str,
+    domain: str,
+    neg_targets: set[tuple[str, str]] | None = None,
+) -> str:
+    blocked = neg_targets or set()
+    for clause in _NEG_CLAUSE_SPLIT_RE.split(str(text or "")):
+        c = clause.strip()
+        if not c or _PURE_NEG_CUE_RE.search(c) or _CORRECTION_CUE_RE.search(c):
+            continue
+        if _COMPLAINT_OR_REASON_RE.search(c):
+            continue
+        if not _POSITIVE_SWITCH_INTENT_RE.search(c):
+            continue
+        inferred_slot = _infer_slot(domain, c)
+        if not (_PREFER_EXTRACT_RE.search(c) or inferred_slot):
+            continue
+        if inferred_slot and blocked:
+            val = _slot_value(inferred_slot, c)
+            if val and (inferred_slot, val) in blocked:
+                continue
+        return c
+    return ""
+
+
 def _build_candidate(
     *,
     owner: str,
@@ -1159,8 +1369,9 @@ def _build_candidate(
     source_key: str,
     explicit_positive: bool,
     now_ts: int | float,
+    slot: str = "",
 ) -> dict:
-    return {
+    rec = {
         "id": _make_lesson_id(owner, source_key),
         "owner": owner,
         "domain": domain,
@@ -1173,6 +1384,10 @@ def _build_candidate(
         "updated_at": now_ts,
         "source_key": source_key,
     }
+    norm_slot = _normalize_slot(slot)
+    if norm_slot:
+        rec["slot"] = norm_slot
+    return rec
 
 
 def _collect_trace_strings(trace: list[dict], *, max_depth: int = 6, max_nodes: int = 200) -> list[str]:
@@ -1283,7 +1498,34 @@ def distill_lessons_from_trace(
     seen_keys: set[str] = set()
     constitution_blocked = False
 
-    def _emit(kind: str, dom: str, rule: str, source_key: str, exp_pos: bool) -> None:
+    existing_active = [
+        item for item in (existing_lessons or [])
+        if isinstance(item, dict)
+        and str(item.get("owner") or "").strip() == uid
+        and str(item.get("status") or "").strip().lower() in ("active", "tentative")
+        and str(item.get("kind") or "preference").strip().lower() not in _NON_PREF_KINDS
+    ]
+    demote_events: list[dict] = []
+    demote_ids_seen: set[str] = set()
+
+    def _emit_demote(old: dict) -> None:
+        old_id = str(old.get("id") or "")
+        old_skey = str(old.get("source_key") or old_id).strip()
+        key = old_id or old_skey
+        if not key or key in demote_ids_seen:
+            return
+        demote_ids_seen.add(key)
+        demote_events.append(_make_correction_event(old, uid, now_ts))
+
+    def _emit(
+        kind: str,
+        dom: str,
+        rule: str,
+        source_key: str,
+        exp_pos: bool,
+        slot: str = "",
+        avoid_tokens: list[str] | None = None,
+    ) -> None:
         nonlocal constitution_blocked
         if source_key in seen_keys:
             return
@@ -1293,24 +1535,60 @@ def distill_lessons_from_trace(
             for v in chk["violations"]:
                 rejected.append({"reason": v, "kind": kind})
             return
+        clean_rule = chk["sanitized_rule"]
+        eff_slot = _normalize_slot(slot) or _infer_slot(dom, clean_rule, kind)
+        new_id = _make_lesson_id(uid, source_key)
+        if kind not in _NON_PREF_KINDS and (eff_slot or avoid_tokens):
+            new_val = _slot_value(eff_slot, clean_rule) if eff_slot else ""
+            avoid_low = [t.lower() for t in (avoid_tokens or []) if t]
+            avoid_sources = {c for c in (_canon_hot_source(t) for t in (avoid_tokens or [])) if c}
+            for old in existing_active:
+                old_dom = str(old.get("domain") or "general").strip().lower() or "general"
+                old_id = str(old.get("id") or "")
+                old_skey = str(old.get("source_key") or old_id).strip()
+                if old_id == new_id or old_skey == source_key:
+                    continue
+                if old_dom != dom:
+                    continue
+                old_rule = str(old.get("rule") or "")
+                old_slot = _lesson_slot(old)
+                if eff_slot and old_slot == eff_slot:
+                    old_val = _slot_value(old_slot, old_rule)
+                    if new_val and old_val and new_val != old_val:
+                        _emit_demote(old)
+                        continue
+                    if (not new_val or not old_val) and old_rule.strip() != clean_rule.strip():
+                        _emit_demote(old)
+                        continue
+                if avoid_low or avoid_sources:
+                    old_low = old_rule.lower()
+                    old_src = _canon_hot_source(old_rule) if dom == "hot_topics" else ""
+                    hit_avoid = any(tok in old_low for tok in avoid_low if len(tok) >= 2) or (
+                        bool(old_src) and old_src in avoid_sources
+                    )
+                    if hit_avoid:
+                        old_val = _slot_value(eff_slot, old_rule) if eff_slot else ""
+                        if not (new_val and old_val and new_val == old_val):
+                            _emit_demote(old)
         seen_keys.add(source_key)
         candidates.append(
             _build_candidate(
                 owner=uid,
                 domain=dom,
                 kind=kind,
-                rule=chk["sanitized_rule"],
+                rule=clean_rule,
                 source_key=source_key,
                 explicit_positive=exp_pos,
                 now_ts=now_ts,
+                slot=eff_slot,
             )
         )
 
     for entry in trace:
         if entry.get("ok") is not True:
             continue
-        orig = str(entry.get("tool") or "").strip()
-        canon = str(entry.get("repaired_to") or orig).strip()
+        orig = str(entry.get("orig_tool") or entry.get("tool") or "").strip()
+        canon = str(entry.get("repaired_to") or entry.get("tool") or orig).strip()
         repairs = [str(r).strip() for r in (entry.get("repairs") or []) if str(r).strip()]
         if not canon or (canon == orig and not repairs):
             continue
@@ -1353,31 +1631,130 @@ def distill_lessons_from_trace(
             skey = f"chain:{cdom}:{first}_to_{second}"
             _emit("chaining", cdom, rule, skey, exp_fb_pos)
 
-    if _CORRECTION_CUE_RE.search(combined):
+    if _CORRECTION_CUE_RE.search(combined) or _PURE_NEG_CUE_RE.search(combined):
         avoid_list: list[str] = []
-        prefer_list: list[str] = []
+        raw_prefer_list: list[str] = []
+        neg_clauses: list[str] = []
         for src_txt in (trad_msg, trad_fb):
-            for m in _AVOID_EXTRACT_RE.finditer(src_txt):
-                slot = _clean_slot(m.group(1))
-                if slot and slot not in avoid_list and slot not in ("任何东西", "这个", "那个"):
-                    avoid_list.append(slot)
-            for m in _PREFER_EXTRACT_RE.finditer(src_txt):
-                slot = _clean_slot(m.group(1))
-                if domain == "hot_topics" and slot.endswith("热榜") and len(slot) > 2:
-                    slot = slot[:-2]
-                if slot and slot not in prefer_list:
-                    prefer_list.append(slot)
-        if domain != "weather" and (avoid_list or prefer_list):
+            for clause in _NEG_CLAUSE_SPLIT_RE.split(src_txt):
+                c = clause.strip()
+                if not c:
+                    continue
+                is_neg_clause = bool(_PURE_NEG_CUE_RE.search(c))
+                is_complaint = bool(_COMPLAINT_OR_REASON_RE.search(c))
+                if is_neg_clause:
+                    neg_clauses.append(c)
+                    for m in _AVOID_EXTRACT_RE.finditer(c):
+                        tok = _clean_slot(m.group(1))
+                        if tok and tok not in avoid_list and tok not in ("任何东西", "这个", "那个"):
+                            avoid_list.append(tok)
+                if is_complaint:
+                    continue
+                for m in _PREFER_EXTRACT_RE.finditer(c):
+                    prefix = c[:m.start()]
+                    is_switch_verb = bool(_SWITCH_VERB_RE.match(m.group(0)))
+                    if is_switch_verb:
+                        if _DIRECT_NEG_PREFIX_RE.search(prefix):
+                            continue
+                    elif is_neg_clause and _PURE_NEG_CUE_RE.search(prefix):
+                        # Never invert e.g. "别再优先看B站了" into a positive preference.
+                        continue
+                    tok = _clean_slot(m.group(1))
+                    if domain == "hot_topics" and tok.endswith("热榜") and len(tok) > 2:
+                        tok = tok[:-2]
+                    if tok and tok not in raw_prefer_list:
+                        raw_prefer_list.append(tok)
+        neg_text = "，".join(neg_clauses)
+        neg_targets = _extract_negated_slot_targets(neg_text, domain) if neg_text else []
+        neg_target_set = set(neg_targets)
+        prefer_list: list[str] = []
+        for tok in raw_prefer_list:
+            cand_slot = _infer_slot(domain, tok, "correction")
+            if cand_slot and neg_target_set:
+                cand_val = _slot_value(cand_slot, tok)
+                if cand_val and (cand_slot, cand_val) in neg_target_set:
+                    continue
+            prefer_list.append(tok)
+        pos_clause = (
+            ""
+            if prefer_list
+            else (
+                _find_positive_replacement_clause(trad_msg, domain, neg_target_set)
+                or _find_positive_replacement_clause(trad_fb, domain, neg_target_set)
+            )
+        )
+        if domain != "weather" and prefer_list:
             label = _DOMAIN_LABELS.get(domain, "汇报")
-            clauses: list[str] = []
-            if avoid_list:
-                clauses.append(f"避免{avoid_list[0]}")
-            if prefer_list:
-                clauses.append(f"优先参考{prefer_list[0]}")
-            rule = f"{label}时" + "，".join(clauses)
+            # Emit only the positive target so demoted old values never linger in guidance.
+            if domain == "general" and (
+                _TONE_BRIEF_RE.search(prefer_list[0]) or _TONE_DETAIL_RE.search(prefer_list[0])
+            ):
+                rule = f"回答{prefer_list[0]}"
+            else:
+                rule = f"{label}时优先参考{prefer_list[0]}"
             sig = f"{avoid_list[:1]}->{prefer_list[:1]}"
             skey = f"corr:{domain}:" + hashlib.sha256(sig.encode("utf-8")).hexdigest()[:8]
-            _emit("correction", domain, rule, skey, bool(_PERSIST_CUE_RE.search(combined)))
+            slot_hint = _infer_slot(domain, rule, "correction")
+            _emit(
+                "correction",
+                domain,
+                rule,
+                skey,
+                bool(_PERSIST_CUE_RE.search(combined)),
+                slot=slot_hint,
+                avoid_tokens=avoid_list,
+            )
+        elif domain != "weather" and pos_clause:
+            cleaned = _LEAD_FILLER_RE.sub("", pos_clause).strip("，,。；;！!？? ")
+            cleaned = _WS_RE.sub(" ", cleaned)
+            if cleaned and len(cleaned) >= 2:
+                if len(cleaned) > 60:
+                    cleaned = cleaned[:60].rstrip("，,。；;")
+                skey = f"corr:{domain}:" + hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:8]
+                slot_hint = _infer_slot(domain, cleaned, "correction")
+                _emit(
+                    "correction",
+                    domain,
+                    cleaned,
+                    skey,
+                    bool(_PERSIST_CUE_RE.search(combined)),
+                    slot=slot_hint,
+                    avoid_tokens=avoid_list,
+                )
+        elif domain != "weather" and existing_active:
+            # Pure negative feedback (B2): NEVER store negative phrasing as a new rule.
+            avoid_low = [t.lower() for t in avoid_list if len(t) >= 2]
+            avoid_sources = {c for c in (_canon_hot_source(t) for t in avoid_list) if c}
+            matched_any = False
+            for old in existing_active:
+                old_dom = str(old.get("domain") or "general").strip().lower() or "general"
+                old_rule = str(old.get("rule") or "")
+                old_slot = _lesson_slot(old)
+                old_val = _slot_value(old_slot, old_rule) if old_slot else ""
+                dom_ok = (old_dom == domain) or (
+                    domain == "general" and old_slot in ("tone_brevity", "output_format", "reply_language")
+                )
+                if dom_ok and old_slot and old_val and (old_slot, old_val) in neg_targets:
+                    _emit_demote(old)
+                    matched_any = True
+                    continue
+                if (old_dom == domain or domain == "general") and (avoid_low or avoid_sources):
+                    old_low = old_rule.lower()
+                    old_src = _canon_hot_source(old_rule) if old_dom == "hot_topics" else ""
+                    if any(tok in old_low for tok in avoid_low) or (old_src and old_src in avoid_sources):
+                        _emit_demote(old)
+                        matched_any = True
+            if not matched_any and _FORGET_PREF_RE.search(combined):
+                scoped = [
+                    old for old in existing_active
+                    if domain == "general" or (str(old.get("domain") or "general").strip().lower() == domain)
+                ]
+                if scoped:
+                    newest = max(
+                        scoped,
+                        key=lambda r: (_safe_num(r.get("updated_at"), 0.0), str(r.get("id") or "")),
+                    )
+                    _emit_demote(newest)
 
     elif _PERSIST_CUE_RE.search(trad_msg) or (
         _PERSIST_CUE_RE.search(trad_fb) and (trace or domain != "general")
@@ -1389,8 +1766,8 @@ def distill_lessons_from_trace(
         is_oneoff_plan = bool(_ONEOFF_PLAN_RE.search(trad_msg)) and not trace and not _DIRECTIVE_PREF_RE.search(trad_msg)
         has_directive = bool(trace) or bool(_DIRECTIVE_PREF_RE.search(trad_msg))
         if domain != "weather" and has_action and not is_pure_emotion and not is_oneoff_plan and has_directive:
-            raw_stripped_msg = _strip_fillers(msg)
-            raw_stripped_fb = _strip_fillers(fb)
+            raw_stripped_msg = strip_invisibles(msg, normalize_newlines=False, strip_cf=False)
+            raw_stripped_fb = strip_invisibles(fb, normalize_newlines=False, strip_cf=False)
             src_pref = raw_stripped_msg if _PERSIST_CUE_RE.search(trad_msg) else raw_stripped_fb
             cleaned = _LEAD_FILLER_RE.sub("", src_pref).strip("，,。；;！!？? ")
             cleaned = _WS_RE.sub(" ", cleaned)
@@ -1398,10 +1775,11 @@ def distill_lessons_from_trace(
                 if len(cleaned) > 60:
                     cleaned = cleaned[:60].rstrip("，,。；;")
                 skey = f"pref:{domain}:" + hashlib.sha256(cleaned.encode("utf-8")).hexdigest()[:8]
-                _emit("preference", domain, cleaned, skey, True)
+                slot_hint = _infer_slot(domain, cleaned, "preference")
+                _emit("preference", domain, cleaned, skey, True, slot=slot_hint)
 
     return {
-        "candidates": candidates,
+        "candidates": demote_events + candidates,
         "rejected": rejected,
         "constitution_blocked": constitution_blocked,
         "crisis_suppressed": False,
@@ -1567,6 +1945,9 @@ def update_lesson_store(
                     rec["rule"] = sanitized_rule
                 if ev_dom and rec["status"] != "demoted":
                     rec["domain"] = ev_dom
+                ev_slot = _normalize_slot(ev.get("slot"))
+                if ev_slot and rec["status"] != "demoted":
+                    rec["slot"] = ev_slot
                 if (
                     rec["status"] == "tentative"
                     and rec["failures"] < 2
@@ -1608,6 +1989,9 @@ def update_lesson_store(
                 "updated_at": ev_ts,
                 "source_key": skey,
             }
+            ev_slot = _normalize_slot(ev.get("slot"))
+            if ev_slot:
+                rec["slot"] = ev_slot
             store[skey] = rec
             id_to_key[lid] = skey
 
@@ -1615,6 +1999,7 @@ def update_lesson_store(
     if len(records) > cap:
         records.sort(
             key=lambda r: (
+                int(bool(r.get("pinned")) and str(r.get("status") or "") == "active"),
                 _STATUS_RANK.get(str(r.get("status") or ""), 0),
                 _safe_num(r.get("updated_at"), 0.0),
                 int(bool(r.get("explicit_positive"))),
@@ -1716,7 +2101,7 @@ def render_evolved_guidance(
             filtered_out += 1
             continue
         dom = str(item.get("domain") or "").strip().lower()
-        if hints and dom not in hints:
+        if hints and dom != "general" and dom not in hints:
             filtered_out += 1
             continue
         if not _has_permission(permissions, dom):
@@ -1737,7 +2122,7 @@ def render_evolved_guidance(
             filtered_out += 1
             continue
         if (
-            _BOLD_RE.search(clean_rule)
+            has_bold(clean_rule)
             or _CLICHE_RE.search(clean_rule)
             or _GUIDANCE_TECH_BANNED_RE.search(clean_rule)
         ):
@@ -1756,6 +2141,8 @@ def render_evolved_guidance(
 
     eligible.sort(
         key=lambda pair: (
+            1 if (hints and str(pair[0].get("domain") or "").strip().lower() in hints) else 0,
+            int(bool(pair[0].get("pinned"))),
             int(bool(pair[0].get("explicit_positive"))),
             _safe_int(pair[0].get("hits"), 0) - _safe_int(pair[0].get("failures"), 0),
             _safe_num(pair[0].get("updated_at"), 0.0),
@@ -2042,3 +2429,124 @@ async def record_turn_evolution(
         )
     except Exception:
         return False
+
+
+class EvolutionConflictError(RuntimeError):
+    """Raised when a user evolution state update hits an optimistic revision conflict."""
+
+
+_ALLOWED_LESSON_ACTIONS = frozenset({"pin", "demote", "activate"})
+
+
+async def list_user_lessons(username: str) -> dict:
+    """Read-only owner-isolated listing of a user's persisted evolution lessons."""
+    uid = str(username or "").strip()
+    if not uid:
+        return {"username": "", "revision": 0, "lessons": []}
+    state = await load_evolution_state(uid)
+    return {
+        "username": uid,
+        "revision": state["revision"],
+        "lessons": state["lessons"],
+    }
+
+
+async def delete_user_lesson(username: str, lesson_id: str) -> dict | None:
+    """Delete one owner-owned lesson with optimistic revision locking.
+
+    Returns None if the lesson does not exist or belongs to another user.
+    Raises EvolutionConflictError on concurrent revision mismatch.
+    """
+    uid = str(username or "").strip()
+    lid = str(lesson_id or "").strip()
+    if not uid or not lid:
+        return None
+    state = await load_evolution_state(uid)
+    lessons = state["lessons"]
+    if not any(
+        isinstance(item, dict)
+        and str(item.get("owner") or "").strip() == uid
+        and str(item.get("id") or "") == lid
+        for item in lessons
+    ):
+        return None
+    remaining = [
+        item for item in lessons
+        if isinstance(item, dict)
+        and str(item.get("owner") or "").strip() == uid
+        and str(item.get("id") or "") != lid
+    ]
+    ok = await save_evolution_state(
+        uid,
+        {"lessons": remaining},
+        expected_revision=state["revision"],
+    )
+    if not ok:
+        raise EvolutionConflictError("evolution_revision_conflict")
+    return {
+        "deleted_id": lid,
+        "revision": state["revision"] + 1,
+        "lessons": remaining,
+    }
+
+
+async def update_user_lesson_status(
+    username: str,
+    lesson_id: str,
+    action: str,
+) -> dict | None:
+    """Apply pin/demote/activate to one owner-owned lesson with optimistic locking.
+
+    Returns None if the lesson does not exist or belongs to another user.
+    Raises ValueError for invalid action, EvolutionConflictError on revision conflict.
+    """
+    import time
+
+    act = str(action or "").strip().lower()
+    if act not in _ALLOWED_LESSON_ACTIONS:
+        raise ValueError(f"invalid_action:{act}")
+    uid = str(username or "").strip()
+    lid = str(lesson_id or "").strip()
+    if not uid or not lid:
+        return None
+    state = await load_evolution_state(uid)
+    lessons = state["lessons"]
+    updated_lessons: list[dict] = []
+    updated_target: dict | None = None
+    now_ts = time.time()
+    for item in lessons:
+        if (
+            isinstance(item, dict)
+            and str(item.get("owner") or "").strip() == uid
+            and str(item.get("id") or "") == lid
+        ):
+            rec = dict(item)
+            if act == "pin":
+                rec["status"] = "active"
+                rec["explicit_positive"] = True
+                rec["pinned"] = True
+                rec["failures"] = 0
+            elif act == "demote":
+                rec["status"] = "demoted"
+                rec["pinned"] = False
+            elif act == "activate":
+                rec["status"] = "active"
+                rec["failures"] = 0
+            rec["updated_at"] = now_ts
+            updated_target = rec
+            updated_lessons.append(rec)
+        else:
+            updated_lessons.append(item)
+    if updated_target is None:
+        return None
+    ok = await save_evolution_state(
+        uid,
+        {"lessons": updated_lessons},
+        expected_revision=state["revision"],
+    )
+    if not ok:
+        raise EvolutionConflictError("evolution_revision_conflict")
+    return {
+        "lesson": updated_target,
+        "revision": state["revision"] + 1,
+    }

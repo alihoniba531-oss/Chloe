@@ -11,6 +11,11 @@ import unicodedata
 
 import safety
 from services import text_sanitizer
+from services.text_sanitizer import (
+    WHITESPACE_RE as _WHITESPACE_RE,
+    strip_bold as _strip_bold,
+    strip_invisibles as _strip_invisibles,
+)
 from utils.city_name import normalize_city
 from utils.traditional_chinese import normalize_traditional
 
@@ -23,44 +28,6 @@ def _crisis_active(crisis_level) -> bool:
 
 
 # ───────────────────────── 不可见字符预处理与零加粗 ─────────────────────────
-
-def _build_invisible_table() -> dict[int, None]:
-    table: dict[int, None] = {i: None for i in range(32) if i not in (9, 10, 11, 12, 13)}
-    table[127] = None
-    explicit = (
-        0x00AD,  # soft hyphen
-        0x034F,  # combining grapheme joiner
-        0x061C,  # arabic letter mark
-        0x115F,  # hangul choseong filler
-        0x1160,  # hangul jungseong filler
-        0x17B4,  # khmer vowel inherent aq
-        0x17B5,  # khmer vowel inherent aa
-        0x180E,  # mongolian vowel separator
-        0x2800,  # braille pattern blank
-        0x3164,  # hangul filler
-        0xFEFF,  # bom / zwnbsp
-        0xFFA0,  # halfwidth hangul filler
-    )
-    for cp in explicit:
-        table[cp] = None
-    for cp in range(0x200B, 0x2010):  # zwsp..rlm
-        table[cp] = None
-    for cp in range(0x202A, 0x202F):  # bidi embeddings/overrides
-        table[cp] = None
-    for cp in range(0x2060, 0x2070):  # word joiner & invisibles
-        table[cp] = None
-    for cp in range(0xFE00, 0xFE10):  # variation selectors
-        table[cp] = None
-    for cp in range(0xE0100, 0xE01F0):  # variation selectors supplement
-        table[cp] = None
-    return table
-
-
-_INVISIBLE_TABLE = _build_invisible_table()
-
-_BOLD_RE = re.compile(r"\*\*|__|[<＜]\s*/?\s*(?:b|strong)(?=\s|[/＞>])[^<＜>＞]*[>＞]", re.IGNORECASE)
-_UNCLOSED_BOLD_TAIL_RE = re.compile(r"[<＜]\s*/?\s*(?:b|strong)(?=\s|[/＞>]|$)[^<＜>＞]*$", re.IGNORECASE)
-_WHITESPACE_RE = re.compile(r"\s+")
 
 _RESIDUAL_TAG_RE = re.compile(
     r"(?:[<＜﹤]\s*/?\s*(?:system|untrusted|tool_data|tool_output|tool_result|"
@@ -87,22 +54,6 @@ _UNTRUSTED_BLOCK_RE = re.compile(
     r"(?:【\s*(?:/|数据结束|工具数据结束|未受信数据结束|不可信数据结束)[^】]*】|$)",
     re.IGNORECASE | re.DOTALL,
 )
-
-
-def _strip_invisibles(text: str) -> str:
-    if "\r" in text:
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-    for sep in ("\u2028", "\u2029", "\x0b", "\x0c"):
-        if sep in text:
-            text = text.replace(sep, "\n")
-    return text.translate(_INVISIBLE_TABLE)
-
-
-def _strip_bold(text: str) -> str:
-    if not text:
-        return ""
-    cleaned = _BOLD_RE.sub("", text)
-    return _UNCLOSED_BOLD_TAIL_RE.sub("", cleaned)
 
 
 def _strip_untrusted_blocks(text: str) -> str:
