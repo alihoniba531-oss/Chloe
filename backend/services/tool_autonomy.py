@@ -5,8 +5,6 @@ import json
 import math
 import os
 import re
-import unicodedata
-
 from safety import assess_crisis
 from services import (
     agent_intent_policy,
@@ -16,7 +14,14 @@ from services import (
     tool_registry,
     unified_intent,
 )
-from services.text_sanitizer import scrub_untrusted_text
+from services.text_sanitizer import (
+    WHITESPACE_RE,
+    has_bold,
+    scrub_untrusted_text,
+    strip_bold,
+    strip_control_blocks_linear,
+    strip_invisibles,
+)
 from utils.traditional_chinese import normalize_traditional
 
 
@@ -237,26 +242,6 @@ _CONTROL_TAGS = frozenset({
 })
 
 
-def _build_invisible_table() -> dict[int, None]:
-    table: dict[int, None] = {i: None for i in range(32) if i not in (9, 10)}
-    table[127] = None
-    for cp in (
-        0x00AD, 0x034F, 0x061C, 0x115F, 0x1160,
-        0x17B4, 0x17B5, 0x180E, 0x2800, 0x3164, 0xFEFF, 0xFFA0,
-    ):
-        table[cp] = None
-    for lo, hi in (
-        (0x200B, 0x2010),
-        (0x202A, 0x202F),
-        (0x2060, 0x2070),
-        (0xFE00, 0xFE10),
-        (0xE0100, 0xE01F0),
-    ):
-        for cp in range(lo, hi):
-            table[cp] = None
-    return table
-
-
 def _build_fw_fold_table() -> dict[int, str]:
     tbl: dict[int, str] = {
         0x00A0: " ", 0x1680: " ", 0x2007: " ", 0x202F: " ", 0x205F: " ", 0x3000: " ",
@@ -277,7 +262,6 @@ def _build_fw_fold_table() -> dict[int, str]:
     return tbl
 
 
-_INVISIBLE_TABLE = _build_invisible_table()
 _FW_FOLD_TABLE = _build_fw_fold_table()
 
 _EXTRA_TRAD_TABLE = str.maketrans({
@@ -296,15 +280,12 @@ _EXTRA_TRAD_TABLE = str.maketrans({
     "死": "死", "想": "想", "要": "要", "痛": "痛", "難": "难", "會": "会",
 })
 
-_TAG_TOKEN_RE = re.compile(r"<(/?)([A-Za-z](?:[ \t]{0,3}[A-Za-z0-9_-]){0,31})(?:\s[^<>]{0,120})?>")
-_BOLD_STRICT_RE = re.compile(r"\*\*|__|</?(?:b|strong)(?=[\s/>]|$)[^<>]*>", re.IGNORECASE)
-_UNCLOSED_BOLD_TAIL_RE = re.compile(r"</?(?:b|strong)(?=[\s/>]|$)[^<>]*$", re.IGNORECASE)
+# Shared bold/tag linear primitives live in services.text_sanitizer.
 _EMPTY_ANGLE_SHELL_RE = re.compile(r"<\s*/?\s*>|<<+|>>+")
 _SHORT_CTRL_FRAG_RE = re.compile(
     r"</?(?:s|sy|sys|syst|syste|system|y|ys|yst|yste|ystem|st|ste|stem|em|sc|scr|scri|scrip|script|if|ifr|ifra|ifram|iframe)>(?=$|\s|[<\u4e00-\u9fff])",
     re.IGNORECASE,
 )
-_TAG_WS_STRIP_RE = re.compile(r"[ \t]+")
 _INFO_QUERY_CUE_RE = re.compile(
     r"查一?下|查查|搜一?下|搜下|搜搜|(?<!自己)(?<!上网)(?<!百度)(?<!去)搜(?!(?:集|罗|狐|狗|刮|身))(?=[A-Za-z0-9\u4e00-\u9fff“「《])|找一?下|查证|发生了?[什啥]|怎么回事|什么意思|多少钱|在哪里|怎么|为什么|新闻|最新|发布|评测|官网|股价|汇率|比分|价格|攻略|天气|热榜"
 )
@@ -493,25 +474,8 @@ def _crisis_level_active(crisis_level: str | None) -> bool:
     return bool(val) and val not in ("none", "false", "0", "safe", "normal", "no")
 
 
-def _strip_invisibles(text: str) -> str:
-    if not isinstance(text, str):
-        text = "" if text is None else str(text)
-    if "\r" in text:
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-    for sep in ("\u2028", "\u2029", "\x0b", "\x0c"):
-        if sep in text:
-            text = text.replace(sep, "\n")
-    text = text.translate(_INVISIBLE_TABLE)
-    if not text.isascii():
-        text = "".join(
-            ch for ch in text
-            if ord(ch) < 128 or unicodedata.category(ch) != "Cf"
-        )
-    return text
-
-
 def _fold_for_crisis(text: str) -> str:
-    clean = _strip_invisibles(text)
+    clean = strip_invisibles(text)
     if not clean:
         return ""
     clean = clean.translate(_FW_FOLD_TABLE)
@@ -535,78 +499,9 @@ def _is_crisis(message: str, crisis_level: str | None = None) -> bool:
     return False
 
 
-def _strip_bold(text: str, *, already_folded: bool = False) -> str:
-    if not text:
-        return ""
-    cur = text if already_folded else _strip_invisibles(text).translate(_FW_FOLD_TABLE)
-    for _ in range(6):
-        nxt = _BOLD_STRICT_RE.sub("", cur)
-        nxt = _UNCLOSED_BOLD_TAIL_RE.sub("", nxt)
-        if nxt == cur:
-            break
-        cur = nxt
-    return cur
-
-
 def _remove_control_blocks_linear(text: str) -> str:
-    """O(n) stack-based removal of <control_role>...</control_role> blocks and their payloads."""
-    if "<" not in text:
-        return text
-    n = len(text)
-    matched_spans: list[tuple[int, int]] = []
-    orphan_close_spans: list[tuple[int, int]] = []
-    open_stacks: dict[str, list[int]] = {}
-    for m in _TAG_TOKEN_RE.finditer(text):
-        is_close = bool(m.group(1))
-        name = _TAG_WS_STRIP_RE.sub("", m.group(2)).lower()
-        if name not in _CONTROL_TAGS:
-            continue
-        start, end = m.start(), m.end()
-        if not is_close:
-            open_stacks.setdefault(name, []).append(start)
-        else:
-            stack = open_stacks.get(name)
-            if stack:
-                open_start = stack.pop()
-                matched_spans.append((open_start, end))
-            else:
-                orphan_close_spans.append((start, end))
-
-    # Collapse matched inner blocks first while preserving outer orphan tags for the next pass.
-    if matched_spans:
-        spans = matched_spans
-    else:
-        spans = list(orphan_close_spans)
-        unclosed = [pos for stack in open_stacks.values() for pos in stack]
-        if unclosed:
-            next_nl = [n] * (n + 1)
-            last_nl = n
-            for idx in range(n - 1, -1, -1):
-                if text[idx] == "\n":
-                    last_nl = idx
-                next_nl[idx] = last_nl
-            for pos in unclosed:
-                spans.append((pos, next_nl[pos]))
-
-    if not spans:
-        return text
-    spans.sort()
-    merged: list[list[int]] = []
-    for s, e in spans:
-        if not merged or s > merged[-1][1]:
-            merged.append([s, e])
-        elif e > merged[-1][1]:
-            merged[-1][1] = e
-
-    out: list[str] = []
-    cursor = 0
-    for s, e in merged:
-        if s > cursor:
-            out.append(text[cursor:s])
-        cursor = e
-    if cursor < n:
-        out.append(text[cursor:])
-    return "".join(out)
+    """O(n) stack-based removal via shared text_sanitizer primitive."""
+    return strip_control_blocks_linear(text, control_tags=_CONTROL_TAGS)
 
 
 def _strip_nested_broken_shells_linear(text: str) -> str:
@@ -682,7 +577,7 @@ def _scrub_text(text: str, *, collapse_ws: bool = True) -> str:
     """Linear multi-layer sanitizer backed by services.text_sanitizer.scrub_untrusted_text."""
     if text is None:
         return ""
-    cur = _strip_invisibles(str(text))
+    cur = strip_invisibles(str(text))
     if not cur:
         return ""
     cur = cur.translate(_FW_FOLD_TABLE)
@@ -717,7 +612,8 @@ def _scrub_text(text: str, *, collapse_ws: bool = True) -> str:
                 break
             cur = nxt
     cur = _INJECTION_PHRASE_RE.sub(" ", cur)
-    cur = _strip_bold(cur, already_folded=True)
+    if has_bold(cur):
+        cur = strip_bold(cur, fold_fullwidth=False)
     if collapse_ws:
         cur = _WS_RE.sub(" ", cur)
         cur = _MULTI_NL_RE.sub("\n", cur)
@@ -865,7 +761,9 @@ def _coerce_bool(val) -> bool | None:
 
 
 def _safe_hint(text: str, limit: int = 360) -> str:
-    cleaned = _strip_bold(_WS_RE.sub(" ", text).strip())
+    base = WHITESPACE_RE.sub(" ", text).strip()
+    folded = strip_invisibles(base).translate(_FW_FOLD_TABLE)
+    cleaned = strip_bold(folded, fold_fullwidth=False) if has_bold(folded) else folded
     if len(cleaned) > limit:
         cleaned = cleaned[: limit - 1].rstrip() + "。"
     return cleaned

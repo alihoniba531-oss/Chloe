@@ -331,64 +331,92 @@ async def _agent_messages(ctx, state):
     song_block = await _song_project_block(ctx, state)
     if song_block:
         blocks.append({"type": "text", "text": song_block})
-    if os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1") != "0" and not (
-        getattr(state, "crisis", False) or getattr(state, "crisis_level", None) is not None
+    trace = getattr(state, "trace", None)
+    mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
+    if not isinstance(mode, str) or not mode:
+        mode = "friend"
+    forbid_reason = trace.get("agent_forbid_reason") if isinstance(trace, dict) else None
+    crisis = bool(getattr(state, "crisis", False) or getattr(state, "crisis_level", None) is not None)
+    if (
+        os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1") != "0"
+        and not crisis
+        and mode == "friend"
+        and not forbid_reason
     ):
+        user_id = str(getattr(ctx, "user", "") or "")
+        dyn_budget = 950
+        dyn_blocks = []
         try:
             from services import workspace_pulse
-            trace = getattr(state, "trace", None)
-            mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
-            if not isinstance(mode, str) or not mode:
-                mode = "friend"
             pulse = await workspace_pulse.collect_workspace_pulse(
-                ctx, state, mode=mode, forbid_tools=False, include_song=not bool(song_block),
+                ctx, state, mode=mode, forbid_tools=bool(forbid_reason),
+                include_song=not bool(song_block),
             )
         except Exception:
             pulse = ""
         if pulse:
+            pulse = pulse[:dyn_budget]
+            dyn_blocks.append(pulse)
             blocks.append({"type": "text", "text": pulse})
         try:
-            trace = getattr(state, "trace", None)
-            mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
-            if not isinstance(mode, str) or not mode:
-                mode = "friend"
-            forbid_reason = trace.get("agent_forbid_reason") if isinstance(trace, dict) else None
-            if mode == "friend" and not forbid_reason:
-                from services import habit_memory
-                habit_guidance = habit_memory.extract_turn_habit_guidance(
-                    ctx, state, mode=mode, forbid_tools=False,
-                )
-                if habit_guidance:
-                    blocks.append({"type": "text", "text": habit_guidance})
+            from services import habit_memory
+            habit_guidance = habit_memory.extract_turn_habit_guidance(
+                ctx, state, mode=mode, forbid_tools=bool(forbid_reason),
+            )
         except Exception:
-            pass
+            habit_guidance = ""
+        if habit_guidance:
+            used = len("\n".join(dyn_blocks))
+            sep = 1 if dyn_blocks else 0
+            rem = max(0, dyn_budget - used - sep)
+            if rem > 0:
+                habit_guidance = habit_guidance[:rem]
+                dyn_blocks.append(habit_guidance)
+                blocks.append({"type": "text", "text": habit_guidance})
         try:
-            trace = getattr(state, "trace", None)
-            mode = trace.get("mode", "friend") if isinstance(trace, dict) else "friend"
-            if not isinstance(mode, str) or not mode:
-                mode = "friend"
-            forbid_reason = trace.get("agent_forbid_reason") if isinstance(trace, dict) else None
-            if mode == "friend" and not forbid_reason:
-                from services import runtime_evolution, tool_autonomy
-                user_id = str(getattr(ctx, "user", "") or "")
-                evo_state = await runtime_evolution.load_evolution_state(user_id)
-                turn_tool_names = getattr(state, "_autonomy_tool_names", None)
-                if turn_tool_names is None:
-                    turn_tool_names = {t["name"] for t in client_tools_for_turn(ctx, state)}
-                perms = tool_autonomy.permissions_from_tools(turn_tool_names)
-                autonomy_brief = tool_autonomy.build_autonomy_brief(
-                    getattr(ctx, "message", "") or getattr(ctx, "user_content", "") or "",
-                    history=getattr(ctx, "history", None),
-                    permissions=perms,
-                    available_tools=turn_tool_names,
-                    lessons=evo_state.get("lessons"),
-                    user_id=user_id,
-                    mode=mode,
-                    crisis_level=getattr(state, "crisis_level", None),
-                    forbid_tools=False,
+            from services import runtime_evolution, tool_autonomy
+            raw_snap = (
+                state.get("_workspace_pulse_snapshot")
+                if isinstance(state, dict)
+                else getattr(state, "_workspace_pulse_snapshot", None)
+            )
+            pulse_snapshot = (
+                raw_snap.get("snapshot")
+                if (
+                    isinstance(raw_snap, dict)
+                    and user_id
+                    and raw_snap.get("owner") == user_id
+                    and isinstance(raw_snap.get("snapshot"), dict)
                 )
-                if autonomy_brief:
-                    blocks.append({"type": "text", "text": autonomy_brief})
+                else None
+            )
+            evo_state = await runtime_evolution.load_evolution_state(user_id)
+            turn_tool_names = getattr(state, "_autonomy_tool_names", None)
+            if turn_tool_names is None:
+                turn_tool_names = {t["name"] for t in client_tools_for_turn(ctx, state)}
+            perms = tool_autonomy.permissions_from_tools(turn_tool_names)
+            used = len("\n".join(dyn_blocks))
+            sep = 1 if dyn_blocks else 0
+            brief_budget = max(0, min(360, dyn_budget - used - sep))
+            autonomy_brief = tool_autonomy.build_autonomy_brief(
+                getattr(ctx, "message", "") or getattr(ctx, "user_content", "") or "",
+                history=getattr(ctx, "history", None),
+                permissions=perms,
+                available_tools=turn_tool_names,
+                pulse_snapshot=pulse_snapshot,
+                lessons=evo_state.get("lessons"),
+                user_id=user_id,
+                mode=mode,
+                crisis_level=getattr(state, "crisis_level", None),
+                forbid_tools=bool(forbid_reason),
+                max_chars=brief_budget,
+            )
+            if autonomy_brief:
+                used = len("\n".join(dyn_blocks))
+                sep = 1 if dyn_blocks else 0
+                rem = max(0, dyn_budget - used - sep)
+                if rem > 0:
+                    blocks.append({"type": "text", "text": autonomy_brief[:rem]})
         except Exception:
             pass
     if ctx.has_image:
@@ -614,24 +642,68 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
 
     state.trace.update(model="byok", byok_provider="anthropic", agent=True, agent_rounds=0, agent_tools=[],
                        agent_stop="end_turn", web_search_requests=0, web_fetch_requests=0, agent_usage={}, agent_tool_errors=0)
-    task = asyncio.create_task(_agent_messages(ctx, state))
-    async with aclosing(_wait_task(task, deadline, ": thinking\n\n", chat._BYOK_HEARTBEAT_SECONDS)) as waiting:
-        async for event in waiting:
-            yield event
-    messages = task.result()
+    crisis = bool(state.crisis or state.crisis_level is not None)
+    unified_enabled = os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1") != "0"
     client_tools = client_tools_for_turn(ctx, state)
     client_names = {tool["name"] for tool in client_tools}
-    unified_autonomy = (
-        os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1") != "0"
-        and not (state.crisis or state.crisis_level is not None)
-        and mode == "friend"
-    )
+    forbid = False
+    forbid_reason = ""
+    if crisis:
+        forbid, forbid_reason = True, "crisis"
+        client_tools = []
+        client_names = set()
+    elif unified_enabled and mode == "friend":
+        from services import agent_intent_policy, tool_autonomy
+        gate_perms = tool_autonomy.permissions_from_tools(client_names)
+        forbid, forbid_reason = agent_intent_policy.should_forbid_tools(
+            ctx.message, ctx.history, mode=mode, crisis_level=state.crisis_level,
+        )
+        try:
+            gate = tool_autonomy.evaluate_tool_gate(
+                ctx.message, ctx.history, mode=mode, crisis_level=state.crisis_level,
+                permissions=gate_perms,
+            )
+            if gate["forbid"] and not forbid:
+                forbid = True
+                forbid_reason = gate["forbid_reason"] or "complaint"
+            elif not gate["forbid"] and forbid and forbid_reason not in ("crisis", "mode_mirror"):
+                forbid = False
+                forbid_reason = ""
+        except Exception:
+            pass
+        if forbid:
+            client_tools = []
+            client_names = set()
+    else:
+        try:
+            from services import tool_autonomy
+            gate = tool_autonomy.evaluate_tool_gate(
+                ctx.message, ctx.history, mode=mode, crisis_level=state.crisis_level,
+                permissions=tool_autonomy.permissions_from_tools(client_names),
+            )
+            if gate["forbid"] and gate.get("forbid_reason") in ("crisis", "mode_mirror"):
+                forbid = True
+                forbid_reason = gate["forbid_reason"]
+                client_tools = []
+                client_names = set()
+        except Exception:
+            pass
+    if forbid:
+        state.trace["agent_forbid_reason"] = forbid_reason
+    unified_autonomy = unified_enabled and not forbid and not crisis and mode == "friend"
     autonomy_permissions = None
     turn_tool_trace = []
     if unified_autonomy:
         from services import tool_autonomy
         autonomy_permissions = tool_autonomy.permissions_from_tools(client_names)
         state._autonomy_tool_names = set(client_names)
+    else:
+        state._autonomy_tool_names = set()
+    task = asyncio.create_task(_agent_messages(ctx, state))
+    async with aclosing(_wait_task(task, deadline, ": thinking\n\n", chat._BYOK_HEARTBEAT_SECONDS)) as waiting:
+        async for event in waiting:
+            yield event
+    messages = task.result()
     song_tool_names = frozenset()
     if _song_turn_enabled(ctx, state):
         from song.tools import SONG_TOOL_NAMES as song_tool_names
@@ -640,6 +712,7 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
     sources_sent = False
     persisted_image_path = None
     claude_text = ""
+    prior_nudges = 0
     pauses = 0
     daily_counted = False
     persistence_failed = False
@@ -751,6 +824,7 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                         with anyio.CancelScope(shield=True):
                             await chat._byok_call(pool, task.result().close)
                 iterator = iter(stream)
+                round_text = ""
                 request_text_started = False
                 while True:
                     if _now() >= deadline:
@@ -766,6 +840,8 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                     if not chunk.choices:
                         continue
                     raw_text = chunk.choices[0].delta.content or ""
+                    if raw_text:
+                        round_text += raw_text
                     if raw_text and not request_text_started:
                         request_text_started = True
                         if turn_state.delivered and state.full_response:
@@ -829,6 +905,58 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                     turn_state.visible_chars += len(text)
                     if text:
                         yield chat._sse({"text": text})
+                    break
+                if unified_autonomy:
+                    from services import tool_autonomy
+                    if (
+                        tool_autonomy.autonomy_nudge_enabled()
+                        and prior_nudges < 1
+                        and not turn_state.last_answer
+                        and turn_state.tools_executed < 4
+                        and turn_state.visible_chars < 8000
+                        and _now() < deadline
+                    ):
+                        try:
+                            completion = tool_autonomy.evaluate_completion_quality(
+                                ctx.message,
+                                round_text or claude_text,
+                                tool_trace=turn_tool_trace,
+                                cards_sent=turn_state.turn_cards,
+                                available_tools=sorted(client_names),
+                                permissions=autonomy_permissions,
+                                mode=mode,
+                                crisis_level=state.crisis_level,
+                                prior_nudges=prior_nudges,
+                            )
+                            if tool_autonomy.should_trigger_autonomy_nudge(
+                                completion,
+                                cards_sent=turn_state.turn_cards,
+                                image_success=turn_state.image_success,
+                                tool_trace=turn_tool_trace,
+                                prior_nudges=prior_nudges,
+                            ):
+                                prior_nudges += 1
+                                state.trace["agent_autonomy_nudges"] = prior_nudges
+                                assistant_blocks = content or ([{"type": "text", "text": round_text}] if round_text else [])
+                                if assistant_blocks:
+                                    messages.append({"role": "assistant", "content": assistant_blocks})
+                                messages.append({"role": "user", "content": completion["nudge_message"]})
+                                card_summaries = "".join(
+                                    "［卡片：" + chat._summarize_card_for_history(c) + "］"
+                                    for c in turn_state.turn_cards
+                                    if isinstance(c, dict)
+                                )
+                                state.full_response = card_summaries
+                                claude_text = ""
+                                turn_state.visible_chars = 0
+                                turn_state.delivered = bool(turn_state.turn_cards or turn_state.image_path)
+                                request_text_started = False
+                                yield chat._sse({"replace_text": True})
+                                continue
+                        except Exception:
+                            pass
+                break
+            if not client_tools:
                 break
             tool = None
             for item in content:

@@ -18,6 +18,18 @@ def _get(obj, name, default=None):
     return getattr(obj, name, default)
 
 
+def _set_pulse_snapshot(state, payload) -> None:
+    if state is None:
+        return
+    try:
+        if isinstance(state, dict):
+            state["_workspace_pulse_snapshot"] = payload
+        else:
+            setattr(state, "_workspace_pulse_snapshot", payload)
+    except Exception:
+        pass
+
+
 def _parse_number(value):
     if isinstance(value, bool) or value is None:
         return None
@@ -469,6 +481,7 @@ async def collect_workspace_pulse(
     include_song=True,
 ) -> str:
     if mode != "friend" or forbid_tools:
+        _set_pulse_snapshot(state, None)
         return ""
     user = _get(ctx, "user", None)
     if not isinstance(user, str) or not user.strip():
@@ -476,6 +489,7 @@ async def collect_workspace_pulse(
     crisis = bool(_get(state, "crisis", False))
     crisis_level = _get(state, "crisis_level", None)
     if crisis or crisis_level is not None:
+        _set_pulse_snapshot(state, None)
         return ""
     trace = _get(state, "trace", None)
     if isinstance(trace, dict):
@@ -778,12 +792,45 @@ async def collect_workspace_pulse(
         pass
 
     if not snapshot:
+        _set_pulse_snapshot(state, None)
         return ""
-    return build_workspace_pulse(
-        snapshot,
-        current_user=user,
-        mode=mode,
-        crisis=False,
-        forbid_tools=False,
-        permissions=permissions,
+    _set_pulse_snapshot(
+        state,
+        {
+            "owner": user,
+            "snapshot": snapshot,
+            "permissions": permissions,
+        },
     )
+    query = _get(ctx, "message", None) or _get(ctx, "user_content", None) or ""
+    if not isinstance(query, str):
+        query = str(query)
+    active_workspace = _get(ctx, "active_workspace", None) or _get(state, "active_workspace", None)
+    try:
+        from services import context_resolver
+
+        result = context_resolver.prioritize_workspace_pulse(
+            snapshot,
+            current_user=user,
+            query=query,
+            active_workspace=active_workspace,
+            mode=mode,
+            crisis=False,
+            forbid_tools=False,
+            permissions=permissions,
+            max_chars=MAX_PULSE_CHARS,
+        )
+        if not isinstance(result, str):
+            result = ""
+        if len(result) > MAX_PULSE_CHARS:
+            result = result[:MAX_PULSE_CHARS]
+        return result
+    except Exception:
+        return build_workspace_pulse(
+            snapshot,
+            current_user=user,
+            mode=mode,
+            crisis=False,
+            forbid_tools=False,
+            permissions=permissions,
+        )

@@ -302,6 +302,9 @@ async def _agent_messages(ctx, state):
     crisis = bool(getattr(state, "crisis", False) or getattr(state, "crisis_level", None) is not None)
     forbid_reason = trace.get("agent_forbid_reason")
     if not crisis and mode == "friend" and not forbid_reason:
+        user_id = str(getattr(ctx, "user", "") or "")
+        dyn_budget = 950
+        dyn_blocks = []
         try:
             from services import workspace_pulse
             pulse = await workspace_pulse.collect_workspace_pulse(
@@ -311,6 +314,8 @@ async def _agent_messages(ctx, state):
         except Exception:
             pulse = ""
         if pulse:
+            pulse = pulse[:dyn_budget]
+            dyn_blocks.append(pulse)
             parts.append(pulse)
         try:
             from services import habit_memory
@@ -320,10 +325,32 @@ async def _agent_messages(ctx, state):
         except Exception:
             habit_guidance = ""
         if habit_guidance:
-            parts.append(habit_guidance)
+            used = len("\n".join(dyn_blocks))
+            sep = 1 if dyn_blocks else 0
+            rem = max(0, dyn_budget - used - sep)
+            if rem > 0:
+                habit_guidance = habit_guidance[:rem]
+                dyn_blocks.append(habit_guidance)
+                parts.append(habit_guidance)
+            else:
+                habit_guidance = ""
         try:
             from services import runtime_evolution
-            user_id = str(getattr(ctx, "user", "") or "")
+            raw_snap = (
+                state.get("_workspace_pulse_snapshot")
+                if isinstance(state, dict)
+                else getattr(state, "_workspace_pulse_snapshot", None)
+            )
+            pulse_snapshot = (
+                raw_snap.get("snapshot")
+                if (
+                    isinstance(raw_snap, dict)
+                    and user_id
+                    and raw_snap.get("owner") == user_id
+                    and isinstance(raw_snap.get("snapshot"), dict)
+                )
+                else None
+            )
             evo_state = await runtime_evolution.load_evolution_state(user_id)
             turn_tool_names = getattr(state, "_autonomy_tool_names", None)
             if turn_tool_names is None:
@@ -331,21 +358,30 @@ async def _agent_messages(ctx, state):
                     tool["function"]["name"] for tool in domestic_tools_for_turn(ctx, state)
                 }
             perms = tool_autonomy.permissions_from_tools(turn_tool_names)
+            used = len("\n".join(dyn_blocks))
+            sep = 1 if dyn_blocks else 0
+            brief_budget = max(0, min(360, dyn_budget - used - sep))
             autonomy_brief = tool_autonomy.build_autonomy_brief(
                 getattr(ctx, "message", "") or getattr(ctx, "user_content", "") or "",
                 history=getattr(ctx, "history", None),
                 permissions=perms,
                 available_tools=turn_tool_names,
+                pulse_snapshot=pulse_snapshot,
                 lessons=evo_state.get("lessons"),
                 user_id=user_id,
                 mode=mode,
                 crisis_level=getattr(state, "crisis_level", None),
                 forbid_tools=bool(forbid_reason),
+                max_chars=brief_budget,
             )
         except Exception:
             autonomy_brief = ""
         if autonomy_brief:
-            parts.append(autonomy_brief)
+            used = len("\n".join(dyn_blocks))
+            sep = 1 if dyn_blocks else 0
+            rem = max(0, dyn_budget - used - sep)
+            if rem > 0:
+                parts.append(autonomy_brief[:rem])
     user_text = ctx.user_content or ctx.message or ""
     if ctx.has_image and user_text != "[发了一张图片]" and "[发了一张图片]" not in user_text:
         parts.append("[发了一张图片]")
@@ -888,6 +924,17 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                             state.trace["agent_autonomy_nudges"] = prior_nudges
                             messages.append({"role": "assistant", "content": round_text or ""})
                             messages.append({"role": "user", "content": completion["nudge_message"]})
+                            card_summaries = "".join(
+                                "［卡片：" + chat._summarize_card_for_history(c) + "］"
+                                for c in turn_state.turn_cards
+                                if isinstance(c, dict)
+                            )
+                            state.full_response = card_summaries
+                            assistant_text = ""
+                            turn_state.visible_chars = 0
+                            turn_state.delivered = bool(turn_state.turn_cards or turn_state.image_path)
+                            request_text_started = False
+                            yield chat._sse({"replace_text": True})
                             continue
                     except Exception:
                         pass

@@ -2385,6 +2385,14 @@ export default function ChatPage() {
               generatedImage: { width: generated.width, height: generated.height, model: generated.model },
             } : m));
           }
+          if (data.replace_text === true) {
+            clearTtsQueue();
+            ttsBuf = "";
+            reply = "";
+            setMessages((prev) =>
+              prev.map((m) => (m.id === replyId ? { ...m, content: "", generationStatus: "正在重新整理回复…" } : m)),
+            );
+          }
           if (data.text) {
             reply += data.text;
             if (data.speak !== false) {
