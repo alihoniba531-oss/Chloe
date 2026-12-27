@@ -388,7 +388,9 @@ def test_pulse_focus_budget_and_owner_isolation():
 
 
 def test_domestic_agent_checks_client_names_before_whisper_for_tool():
-    src = (BACKEND_ROOT / "services/domestic_agent.py").read_text(encoding="utf-8")
+    dom_src = (BACKEND_ROOT / "services/domestic_agent.py").read_text(encoding="utf-8")
+    assert "agent_tool_dispatch.execute_agent_tool(" in dom_src
+    src = (BACKEND_ROOT / "services/agent_tool_dispatch.py").read_text(encoding="utf-8")
     idx_check = src.index("if name not in client_names:")
     idx_whisper = src.index("tool_whispers.whisper_for_tool(name, whisper_state)")
     assert idx_check < idx_whisper, "whisper_for_tool must run strictly after client_names check"
@@ -419,10 +421,14 @@ def test_domestic_agent_and_claude_agent_habit_guidance_gating(monkeypatch):
         out_blk = asyncio.run(domestic_agent._agent_messages(ctx, blocked))[-1]["content"]
         assert "交流偏好：" not in out_blk
 
-    # claude_agent strictly gated by CHLOE_CLAUDE_UNIFIED_TOOLS == "1"
-    monkeypatch.delenv("CHLOE_CLAUDE_UNIFIED_TOOLS", raising=False)
+    # claude_agent defaults on (CHLOE_CLAUDE_UNIFIED_TOOLS != "0"); explicit "0" rolls back
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     blocks_off = asyncio.run(claude_agent._agent_messages(ctx, _state(mode="friend")))[-1]["content"]
     assert all("交流偏好：" not in b.get("text", "") for b in blocks_off)
+
+    monkeypatch.delenv("CHLOE_CLAUDE_UNIFIED_TOOLS", raising=False)
+    blocks_default = asyncio.run(claude_agent._agent_messages(ctx, _state(mode="friend")))[-1]["content"]
+    assert any("交流偏好：" in b.get("text", "") and "简短" in b.get("text", "") for b in blocks_default)
 
     monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1")
     blocks_on = asyncio.run(claude_agent._agent_messages(ctx, _state(mode="friend")))[-1]["content"]

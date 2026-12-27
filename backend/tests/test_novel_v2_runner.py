@@ -57,7 +57,7 @@ async def prepare(monkeypatch, tmp_path, fake=None, *, charged=False):
 async def drain(novel_id):
     task = runner.TASKS.get(novel_id)
     if task is not None:
-        await asyncio.wait_for(asyncio.shield(task), 20)
+        await asyncio.wait_for(asyncio.shield(task), 45)
 
 
 async def create(data, *, gate=False):

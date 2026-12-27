@@ -2185,6 +2185,31 @@ async def list_watch_alerts_with_content(username: str, after: int = 0) -> list[
             return [dict(row) for row in await cursor.fetchall()]
 
 
+_DEFAULT_LIST_WATCH_ALERTS = list_watch_alerts_with_content
+
+
+async def list_latest_watch_alerts_with_content(username: str, limit: int = 50) -> list[dict]:
+    """Return the newest stored watch alerts first, capped to 50 rows."""
+    if type(limit) is int:
+        safe_limit = max(1, min(50, limit))
+    else:
+        safe_limit = 50
+    async with db_txn.connect(DB_PATH, timeout=SQLITE_BUSY_TIMEOUT) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute("""SELECT a.id,COALESCE(r.name,'已删除规则') AS rule_name,
+                a.summary,a.created_at,a.conversation_id,a.message_id,
+                COALESCE(m.content,'') AS content
+            FROM watch_alerts a
+            LEFT JOIN watch_rules r ON r.id=a.rule_id AND r.username=a.username
+            LEFT JOIN messages m ON m.id=a.message_id AND m.username=a.username
+                AND m.conversation_id=a.conversation_id AND m.role='assistant'
+            WHERE a.username=? ORDER BY a.id DESC LIMIT ?""", (username, safe_limit)) as cursor:
+            return [dict(row) for row in await cursor.fetchall()]
+
+
+_DEFAULT_LIST_LATEST_WATCH_ALERTS = list_latest_watch_alerts_with_content
+
+
 # Compatibility snapshot for existing observers. Durable studio_notice_pending rows
 # are authoritative; clearing this dictionary (including a restart) is harmless.
 _pending_studio_messages: dict[tuple[str, str, str], dict] = {}

@@ -177,9 +177,11 @@ def test_prompt_and_normalization_gated(monkeypatch, enabled, switch, users, cri
 
 
 @pytest.mark.parametrize("method,crisis,expected", [(None, None, {"list_novels", "read_novel"}), ("dev", None, {"list_novels", "read_novel"}), ("jwt", None, {"list_novels", "read_novel", "start_film"}), ("jwt", "possible", set()), ("jwt", "high", set())])
-def test_claude_dynamic_tools_keep_original_constant(enabled, method, crisis, expected):
+def test_claude_dynamic_tools_keep_original_constant(enabled, monkeypatch, method, crisis, expected):
     import services.chat_service as chat
     from services.claude_agent import CLAUDE_CLIENT_TOOLS, client_tools_for_turn
+    # Explicit rollback keeps this matrix focused on novel tools and the constant object.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     ctx = chat.ChatContext("author", "读小说", False, None, "读小说", [], 0, "人设", [], auth_method=method)
     tools = client_tools_for_turn(ctx, chat.ChatState(trace={}, crisis_level=crisis))
     assert {tool["name"] for tool in tools} - {tool["name"] for tool in CLAUDE_CLIENT_TOOLS} == expected
@@ -189,7 +191,10 @@ def test_claude_dynamic_tools_keep_original_constant(enabled, method, crisis, ex
 
 
 @pytest.mark.parametrize("arguments", [{"book": "春山", "start_chapter": True}, {"book": "春山", "start_chapter": -1}, {"book": "春山", "start_chapter": 301}, {"book": "春山", "start_chapter": 1, "offset": True}, {"book": "春山", "start_chapter": 1, "end_chapter": 60}])
-def test_claude_illegal_integers_are_tool_results(harness, enabled, arguments):
+def test_claude_illegal_integers_are_tool_results(harness, enabled, monkeypatch, arguments):
+    # Legacy rollback path preserves exact pre-unified "范围" error wording;
+    # unified autonomy path returns structured format_tool_recovery hints.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     h = harness
     h.streams.extend([FakeStream(message("tool_use", content=[call("read_novel", arguments)])), FakeStream(message(text="请重新选章"), "请重新选章")])
     events = run(h)
@@ -262,6 +267,8 @@ def test_claude_disabled_or_excluded_bytes_history_refund(harness, monkeypatch, 
     monkeypatch.setenv("DEV_MODE", "0")
     monkeypatch.setenv("CHLOE_NOVEL", "1")
     monkeypatch.setenv("CHLOE_NOVEL_USERS", users)
+    # Explicit rollback keeps the legacy byte-for-byte request comparison on the original constant.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setattr(h.agent, "beijing_now", lambda: datetime(2026, 10, 16, 12, 0))
     refunded = []
     async def refund(*args):

@@ -122,6 +122,19 @@ def _load_module(name, source):
     return module
 
 
+def _load_dispatch_module(name, source):
+    import sys
+
+    module = types.ModuleType(name)
+    module.__file__ = f"<{name}>"
+    sys.modules[name] = module
+    try:
+        exec(compile(source, module.__file__, "exec"), module.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return module
+
+
 def _load_bad_service(source):
     module = types.ModuleType("novel._bad_service")
     module.__package__ = "novel"
@@ -299,6 +312,8 @@ def test_switch_matrix_off_values_match_head(enabled, monkeypatch, method, crisi
     """回归类：FEEDBACK 未设 / 0 / true 时工具集合与 HEAD 一致。"""
     import services.claude_agent as agent
 
+    # Explicit rollback keeps the tool-set comparison on the pre-unified baseline.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     if create is None:
         monkeypatch.delenv("CHLOE_NOVEL_CHAT_CREATE", raising=False)
     else:
@@ -324,6 +339,7 @@ def test_switch_matrix_feedback_on_appends_tool(feedback_enabled, monkeypatch, m
     _require_feedback()
     import services.claude_agent as agent
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     if create is None:
         monkeypatch.delenv("CHLOE_NOVEL_CHAT_CREATE", raising=False)
     else:
@@ -345,6 +361,7 @@ def test_feedback_switch_still_requires_novel_chat_and_whitelist(enabled, monkey
     import services.chat_service as chat
     import services.claude_agent as agent
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_NOVEL_CHAT", novel_chat)
     monkeypatch.setenv("CHLOE_NOVEL_CHAT_FEEDBACK", "1")
     ctx = chat.ChatContext(user, "把意见交给书斋", False, None, "把意见交给书斋", [], 0, "persona", [])
@@ -1801,20 +1818,19 @@ def _clear_feedback():
     _execute("DELETE FROM novel_feedback")
 
 
-def test_bad_one_feedback_per_turn_copy_is_caught(harness, feedback_enabled, book_db):
+def test_bad_one_feedback_per_turn_copy_is_caught(harness, feedback_enabled, book_db, monkeypatch):
     _require_feedback()
     import novel.runner as runner
 
     _insert_book("book-bad-twice", status="awaiting_plan", automation="per_chapter", chapters_done=0,
                  chapters=[{"chapter": 1, "status": "awaiting_plan_approval", "title": "第一章",
                             "meeting": {"decision": {"ending_status": "continue"}}}])
-    source = _read("services/claude_agent.py")
-    marker = "if feedback_written:"
+    source = _read("services/agent_tool_dispatch.py")
+    marker = "if turn_state.feedback_written:"
     assert marker in source, "每轮一张计数器的实现标记消失，无法做坏副本自检"
     bad_source = source.replace(marker, "if False:", 1)
     assert bad_source != source
-    bad = _load_module("bad_agent_feedback_twice", bad_source)
-    bad.open_agent_stream = harness.agent.open_agent_stream
+    bad_dispatch = _load_dispatch_module("bad_dispatch_feedback_twice", bad_source)
     h = harness
 
     def check(row_count):
@@ -1826,7 +1842,12 @@ def test_bad_one_feedback_per_turn_copy_is_caught(harness, feedback_enabled, boo
     _clear_feedback()
 
     # 坏副本：绕过每轮一张限制后，同一检查函数必须变红。
-    _run_two_feedback_calls(bad, h, book_db.owner, "book-bad-twice")
+    from services import agent_tool_dispatch
+
+    monkeypatch.setattr(
+        agent_tool_dispatch, "execute_agent_tool", bad_dispatch.execute_agent_tool,
+    )
+    _run_two_feedback_calls(h.agent, h, book_db.owner, "book-bad-twice")
     with pytest.raises(AssertionError):
         check(_feedback_count())
     assert _feedback_count() == 2
@@ -2206,7 +2227,7 @@ def _run_feedback_module_turn(h, module, conversation, args):
     return h.requests[1][0][-1]["content"][0]["content"]
 
 
-def test_bad_last_chapter_at_max_branch_is_caught(harness, feedback_enabled, book_db):
+def test_bad_last_chapter_at_max_branch_is_caught(harness, feedback_enabled, book_db, monkeypatch):
     """B5：K == max_chapters 时只看 awaiting_is_final 的坏副本会走错分支。"""
     _require_feedback()
     _insert_book("book-bad-last-max", status="awaiting_plan", automation="per_chapter",
@@ -2218,21 +2239,25 @@ def test_bad_last_chapter_at_max_branch_is_caught(harness, feedback_enabled, boo
     args = {"book": "归墟来信", "next_chapters": "最后一章要收束线索"}
     expected = _success_expected(next_kind="last", k=2, current=False, written=False)
 
-    source = _read("services/claude_agent.py")
+    source = _read("services/agent_tool_dispatch.py")
     marker = "(F or (M is not None and K >= M))"
     assert marker in source, "最后一章分支的实现标记消失，无法做坏副本自检"
     assert source.count(marker) == 1
     bad_source = source.replace(marker, "F", 1)
     assert bad_source != source
-    bad = _load_module("bad_agent_last_chapter_at_max", bad_source)
-    bad.open_agent_stream = harness.agent.open_agent_stream
+    bad_dispatch = _load_dispatch_module("bad_dispatch_last_chapter_at_max", bad_source)
 
     def check(text):
         assert text == expected
         assert "第 3 章" not in text
 
     check(_run_feedback_module_turn(harness, harness.agent, book_db.owner, args))
-    bad_text = _run_feedback_module_turn(harness, bad, book_db.owner, args)
+    from services import agent_tool_dispatch
+
+    monkeypatch.setattr(
+        agent_tool_dispatch, "execute_agent_tool", bad_dispatch.execute_agent_tool,
+    )
+    bad_text = _run_feedback_module_turn(harness, harness.agent, book_db.owner, args)
     with pytest.raises(AssertionError):
         check(bad_text)
     assert "第 3 章" in bad_text

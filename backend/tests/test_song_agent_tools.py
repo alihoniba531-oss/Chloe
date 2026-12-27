@@ -681,6 +681,8 @@ def test_switch_off_has_zero_impact_on_claude_turn(harness, monkeypatch):
     import services.chat_service as chat
     import services.claude_agent as agent
 
+    # Isolate the song switch from the default-on unified tools.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_CLAUDE_AGENT", "0")
     monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
     monkeypatch.delenv("CHLOE_SONG_AGENT", raising=False)
@@ -738,6 +740,7 @@ def test_switch_on_changes_tools_prompt_and_user_message(song_db, harness, monke
     from persona import BASE_SAFETY_RULES
     from song.tools import SONG_MODE_PROMPT
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
     monkeypatch.setenv("CHLOE_SONG_USERS", "agent-user")
 

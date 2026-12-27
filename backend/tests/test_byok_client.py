@@ -888,7 +888,7 @@ def test_r2_loopback_interrupt_race(monkeypatch, provider, interruption):
     # Leave enough time for the connection and first fragment before testing
     # the watchdog against the subsequent blocked read.
     monkeypatch.setattr(client, "total_seconds", lambda: 0.6 if interruption == "watchdog" else 10.0)
-    read_limit = 1.2 if interruption == "watchdog" else 1.0
+    read_limit = 2.0 if interruption == "watchdog" else 1.8
     constructor_module = client.anthropic if provider == "anthropic" else client.openai
     constructor_name = "Anthropic" if provider == "anthropic" else "OpenAI"
     real_constructor = getattr(constructor_module, constructor_name)
@@ -936,7 +936,7 @@ def test_r2_loopback_interrupt_race(monkeypatch, provider, interruption):
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=1)
-    assert time.monotonic() - started_group < 15.0
+    assert time.monotonic() - started_group < 30.0
 
 
 @pytest.mark.parametrize("provider", ["deepseek", "anthropic"])

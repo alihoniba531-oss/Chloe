@@ -106,6 +106,8 @@ TOOL_ERROR_RESULT = "本轮工具调用次数已用完，请直接回答主人"
 @pytest.fixture
 def discuss_enabled(monkeypatch):
     """聊天看讨论群开启；卡片开关由各用例显式控制。"""
+    # Keep the discuss tool matrices on the pre-unified rollback path.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_DISCUSS", "1")
     monkeypatch.setenv("CHLOE_DISCUSS_USERS", USER)
     monkeypatch.setenv("CHLOE_DISCUSS_CHAT", "1")
@@ -149,6 +151,19 @@ def _load_module(name, source):
     module = types.ModuleType(name)
     module.__file__ = f"<{name}>"
     exec(compile(source, module.__file__, "exec"), module.__dict__)
+    return module
+
+
+def _load_dispatch_module(name, source):
+    import sys
+
+    module = types.ModuleType(name)
+    module.__file__ = f"<{name}>"
+    sys.modules[name] = module
+    try:
+        exec(compile(source, module.__file__, "exec"), module.__dict__)
+    finally:
+        sys.modules.pop(name, None)
     return module
 
 
@@ -233,9 +248,11 @@ def _turn_context():
 def test_all_switches_off_return_the_constant_object(monkeypatch):
     import services.claude_agent as agent
 
-    for name in ("CHLOE_NOVEL_CHAT", "CHLOE_DISCUSS", "CHLOE_DISCUSS_CHAT",
+    for name in ("CHLOE_CLAUDE_UNIFIED_TOOLS", "CHLOE_NOVEL_CHAT", "CHLOE_DISCUSS", "CHLOE_DISCUSS_CHAT",
                  "CHLOE_DISCUSS_CHAT_CARDS", "CHLOE_SONG_AGENT"):
         monkeypatch.delenv(name, raising=False)
+    # The unified tools switch defaults on; explicit rollback must restore the constant object.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     ctx = _turn_context()
     tools = agent.client_tools_for_turn(ctx, _state())
     assert tools is agent.CLAUDE_CLIENT_TOOLS
@@ -322,6 +339,7 @@ def test_chat_cards_off_keeps_only_the_two_read_tools(discuss_enabled, monkeypat
 def test_only_novel_keeps_todays_ordered_list(monkeypatch):
     import services.claude_agent as agent
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
     monkeypatch.setenv("CHLOE_NOVEL", "1")
     monkeypatch.setenv("CHLOE_NOVEL_USERS", USER)
@@ -334,6 +352,7 @@ def test_only_song_keeps_todays_ordered_list(monkeypatch):
     import services.claude_agent as agent
     from song.tools import SONG_TOOLS
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_SONG_AGENT", "1")
     monkeypatch.setenv("CHLOE_SONG_USERS", USER)
     tools = agent.client_tools_for_turn(_turn_context(), _state())
@@ -345,6 +364,7 @@ def test_novel_and_song_keep_todays_ordered_list(monkeypatch):
     import services.claude_agent as agent
     from song.tools import SONG_TOOLS
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_NOVEL_CHAT", "1")
     monkeypatch.setenv("CHLOE_NOVEL", "1")
     monkeypatch.setenv("CHLOE_NOVEL_USERS", USER)
@@ -357,9 +377,11 @@ def test_novel_and_song_keep_todays_ordered_list(monkeypatch):
 
 
 @pytest.mark.parametrize("crisis", ["crisis", "possible", "high"])
-def test_crisis_turns_do_not_append_discuss_tools(discuss_cards_enabled, crisis):
+def test_crisis_turns_do_not_append_discuss_tools(discuss_cards_enabled, monkeypatch, crisis):
     import services.claude_agent as agent
 
+    # Run the crisis assertion with the default-on unified tools enabled as well.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1")
     tools = agent.client_tools_for_turn(_turn_context(), _state(crisis))
     assert tools is agent.CLAUDE_CLIENT_TOOLS
 
@@ -704,16 +726,15 @@ def test_task_card_id_is_saved_on_the_assistant_message(harness, discuss_cards_e
 
 
 def test_bad_read_branch_deletion_is_caught(harness, discuss_enabled, monkeypatch):
-    source = _read("services/claude_agent.py")
-    start_marker = "                elif name in _DISCUSS_CLIENT_INTENTS:"
-    end_marker = '                elif name == "draft_novel":'
-    assert start_marker in source and end_marker in source, "讨论群只读分支标记消失，无法做坏副本自检"
-    start = source.index(start_marker)
-    end = source.index(end_marker, start)
-    bad_source = source[:start] + source[end:]
+    source = _read("services/agent_tool_dispatch.py")
+    marker = (
+        "elif name in (discuss_intents if discuss_intents is not None "
+        "else _claude_module()._DISCUSS_CLIENT_INTENTS):"
+    )
+    assert marker in source, "讨论群只读分支标记消失，无法做坏副本自检"
+    bad_source = source.replace(marker, "elif False and " + marker[len("elif "):], 1)
     assert bad_source != source
-    bad = _load_module("bad_agent_discuss_read", bad_source)
-    bad.open_agent_stream = harness.agent.open_agent_stream
+    bad_dispatch = _load_dispatch_module("bad_dispatch_discuss_read", bad_source)
 
     h = harness
     model_text = "《东南亚短剧》只有工具请求看得到的讨论群内容 TOOL_ONLY_SECRET"
@@ -723,23 +744,31 @@ def test_bad_read_branch_deletion_is_caught(harness, discuss_enabled, monkeypatc
 
     monkeypatch.setattr(h.chat, "execute_intent", execute)
 
-    def check(module):
+    from services import agent_tool_dispatch
+
+    def check(use_bad_dispatch):
         _reset_turn(h)
         h.streams.append(FakeStream(message("tool_use", content=[
             call("read_discuss_group", {"part": "progress"}, "read-1"),
         ])))
         h.streams.append(FakeStream(message(text="好的"), "好的"))
-        _run_module(module, h)
+        original = agent_tool_dispatch.execute_agent_tool
+        if use_bad_dispatch:
+            agent_tool_dispatch.execute_agent_tool = bad_dispatch.execute_agent_tool
+        try:
+            _run_module(harness.agent, h)
+        finally:
+            agent_tool_dispatch.execute_agent_tool = original
         assert len(h.requests) == 2, "讨论群只读工具没有执行并回灌"
         assert _feedback_after_tool(h) == model_text
 
-    check(harness.agent)
+    check(False)
     with pytest.raises(AssertionError):
-        check(bad)
+        check(True)
 
 
 def test_bad_task_card_points_copy_is_caught(harness, discuss_cards_enabled, discuss_db):
-    source = _read("services/claude_agent.py")
+    source = _read("services/agent_tool_dispatch.py")
     marker = '"points": ["讨论群任务卡已备好", "作者在卡片上确认后才建群"],'
     assert marker in source, "任务卡 points 标记消失，无法做坏副本自检"
     bad_source = source.replace(
@@ -748,23 +777,30 @@ def test_bad_task_card_points_copy_is_caught(harness, discuss_cards_enabled, dis
         1,
     )
     assert bad_source != source
-    bad = _load_module("bad_agent_discuss_task_card", bad_source)
-    bad.open_agent_stream = harness.agent.open_agent_stream
+    bad_dispatch = _load_dispatch_module("bad_dispatch_discuss_task_card", bad_source)
 
     h = harness
     h.ctx.conversation_id = discuss_db.owner
 
-    def check(module):
+    from services import agent_tool_dispatch
+
+    def check(use_bad_dispatch):
         _reset_turn(h)
         h.streams.append(FakeStream(message("tool_use", content=[
             call("draft_discuss_task", TASK_ARGS, "task-1"),
         ])))
         h.streams.append(FakeStream(message(text="收到了"), "收到了"))
-        events = _run_module(module, h)
+        original = agent_tool_dispatch.execute_agent_tool
+        if use_bad_dispatch:
+            agent_tool_dispatch.execute_agent_tool = bad_dispatch.execute_agent_tool
+        try:
+            events = _run_module(harness.agent, h)
+        finally:
+            agent_tool_dispatch.execute_agent_tool = original
         cards = _cards(events)
         assert len(cards) == 1
         assert cards[0]["points"] == ["讨论群任务卡已备好", "作者在卡片上确认后才建群"]
 
-    check(harness.agent)
+    check(False)
     with pytest.raises(AssertionError):
-        check(bad)
+        check(True)

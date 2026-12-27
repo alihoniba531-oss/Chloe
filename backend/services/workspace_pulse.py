@@ -5,6 +5,7 @@ import math
 import os
 
 from services.text_sanitizer import clean_pulse_field
+from services.unified_tools import is_watch_rule_enabled, lookup_rule_capture_state
 
 
 MAX_PULSE_CHARS = 450
@@ -332,7 +333,7 @@ def _render_local_watch(block, user):
         for rule in block["rules"]:
             if not _entry_owner_ok(rule, user):
                 continue
-            if rule.get("enabled", True):
+            if is_watch_rule_enabled(rule):
                 count += 1
         active = count
     unread = None
@@ -701,12 +702,13 @@ async def collect_workspace_pulse(
                 rules = []
             valid_rules = [rule for rule in rules if _entry_owner_ok(rule, user)]
             enabled_rules = [
-                rule for rule in valid_rules if bool(rule.get("enabled", True))
+                rule for rule in valid_rules if is_watch_rule_enabled(rule)
             ]
             enabled_ids = [
                 rule.get("id")
                 for rule in enabled_rules
-                if rule.get("id") is not None
+                if isinstance(rule.get("id"), (int, str))
+                and not isinstance(rule.get("id"), bool)
             ]
             states = await local_watch_router.rule_capture_states(
                 user, enabled_ids
@@ -716,12 +718,7 @@ async def collect_workspace_pulse(
             capture_issues = 0
             for rule in enabled_rules:
                 rule_id = rule.get("id")
-                if rule_id in states:
-                    state_value = states.get(rule_id)
-                elif str(rule_id) in states:
-                    state_value = states.get(str(rule_id))
-                else:
-                    state_value = None
+                state_value = lookup_rule_capture_state(states, rule_id)
                 if not isinstance(state_value, dict):
                     capture_issues += 1
                     continue
@@ -731,20 +728,41 @@ async def collect_workspace_pulse(
                     capture_issues += 1
             active_rules = len(enabled_rules)
 
-            alerts = await database.list_watch_alerts_with_content(user, after=0)
+            new_fn = getattr(database, "list_latest_watch_alerts_with_content", None)
+            old_fn = getattr(database, "list_watch_alerts_with_content", None)
+            default_new = getattr(database, "_DEFAULT_LIST_LATEST_WATCH_ALERTS", None)
+            default_old = getattr(database, "_DEFAULT_LIST_WATCH_ALERTS", None)
+            if (
+                callable(old_fn)
+                and default_old is not None
+                and old_fn is not default_old
+                and new_fn is default_new
+            ):
+                alerts = await old_fn(user, after=0)
+                is_desc = False
+            elif callable(new_fn):
+                alerts = await new_fn(user, limit=50)
+                is_desc = True
+            else:
+                alerts = await old_fn(user, after=0)
+                is_desc = False
             if not isinstance(alerts, list):
                 alerts = []
             valid_alerts = [
                 alert for alert in alerts if _entry_owner_ok(alert, user)
             ]
-            recent_alerts = valid_alerts[-50:]
+            recent_alerts = valid_alerts[:50] if is_desc else valid_alerts[-50:]
             unread_alerts = 0
             latest_summary = ""
             for alert in recent_alerts:
                 summary = alert.get("summary") if isinstance(alert, dict) else None
                 if isinstance(summary, str) and summary.strip():
                     unread_alerts += 1
-                    latest_summary = summary
+                    if is_desc:
+                        if not latest_summary:
+                            latest_summary = summary
+                    else:
+                        latest_summary = summary
             snapshot["local_watch"] = {
                 "owner": user,
                 "active_rules": active_rules,

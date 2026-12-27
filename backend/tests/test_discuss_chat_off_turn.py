@@ -23,6 +23,7 @@ DISCUSS_ENV = (
 )
 # 同一组合直接断言常量对象时，小说与写歌都必须关着。
 OTHER_ENV = (
+    "CHLOE_CLAUDE_UNIFIED_TOOLS",
     "CHLOE_NOVEL_CHAT",
     "CHLOE_NOVEL",
     "CHLOE_NOVEL_USERS",
@@ -123,6 +124,9 @@ def test_discuss_off_turn_matches_all_variables_absent(harness, monkeypatch, com
     import services.claude_agent as agent
 
     _clear_env(monkeypatch)
+    # Unified tools default on; roll back explicitly so the byte-for-byte
+    # comparison and constant-object assertion stay on the original path.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     # 请求里的当前北京时间取固定值，避免对照两轮跨分钟造成假失败。
     monkeypatch.setattr(agent, "beijing_now", lambda: datetime(2026, 11, 16, 9, 30))
     h = harness

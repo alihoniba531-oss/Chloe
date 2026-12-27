@@ -124,11 +124,91 @@ _CONTROL_TAGS = frozenset(
 )
 
 _CONTROL_PREFIXES = tuple(sorted(_CONTROL_TAGS, key=len, reverse=True))
+_MIN_CONTROL_TAG_LEN = min(len(tag) for tag in _CONTROL_TAGS)
+_MAX_CONTROL_TAG_LEN = max(len(tag) for tag in _CONTROL_TAGS)
 
 # C0 except \n and \t, DEL, and U+034F are removed during preprocessing.
 _DELETE_TABLE = {i: None for i in range(32) if i not in (9, 10)}
 _DELETE_TABLE[127] = None
 _DELETE_TABLE[0x034F] = None
+
+
+def _build_invisible_table() -> dict[int, None]:
+    """Union of tool_autonomy._INVISIBLE_TABLE and runtime_evolution._FILLER_TABLE (minus CR)."""
+    table: dict[int, None] = {i: None for i in range(32) if i not in (9, 10, 13)}
+    table[127] = None
+    ranges = (
+        (0x00AD, 0x00AD),
+        (0x034F, 0x034F),
+        (0x0600, 0x0605),
+        (0x061C, 0x061C),
+        (0x06DD, 0x06DD),
+        (0x070F, 0x070F),
+        (0x0890, 0x0891),
+        (0x08E2, 0x08E2),
+        (0x115F, 0x1160),
+        (0x17B4, 0x17B5),
+        (0x180E, 0x180E),
+        (0x200B, 0x200F),
+        (0x202A, 0x202E),
+        (0x2060, 0x206F),
+        (0x2800, 0x2800),
+        (0x3164, 0x3164),
+        (0xFE00, 0xFE0F),
+        (0xFEFF, 0xFEFF),
+        (0xFFA0, 0xFFA0),
+        (0xFFF9, 0xFFFB),
+        (0x110BD, 0x110BD),
+        (0x110CD, 0x110CD),
+        (0x13430, 0x1343F),
+        (0x1BCA0, 0x1BCA3),
+        (0x1D173, 0x1D17A),
+        (0xE0001, 0xE0001),
+        (0xE0020, 0xE007F),
+        (0xE0100, 0xE01EF),
+    )
+    for start, end in ranges:
+        for cp in range(start, end + 1):
+            table[cp] = None
+    return table
+
+
+def _build_fw_fold_table() -> dict[int, str]:
+    tbl: dict[int, str] = {
+        0x00A0: " ", 0x1680: " ", 0x2007: " ", 0x202F: " ", 0x205F: " ", 0x3000: " ",
+        0xFF1C: "<", 0xFE64: "<", 0x27E8: "<", 0x3008: "<",
+        0xFF1E: ">", 0xFE65: ">", 0x27E9: ">", 0x3009: ">",
+        0xFF0F: "/",
+        0xFF3B: "[", 0xFF3D: "]",
+        0xFF0A: "*", 0xFF3F: "_",
+    }
+    for cp in range(0x2000, 0x200B):
+        tbl[cp] = " "
+    for cp in range(0xFF10, 0xFF1A):
+        tbl[cp] = chr(cp - 0xFEE0)
+    for cp in range(0xFF21, 0xFF3B):
+        tbl[cp] = chr(cp - 0xFEE0)
+    for cp in range(0xFF41, 0xFF5B):
+        tbl[cp] = chr(cp - 0xFEE0)
+    return tbl
+
+
+_INVISIBLE_TABLE = _build_invisible_table()
+_FW_FOLD_TABLE = _build_fw_fold_table()
+# Read-only detection regex matching runtime_evolution refusal semantics.
+BOLD_RE = re.compile(r"\*\*|__|</?(?:b|strong)(?=[\s/>]|$)", re.IGNORECASE)
+_BOLD_STRICT_RE = re.compile(
+    r"\*\*|__|[<＜]\s*/?\s*(?:b|strong)(?=\s|[/＞>])[^<＜>＞]*[>＞]",
+    re.IGNORECASE,
+)
+_UNCLOSED_BOLD_TAIL_RE = re.compile(
+    r"[<＜]\s*/?\s*(?:b|strong)(?=\s|[/＞>]|$)[^<＜>＞]*$",
+    re.IGNORECASE,
+)
+_BLOCK_TAG_TOKEN_RE = re.compile(
+    r"<(/?)([A-Za-z](?:[ \t]{0,3}[A-Za-z0-9_-]){0,31})(?:\s[^<>]{0,120})?>"
+)
+_BLOCK_TAG_WS_RE = re.compile(r"[ \t]+")
 
 _NONEMPTY_LINE_RE = re.compile(r"[^\n]+")
 _HASH_RUN_RE = re.compile(r"#+")
@@ -223,10 +303,24 @@ def _match_role(view, pos, n):
 def _is_control_tag(name):
     if name in _CONTROL_TAGS:
         return True
-    for base in _CONTROL_PREFIXES:
-        if len(name) > len(base) and name.startswith(base):
-            if name[len(base)] in ("_", "-"):
-                return True
+    if len(name) <= _MIN_CONTROL_TAG_LEN:
+        return False
+    limit = _MAX_CONTROL_TAG_LEN + 1
+    pos = 0
+    while pos < limit:
+        u = name.find("_", pos, limit)
+        d = name.find("-", pos, limit)
+        if u == -1:
+            sep = d
+        elif d == -1:
+            sep = u
+        else:
+            sep = u if u < d else d
+        if sep == -1:
+            return False
+        if name[:sep] in _CONTROL_TAGS:
+            return True
+        pos = sep + 1
     return False
 
 
@@ -535,14 +629,136 @@ def scrub_untrusted_text(text: str, repl: str = "「已隔离」") -> str:
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
+def strip_invisibles(
+    text: str,
+    *,
+    normalize_newlines: bool = True,
+    strip_cf: bool = True,
+) -> str:
+    """Linear O(n) removal of invisible fillers and optional Unicode Cf / newline normalization."""
+    if text is None:
+        return ""
+    if not isinstance(text, str):
+        text = str(text)
+    if not text:
+        return ""
+    if normalize_newlines:
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        for sep in ("\u2028", "\u2029", "\x0b", "\x0c"):
+            if sep in text:
+                text = text.replace(sep, "\n")
+    text = text.translate(_INVISIBLE_TABLE)
+    if strip_cf and not text.isascii():
+        text = "".join(
+            ch for ch in text
+            if ord(ch) < 128 or unicodedata.category(ch) != "Cf"
+        )
+    return text
+
+
+def has_bold(text: str) -> bool:
+    """Read-only bold markup detection (never strips or mutates input)."""
+    if not text:
+        return False
+    return bool(BOLD_RE.search(text if isinstance(text, str) else str(text)))
+
+
+def strip_bold(
+    text: str,
+    *,
+    max_passes: int = 6,
+    fold_fullwidth: bool = False,
+) -> str:
+    """Bounded-pass bold markup removal for sanitization paths only."""
+    if not text:
+        return ""
+    cur = text if isinstance(text, str) else str(text)
+    if fold_fullwidth:
+        cur = strip_invisibles(cur).translate(_FW_FOLD_TABLE)
+    passes = max_passes if (type(max_passes) is int and max_passes >= 1) else 1
+    for _ in range(passes):
+        nxt = _BOLD_STRICT_RE.sub("", cur)
+        nxt = _UNCLOSED_BOLD_TAIL_RE.sub("", nxt)
+        if nxt == cur:
+            break
+        cur = nxt
+    return cur
+
+
+def strip_control_blocks_linear(text: str, *, control_tags=None) -> str:
+    """Strictly O(n) stack-based removal of <control_role>...</control_role> blocks."""
+    if not text:
+        return ""
+    if not isinstance(text, str):
+        text = str(text)
+    if "<" not in text:
+        return text
+    tags = _CONTROL_TAGS if control_tags is None else control_tags
+    n = len(text)
+    matched_spans: list[tuple[int, int]] = []
+    orphan_close_spans: list[tuple[int, int]] = []
+    open_stacks: dict[str, list[int]] = {}
+    for m in _BLOCK_TAG_TOKEN_RE.finditer(text):
+        is_close = bool(m.group(1))
+        name = _BLOCK_TAG_WS_RE.sub("", m.group(2)).lower()
+        if name not in tags:
+            continue
+        start, end = m.start(), m.end()
+        if not is_close:
+            open_stacks.setdefault(name, []).append(start)
+        else:
+            stack = open_stacks.get(name)
+            if stack:
+                open_start = stack.pop()
+                matched_spans.append((open_start, end))
+            else:
+                orphan_close_spans.append((start, end))
+
+    if matched_spans:
+        spans = matched_spans
+    else:
+        spans = list(orphan_close_spans)
+        unclosed = [pos for stack in open_stacks.values() for pos in stack]
+        if unclosed:
+            next_nl = [n] * (n + 1)
+            last_nl = n
+            for idx in range(n - 1, -1, -1):
+                if text[idx] == "\n":
+                    last_nl = idx
+                next_nl[idx] = last_nl
+            for pos in unclosed:
+                spans.append((pos, next_nl[pos]))
+
+    if not spans:
+        return text
+    spans.sort()
+    merged: list[list[int]] = []
+    for s, e in spans:
+        if not merged or s > merged[-1][1]:
+            merged.append([s, e])
+        elif e > merged[-1][1]:
+            merged[-1][1] = e
+
+    out: list[str] = []
+    cursor = 0
+    for s, e in merged:
+        if s > cursor:
+            out.append(text[cursor:s])
+        cursor = e
+    if cursor < n:
+        out.append(text[cursor:])
+    return "".join(out)
+
+
+WHITESPACE_RE = _WHITESPACE_RE
+
+
 def clean_pulse_field(val, max_len: int, default: str = "") -> str:
     """Sanitize and flatten one Workspace Pulse field."""
-    try:
-        limit = int(max_len)
-    except (TypeError, ValueError):
-        limit = 0
-    if limit <= 0:
+    if type(max_len) is not int or max_len <= 0:
         return default
+    limit = max_len
     if val is None:
         raw = ""
     else:

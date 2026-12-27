@@ -380,11 +380,17 @@ def test_claude_agent_default_off_zero_change_and_gated_on(monkeypatch):
     ctx = _ctx("ghost_user", message="帮我查一下今天北京天气")
     orig_tools = claude_agent.CLAUDE_CLIENT_TOOLS
 
-    monkeypatch.delenv("CHLOE_CLAUDE_UNIFIED_TOOLS", raising=False)
+    # Explicit "0" rollback returns the original constant and skips the autonomy brief.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     assert claude_agent.client_tools_for_turn(ctx, _state()) is orig_tools
     blocks_off = asyncio.run(claude_agent._agent_messages(ctx, _state()))[-1]["content"]
     assert [b["type"] for b in blocks_off] == ["text", "text"]
     assert all("不要空口推托" not in b.get("text", "") for b in blocks_off)
+
+    # Default unset (unified tools default on) injects the autonomy brief.
+    monkeypatch.delenv("CHLOE_CLAUDE_UNIFIED_TOOLS", raising=False)
+    blocks_default = asyncio.run(claude_agent._agent_messages(ctx, _state()))[-1]["content"]
+    assert any("不要空口推托" in b.get("text", "") for b in blocks_default)
 
     monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1")
     blocks_on = asyncio.run(claude_agent._agent_messages(ctx, _state()))[-1]["content"]

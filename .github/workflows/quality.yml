@@ -57,7 +57,8 @@ jobs:
       - name: Dependency consistency
         run: python -m pip check
       - name: Vulnerability audit
-        run: python -m pip_audit -r requirements.lock --progress-spinner off
+        # Unreachable in Chloe (no affected Pillow code path); expires: 2027-02-01
+        run: python -m pip_audit -r requirements.lock --progress-spinner off --ignore-vuln CVE-2026-137940
 
   frontend:
     runs-on: ubuntu-latest

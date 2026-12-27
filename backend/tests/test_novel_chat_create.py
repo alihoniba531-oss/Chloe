@@ -141,6 +141,19 @@ def _load_module(name, source):
     return module
 
 
+def _load_dispatch_module(name, source):
+    import sys
+
+    module = types.ModuleType(name)
+    module.__file__ = f"<{name}>"
+    sys.modules[name] = module
+    try:
+        exec(compile(source, module.__file__, "exec"), module.__dict__)
+    finally:
+        sys.modules.pop(name, None)
+    return module
+
+
 def _require_drafts():
     """HEAD 对照时先以 AssertionError 失败，而不是 ImportError / sqlite 错误。"""
     assert (ROOT / "backend/novel/drafts.py").is_file(), "novel/drafts.py 尚未实现"
@@ -169,6 +182,8 @@ def test_switch_matrix_keeps_original_sets_and_object_identity(enabled, monkeypa
     import services.chat_service as chat
     import services.claude_agent as agent
 
+    # Explicit rollback keeps this matrix focused on the novel create switch set.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     ctx = chat.ChatContext("agent-user", "建书", False, None, "建书", [], 0, "persona", [], auth_method=method)
     state = chat.ChatState(trace={}, crisis_level=crisis)
     constant_names = {tool["name"] for tool in agent.CLAUDE_CLIENT_TOOLS}
@@ -204,6 +219,7 @@ def test_create_switch_still_requires_novel_chat_and_whitelist(enabled, monkeypa
     import services.chat_service as chat
     import services.claude_agent as agent
 
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_NOVEL_CHAT", novel_chat)
     monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "1")
     ctx = chat.ChatContext(user, "建书", False, None, "建书", [], 0, "persona", [])
@@ -227,8 +243,11 @@ def test_create_switch_still_requires_novel_chat_and_whitelist(enabled, monkeypa
     ({**DRAFT_ARGS, "min_chapters": 61, "max_chapters": 60}, "最少章数"),
 ])
 def test_invalid_arguments_are_tool_results_and_create_nothing(
-    harness, create_enabled, draft_db, arguments, marker,
+    harness, create_enabled, draft_db, monkeypatch, arguments, marker,
 ):
+    # Legacy rollback path preserves exact pre-unified validation wording and
+    # strict non-coercion of string ints; default-on autonomy coerces/recovers.
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     _require_drafts()
     h = harness
     _configure_turn(h, draft_db.owner)
@@ -586,6 +605,7 @@ def test_bad_switch_copy_is_caught(enabled, monkeypatch):
     marker = "if novel_create_enabled(ctx.user):"
     assert marker in source, "开关判断的实现标记消失，无法做坏副本自检"
     bad = _load_module("bad_agent_switch", source.replace(marker, "if True:", 1))
+    monkeypatch.setenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "0")
     monkeypatch.setenv("CHLOE_NOVEL_CHAT_CREATE", "0")
     ctx = chat.ChatContext(USER, "建书", False, None, "建书", [], 0, "persona", [])
     state = chat.ChatState(trace={})
@@ -627,13 +647,14 @@ def _clear_drafts(path):
         db.commit()
 
 
-def test_bad_one_per_turn_copy_is_caught(harness, create_enabled, draft_db):
-    source = (ROOT / "backend/services/claude_agent.py").read_text(encoding="utf-8")
-    marker = "if draft_written:"
+def test_bad_one_per_turn_copy_is_caught(harness, create_enabled, draft_db, monkeypatch):
+    source = (ROOT / "backend/services/agent_tool_dispatch.py").read_text(encoding="utf-8")
+    marker = "if turn_state.draft_written:"
     assert marker in source, "每轮一份计数器的实现标记消失，无法做坏副本自检"
-    bad = _load_module("bad_agent_twice", source.replace(marker, "if False:", 1))
+    bad_source = source.replace(marker, "if False:", 1)
+    assert bad_source != source
+    bad_dispatch = _load_dispatch_module("bad_dispatch_twice", bad_source)
     h = harness
-    bad.open_agent_stream = h.agent.open_agent_stream
 
     # 正样本：真实实现必须只留一份。
     _run_two_drafts(h.agent, h, draft_db.owner)
@@ -641,7 +662,12 @@ def test_bad_one_per_turn_copy_is_caught(harness, create_enabled, draft_db):
     _clear_drafts(draft_db.db.DB_PATH)
 
     # 坏副本：绕过每轮一份限制后，同一检查函数必须变红。
-    _run_two_drafts(bad, h, draft_db.owner)
+    from services import agent_tool_dispatch
+
+    monkeypatch.setattr(
+        agent_tool_dispatch, "execute_agent_tool", bad_dispatch.execute_agent_tool,
+    )
+    _run_two_drafts(h.agent, h, draft_db.owner)
     with pytest.raises(AssertionError):
         check_one_draft(_draft_rows())
 

@@ -91,6 +91,26 @@ def _owned(record, username: str) -> bool:
     return True
 
 
+def is_watch_rule_enabled(rule: dict) -> bool:
+    if not isinstance(rule, dict):
+        return False
+    val = rule.get("enabled", True)
+    return val is True or (type(val) is int and val == 1)
+
+
+def lookup_rule_capture_state(states: dict, rule_id):
+    if not (isinstance(rule_id, (int, str)) and not isinstance(rule_id, bool)):
+        return None
+    if not isinstance(states, dict):
+        return None
+    if rule_id in states:
+        return states.get(rule_id)
+    str_id = str(rule_id)
+    if str_id in states:
+        return states.get(str_id)
+    return None
+
+
 def _studio_projects_text(projects) -> str:
     """与 domestic_agent._studio_projects_text 相同的摘要格式。"""
     lines = []
@@ -147,8 +167,10 @@ def _match_projects(projects: list[dict], query: str) -> list[dict]:
 def _multiple_candidates_body(candidates: list[dict]) -> str:
     lines = ["找到多个可能的短片项目，请主人指明是哪一个："]
     for item in candidates[:10]:
-        title = text_sanitizer.scrub_untrusted_text(str(item.get("title") or "未命名")[:60])
-        pid = str(item.get("id") or "").strip()
+        title = text_sanitizer.scrub_untrusted_text(
+            str(item.get("title") or "未命名")[:60]
+        ).strip()
+        pid = text_sanitizer.scrub_untrusted_text(str(item.get("id") or "").strip()).strip()
         suffix = f"（id={pid}）" if pid else ""
         lines.append(f"- 《{title}》{suffix}")
     if len(candidates) > 10:
@@ -290,8 +312,7 @@ def _project_stage(project: dict, breakdown: dict | None) -> tuple[str, str]:
     if plan_revision > 0 and (approved is None or plan_revision > approved):
         approved_text = "未确认" if approved is None else str(approved)
         pending.append(
-            f"分集计划待确认（第 {plan_revision} 版，plan_revision {plan_revision} > "
-            f"plan_approved_revision {approved_text}）"
+            f"分集计划待确认（第 {plan_revision} 版，当前已确认：{approved_text}）"
         )
     elif plan_revision > 0 and approved == plan_revision and not setup_confirmed:
         pending.append("开工设定与定妆待确认")
@@ -604,7 +625,7 @@ async def execute_read_local_watch(username: str, args: dict) -> tuple[str, bool
         ]
         enabled_rules = [
             rule for rule in rules
-            if rule.get("enabled") is True or rule.get("enabled") == 1
+            if is_watch_rule_enabled(rule)
         ]
         enabled_ids = [
             rule.get("id") for rule in enabled_rules
@@ -616,7 +637,24 @@ async def execute_read_local_watch(username: str, args: dict) -> tuple[str, bool
             states = {}
         if not isinstance(states, dict):
             states = {}
-        alerts_raw = await database.list_watch_alerts_with_content(username, after=0)
+        new_fn = getattr(database, "list_latest_watch_alerts_with_content", None)
+        old_fn = getattr(database, "list_watch_alerts_with_content", None)
+        default_new = getattr(database, "_DEFAULT_LIST_LATEST_WATCH_ALERTS", None)
+        default_old = getattr(database, "_DEFAULT_LIST_WATCH_ALERTS", None)
+        if (
+            callable(old_fn)
+            and default_old is not None
+            and old_fn is not default_old
+            and new_fn is default_new
+        ):
+            alerts_raw = await old_fn(username, after=0)
+            is_desc = False
+        elif callable(new_fn):
+            alerts_raw = await new_fn(username, limit=50)
+            is_desc = True
+        else:
+            alerts_raw = await old_fn(username, after=0)
+            is_desc = False
         alerts = [
             alert for alert in (alerts_raw if isinstance(alerts_raw, list) else [])
             if isinstance(alert, dict) and _owned(alert, username)
@@ -626,11 +664,10 @@ async def execute_read_local_watch(username: str, args: dict) -> tuple[str, bool
         rule_notes: dict = {}
         for rule in rules:
             rule_id = rule.get("id")
-            enabled = rule.get("enabled") is True or rule.get("enabled") == 1
-            if not enabled:
+            if not is_watch_rule_enabled(rule):
                 rule_notes[rule_id] = ("disabled", "已停用")
                 continue
-            state = states.get(rule_id) if isinstance(rule_id, (int, str)) and not isinstance(rule_id, bool) else None
+            state = lookup_rule_capture_state(states, rule_id)
             message = ""
             if isinstance(state, dict):
                 ok = state.get("ok") is True
@@ -672,7 +709,10 @@ async def execute_read_local_watch(username: str, args: dict) -> tuple[str, bool
                 if len(rules) > 20:
                     lines.append(f"……另有 {len(rules) - 20} 条规则未列出。")
 
-        selected_alerts = list(reversed(alerts[-limit:])) if alerts else []
+        if is_desc:
+            selected_alerts = alerts[:limit]
+        else:
+            selected_alerts = list(reversed(alerts[-limit:])) if alerts else []
         if not selected_alerts:
             lines.append("暂无告警。")
         else:
