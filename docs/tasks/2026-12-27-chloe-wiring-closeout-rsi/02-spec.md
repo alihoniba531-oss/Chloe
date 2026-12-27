@@ -43,11 +43,12 @@
 - `backend/services/tool_autonomy.py`
 - `backend/services/habit_memory.py`
 - `backend/services/runtime_evolution.py`
-- `frontend/app/page.tsx`（仅 SSE `data.replace_text === true` 8 行分支，保留 UTF-8 BOM、8 行 `handleKeyDown` 锁、4 处 `readout font-normal` 与零加粗）
+- `frontend/app/page.tsx`（仅 SSE `data.replace_text === true` 8 行分支及 `ChatStreamEvent.replace_text?: boolean;` 类型声明，保留 UTF-8 BOM、8 行 `handleKeyDown` 锁、4 处 `readout font-normal` 与零加粗）
 
 ### 新增 / 对齐测试
 - `backend/tests/test_byok_client.py`
 - `backend/tests/test_deep_rsi_intelligence.py`
+- `backend/tests/test_ergonomics_phase2.py`
 - `backend/tests/test_discuss_chat_claude.py`
 - `backend/tests/test_discuss_chat_off_turn.py`
 - `backend/tests/test_novel_chat.py`

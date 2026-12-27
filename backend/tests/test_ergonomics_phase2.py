@@ -1012,12 +1012,17 @@ def test_polling_visibility_protocol_in_six_files_and_page_broadcast():
 
 
 def test_backend_agents_wire_tool_whispers_into_tool_branches():
+    dispatcher = ROOT / "backend" / "services" / "agent_tool_dispatch.py"
+    dispatch_src = read_source(dispatcher)
+    assert "from services import tool_whispers" in dispatch_src
+    assert "whisper_state: dict = field(default_factory=dict)" in dispatch_src
+    assert "tool_whispers.whisper_for_tool(name, whisper_state)" in dispatch_src
+    assert "yield chat._sse(ev)" in dispatch_src
+    assert 'name != "generate_image"' in dispatch_src
     for path in (DOMESTIC_AGENT, CLAUDE_AGENT):
         source = read_source(path)
         label = path.relative_to(ROOT).as_posix()
         assert "from services import tool_whispers" in source, label
-        assert "whisper_state = {}" in source, label
-        assert "tool_whispers.whisper_for_tool(name, whisper_state)" in source, label
-        assert "yield chat._sse(ev)" in source, label
-        assert 'if name != "generate_image":' in source, label
+        assert "agent_tool_dispatch" in source, label
+        assert "whisper_state=turn_state.whisper_state" in source, label
     assert TOOL_WHISPERS.is_file()

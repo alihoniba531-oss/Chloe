@@ -126,6 +126,7 @@ _CONTROL_TAGS = frozenset(
 _CONTROL_PREFIXES = tuple(sorted(_CONTROL_TAGS, key=len, reverse=True))
 _MIN_CONTROL_TAG_LEN = min(len(tag) for tag in _CONTROL_TAGS)
 _MAX_CONTROL_TAG_LEN = max(len(tag) for tag in _CONTROL_TAGS)
+_CONTROL_TAG_FIRST_CHARS = frozenset(tag[0] for tag in _CONTROL_TAGS)
 
 # C0 except \n and \t, DEL, and U+034F are removed during preprocessing.
 _DELETE_TABLE = {i: None for i in range(32) if i not in (9, 10)}
@@ -435,6 +436,15 @@ def _scrub_pass(text, repl):
             if not (nxt.isascii() and nxt.isalpha()):
                 pos = i + 1
                 continue
+            if nxt.lower() not in _CONTROL_TAG_FIRST_CHARS:
+                pos = i + 2
+                continue
+            if i + 2 >= n:
+                break
+            c2 = view[i + 2]
+            if not (c2.isascii() and (c2.isalnum() or c2 in "_-")):
+                pos = i + 2
+                continue
             match = _TAG_NAME_RE.match(view, i + 1)
             if not match:
                 pos = i + 1
@@ -619,8 +629,9 @@ def scrub_untrusted_text(text: str, repl: str = "「已隔离」") -> str:
     if not filtered:
         return ""
     cleaned = _scrub_pass(filtered, repl)
-    # Second pass closes nested constructions such as <s<system>ystem>.
-    cleaned = _scrub_pass(cleaned, repl)
+    # Second pass closes nested constructions such as <s<system>ystem>; skip when pass 1 was a no-op.
+    if cleaned != filtered:
+        cleaned = _scrub_pass(cleaned, repl)
     for literal in ("<<<", ">>>", "<|", "|>", "</", "/>", "【/"):
         cleaned = cleaned.replace(literal, " ")
     return cleaned

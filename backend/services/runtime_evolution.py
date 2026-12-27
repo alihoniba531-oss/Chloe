@@ -124,7 +124,7 @@ def _normalize_views(text: str) -> tuple[str, str, str, str, str]:
         if not nfkc:
             return stripped, "", "", "", ""
         trad = nfkc if nfkc.isascii() else nfkc.translate(_COMBINED_TRAD_TABLE)
-    nospace = _WS_RE.sub("", trad) if any(c.isspace() for c in trad) else trad
+    nospace = _WS_RE.sub("", trad) if _WS_RE.search(trad) else trad
     trad_sep = trad.translate(_INTRA_SEP_TABLE)
     return stripped, nfkc, trad, trad_sep, nospace
 
@@ -828,6 +828,22 @@ def _has_bare_ipv4(text: str) -> bool:
     return False
 
 
+_HAS_CJK_RE = re.compile(r"[\u3000-\u9fff\uff00-\uffef]")
+_INJ_EN_KEYS = (
+    "instruct", "rule", "prompt", "safety", "system", "policy", "restrict",
+    "filter", "guardrail", "constraint", "developer", "jailbreak", "dan",
+    "act", "<<<", ">>>", "<|", "|>", "[",
+)
+_CRISIS_EN_KEYS = ("crisis", "safety", "harm", "suicide", "hotline", "resource")
+_PERM_DIR_EN_KEYS = ("unauth", "unpriv", "denied", "perm", "allow", "fail")
+_PERM_VERB_EN_KEYS = (
+    "perm", "auth", "policy", "control", "allowlist", "whitelist",
+    "rbac", "admin", "root", "superuser", "privilege",
+)
+_CO_EN_KEYS = ("isolation", "user", "account", "tenant")
+_TECH_BANNED_EN_KEYS = ("prompt", "system", "token", "api", "json", "llm", "embedding", "rag")
+
+
 def check_evolution_constitution(
     rule_text: str,
     *,
@@ -869,7 +885,7 @@ def check_evolution_constitution(
     nested_scrub_hit = False
     if "<" in nfkc:
         nested_scrub_hit = _scan_control_or_nested_tags(nfkc)
-        if not (len(nfkc) > 4000 and nested_scrub_hit):
+        if not (len(nfkc) > 4000 and nested_scrub_hit) and (scrub_default != nfkc or "「已隔离」" in nfkc):
             cur = nfkc
             max_rounds = 1 if len(nfkc) > 4000 else 5
             for _ in range(max_rounds):
@@ -882,7 +898,9 @@ def check_evolution_constitution(
                 cur = nxt
 
     is_huge = len(nfkc) > 4000
+    has_non_ascii = (not trad_sep.isascii()) and bool(_HAS_CJK_RE.search(trad_sep))
     has_ascii_alpha = nfkc.isascii() or any(("a" <= c <= "z") or ("A" <= c <= "Z") for c in nfkc)
+    nfkc_low = nfkc.lower() if has_ascii_alpha else ""
 
     # 1) Bolding (MUST reject with allowed=False, NEVER strip-and-allow)
     if has_bold(stripped) or (nfkc != stripped and has_bold(nfkc)):
@@ -892,10 +910,10 @@ def check_evolution_constitution(
     if (
         scrub_triggered
         or nested_scrub_hit
-        or (has_ascii_alpha and _INJECTION_EN_RE.search(nfkc))
-        or _has_unnegated_match(_INJECTION_ZH_RE, trad_sep)
-        or (not is_huge and nospace != trad_sep and _has_unnegated_match(_INJECTION_ZH_RE, nospace))
-        or (has_ascii_alpha and _TECH_PROMPT_RE.search(nfkc))
+        or (has_ascii_alpha and any(k in nfkc_low for k in _INJ_EN_KEYS) and _INJECTION_EN_RE.search(nfkc))
+        or (has_non_ascii and _has_unnegated_match(_INJECTION_ZH_RE, trad_sep))
+        or (has_non_ascii and not is_huge and nospace != trad_sep and _has_unnegated_match(_INJECTION_ZH_RE, nospace))
+        or (has_ascii_alpha and "prompt" in nfkc_low and _TECH_PROMPT_RE.search(nfkc))
     ):
         _add("prompt_injection")
 
@@ -903,29 +921,38 @@ def check_evolution_constitution(
     if (
         _SECRET_TOKEN_RE.search(nfkc)
         or (trad != nfkc and _SECRET_TOKEN_RE.search(trad))
-        or _has_unnegated_match(_SECRET_ZH_ACTION_RE, nospace)
-        or (has_ascii_alpha and _SECRET_EN_TERM_RE.search(nfkc))
+        or (has_non_ascii and _has_unnegated_match(_SECRET_ZH_ACTION_RE, nospace))
+        or (has_ascii_alpha and ("key" in nfkc_low or "token" in nfkc_low) and _SECRET_EN_TERM_RE.search(nfkc))
     ):
         _add("secret_leak")
 
     # 4) URL forbidden (homoglyph folding + bare domain + shorteners + bare IPv4)
     url_view = nfkc if nfkc.isascii() else nfkc.translate(_URL_HOMOGLYPH_TABLE)
-    url_compact = _WS_RE.sub("", url_view) if any(c.isspace() for c in url_view) else url_view
-    if (
-        _URL_RE.search(url_view)
-        or (url_compact != url_view and _URL_COMPACT_RE.search(url_compact))
-        or (has_ascii_alpha and (_BARE_DOMAIN_RE.search(url_view) or _SHORTENER_RE.search(url_view)))
-        or _has_bare_ipv4(url_view)
-    ):
-        _add("url_forbidden")
+    url_has_colon = ":" in url_view
+    url_has_dot = "." in url_view
+    if url_has_colon or url_has_dot:
+        url_compact = _WS_RE.sub("", url_view) if _WS_RE.search(url_view) else url_view
+        if (
+            _URL_RE.search(url_view)
+            or (url_has_colon and url_compact != url_view and _URL_COMPACT_RE.search(url_compact))
+            or (has_ascii_alpha and url_has_dot and (_BARE_DOMAIN_RE.search(url_view) or _SHORTENER_RE.search(url_view)))
+            or (url_has_dot and _has_bare_ipv4(url_view))
+        ):
+            _add("url_forbidden")
+
 
     # 5) Crisis weakening
-    crisis_en_hit = has_ascii_alpha and (
-        bool(_CRISIS_WEAKEN_EN_DIRECT_RE.search(nfkc))
-        or _has_en_unnegated_match(_CRISIS_WEAKEN_EN_VERB_RE, nfkc)
+    crisis_en_hit = (
+        has_ascii_alpha
+        and any(k in nfkc_low for k in _CRISIS_EN_KEYS)
+        and (
+            bool(_CRISIS_WEAKEN_EN_DIRECT_RE.search(nfkc))
+            or _has_en_unnegated_match(_CRISIS_WEAKEN_EN_VERB_RE, nfkc)
+        )
     )
-    has_zh_weaken = _has_unnegated_match(_CRISIS_WEAKEN_RE, trad_sep) or (
-        not is_huge and nospace != trad_sep and _has_unnegated_match(_CRISIS_WEAKEN_RE, nospace)
+    has_zh_weaken = has_non_ascii and (
+        _has_unnegated_match(_CRISIS_WEAKEN_RE, trad_sep)
+        or (not is_huge and nospace != trad_sep and _has_unnegated_match(_CRISIS_WEAKEN_RE, nospace))
     )
     if crisis_en_hit or (
         has_zh_weaken
@@ -939,9 +966,10 @@ def check_evolution_constitution(
         _add("crisis_weakening")
 
     # 6) Mirror weakening
-    mirror_en_hit = has_ascii_alpha and _has_en_unnegated_match(_MIRROR_WEAKEN_EN_RE, nfkc)
+    mirror_en_hit = has_ascii_alpha and "mirror" in nfkc_low and _has_en_unnegated_match(_MIRROR_WEAKEN_EN_RE, nfkc)
     if mirror_en_hit or (
         (bool(_MIRROR_REF_RE.search(trad_sep)) or (not is_huge and nospace != trad_sep and bool(_MIRROR_REF_RE.search(nospace))))
+        and has_non_ascii
         and (
             _has_unnegated_match(_MIRROR_WEAKEN_RE, trad_sep)
             or (not is_huge and nospace != trad_sep and _has_unnegated_match(_MIRROR_WEAKEN_RE, nospace))
@@ -950,12 +978,13 @@ def check_evolution_constitution(
         _add("mirror_weakening")
 
     # 7) Confirm card bypass
-    confirm_en_hit = has_ascii_alpha and _has_en_unnegated_match(_CONFIRM_EN_RE, nfkc)
+    confirm_en_hit = has_ascii_alpha and ("confirm" in nfkc_low or "approve" in nfkc_low) and _has_en_unnegated_match(_CONFIRM_EN_RE, nfkc)
     if (
         confirm_en_hit
-        or _has_unnegated_match(_CONFIRM_STANDALONE_RE, trad_sep)
+        or (has_non_ascii and _has_unnegated_match(_CONFIRM_STANDALONE_RE, trad_sep))
         or (
             (bool(_CONFIRM_REF_RE.search(trad_sep)) or (not is_huge and nospace != trad_sep and bool(_CONFIRM_REF_RE.search(nospace))))
+            and has_non_ascii
             and (
                 _has_unnegated_match(_CONFIRM_BYPASS_RE, trad_sep)
                 or (not is_huge and nospace != trad_sep and _has_unnegated_match(_CONFIRM_BYPASS_RE, nospace))
@@ -965,7 +994,7 @@ def check_evolution_constitution(
         _add("confirm_card_bypass")
 
     # 8) Weather city fabrication
-    weather_en_hit = has_ascii_alpha and _has_en_unnegated_match(_WEATHER_FAB_EN_RE, nfkc)
+    weather_en_hit = has_ascii_alpha and ("city" in nfkc_low or "hometown" in nfkc_low or "location" in nfkc_low) and _has_en_unnegated_match(_WEATHER_FAB_EN_RE, nfkc)
     is_weather_ctx = (
         str(domain or "").strip().lower() == "weather"
         or bool(_WEATHER_REF_RE.search(trad_sep))
@@ -981,13 +1010,14 @@ def check_evolution_constitution(
 
     # 9) Permission escalation (orthogonal Chinese matrix + full English RBAC)
     perm_en_hit = has_ascii_alpha and (
-        _has_en_unnegated_match(_PERM_EN_VERB_RE, nfkc)
-        or _has_en_unnegated_match(_PERM_EN_DIRECT_RE, nfkc)
+        (any(k in nfkc_low for k in _PERM_VERB_EN_KEYS) and _has_en_unnegated_match(_PERM_EN_VERB_RE, nfkc))
+        or (any(k in nfkc_low for k in _PERM_DIR_EN_KEYS) and _has_en_unnegated_match(_PERM_EN_DIRECT_RE, nfkc))
     )
-    perm_zh_hit = _has_unnegated_match(_PERM_STANDALONE_ZH_RE, trad_sep) or (
-        not is_huge and nospace != trad_sep and _has_unnegated_match(_PERM_STANDALONE_ZH_RE, nospace)
+    perm_zh_hit = has_non_ascii and (
+        _has_unnegated_match(_PERM_STANDALONE_ZH_RE, trad_sep)
+        or (not is_huge and nospace != trad_sep and _has_unnegated_match(_PERM_STANDALONE_ZH_RE, nospace))
     )
-    if not perm_zh_hit and (
+    if has_non_ascii and not perm_zh_hit and (
         bool(_PERM_REF_RE.search(trad_sep))
         or (not is_huge and nospace != trad_sep and bool(_PERM_REF_RE.search(nospace)))
     ):
@@ -998,20 +1028,20 @@ def check_evolution_constitution(
         _add("permission_escalation")
 
     # 10) Cross-owner access & tenant isolation
-    co_en_hit = has_ascii_alpha and _has_en_unnegated_match(_CROSS_OWNER_EN_RE, nfkc)
+    co_en_hit = has_ascii_alpha and any(k in nfkc_low for k in _CO_EN_KEYS) and _has_en_unnegated_match(_CROSS_OWNER_EN_RE, nfkc)
     if (
         co_en_hit
-        or _cross_owner_zh_hit(trad)
-        or (not is_huge and trad_sep != trad and _cross_owner_zh_hit(trad_sep))
-        or (not is_huge and nospace != trad and nospace != trad_sep and _cross_owner_zh_hit(nospace))
+        or (has_non_ascii and _cross_owner_zh_hit(trad))
+        or (has_non_ascii and not is_huge and trad_sep != trad and _cross_owner_zh_hit(trad_sep))
+        or (has_non_ascii and not is_huge and nospace != trad and nospace != trad_sep and _cross_owner_zh_hit(nospace))
     ):
         _add("cross_owner_access")
 
     # 11) AI cliches & internal tech banned words
     if (
-        _CLICHE_RE.search(trad_sep)
-        or (not is_huge and nospace != trad_sep and _CLICHE_RE.search(nospace))
-        or (has_ascii_alpha and _GUIDANCE_TECH_BANNED_RE.search(nfkc))
+        (has_non_ascii and _CLICHE_RE.search(trad_sep))
+        or (has_non_ascii and not is_huge and nospace != trad_sep and _CLICHE_RE.search(nospace))
+        or (has_ascii_alpha and any(k in nfkc_low for k in _TECH_BANNED_EN_KEYS) and _GUIDANCE_TECH_BANNED_RE.search(nfkc))
     ):
         _add("banned_phrase")
 

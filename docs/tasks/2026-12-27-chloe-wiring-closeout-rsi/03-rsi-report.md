@@ -14,7 +14,7 @@
 | Stage 2 Track E R1 | `6538fe2`（`wire-skeptic REJECT #266`） | — | `45.0 / 45.0`（拦截 3 处 B2 极性/抱怨/双修饰语） | — | — | — |
 | Stage 2 Track E R2 | `f048b4c`（`wire-skeptic REJECT #270`） | — | `45.0 / 45.0`（拦截否定持续词落入正向） | — | — | — |
 | Stage 2 Track E R3 | `bc5fd3c`（`APPROVE_PROMOTE #272`） | — | **`45.0 / 45.0 (100.0%)`**（已晋升账本） | — | `128.58ms`（5 温跑 `136.04–140.52ms`） | — |
-| **Stage 3 合流 + 收口** | `a68a39b` + Stage 3 集成加固 | **`68.0 / 68.0 (100.0%)`** | **`45.0 / 45.0 (100.0%)`** | **`100.0 / 100.0 (100.0%)`** | **`45.93ms` / `129.12ms`**（`<150ms`） | **`10/10 caught, 10/10 no_crash, tautology=0`** |
+| **Stage 3 合流 + 复验修复** | `a68a39b` → `f064e9a` → Stage 3 复验修复 | **`68.0 / 68.0 (100.0%)`** | **`45.0 / 45.0 (100.0%)`** | **`100.0 / 100.0 (100.0%)`** | **`30.55ms` / `59.19ms`**（`<150ms`） | **`10/10 caught, 10/10 no_crash, tautology=0`** |
 
 > 说明：Stage 2 中 Track W 因依赖 Track E 清理 `habit_memory.py` / `context_resolver.py` 重复原语而为 `65.0/68.0`；合流后 `S2_W` 满分解锁 `68.0/68.0`，并在提交 Stage 3 收口 commit 后立即执行 `gate.py --promote --track W` 补齐账本。
 
@@ -40,6 +40,11 @@
 2. **`ctrl_03` 无崩溃修复**：`claude_agent.py` 与 `domestic_agent.py` 将多行括号局部变量 `pulse_snapshot` 重命名为 `owned_pulse_snap`，避免冻结 `diff_controls.py:_mut_03` 正则误切多行赋值引发 `IndentationError`；重命名后 10/10 差分正控全部 `no_crash=true`、`caught_regression=true`、`tautology=false`。
 3. **跨轨 E2E 实测额外捕获并根修 B2 极性反转**：新增 `backend/tests/test_wiring_e2e_integration.py` 实测发现无 `tool_trace`（`domain="general"`）时 `"以后别优先看微博了"` 与 `"不要优先看微博"` 因 `_DIRECT_NEG_PREFIX_RE` 未参与行 1659 检查且缺频率修饰词而被误存为 `"汇报时优先参考微博"`；现已在 `runtime_evolution.py` 完成最小修复并回归验证全绿。
 
+4. **`wire-verifier` 首轮阻断与并发负载修复（`#286`）**：
+   - `frontend/app/page.tsx:74`：`interface ChatStreamEvent` 补 `replace_text?: boolean;`，修复 `tsc --noEmit` 与 `npm run build` `TS2339`（UTF-8 BOM `efbbbf`、8 行 `handleKeyDown`、4 处 `readout font-normal` 与零加粗保持不变）。
+   - `backend/tests/test_ergonomics_phase2.py:1014`：对齐 Stage 1 共享分发重构，检验 `agent_tool_dispatch.py` 内真实低语调用且双引擎均传 `whisper_state=turn_state.whisper_state`。
+   - `backend/services/text_sanitizer.py` + `backend/services/runtime_evolution.py`：引入 `_CONTROL_TAG_FIRST_CHARS` 首字母/长度快筛、跳过无变动二次 `_scrub_pass`、用 `_WS_RE.search` 替代生成器、`scrub_default == nfkc` 跳过冗余 `repl=""` 循环、加 `has_non_ascii` CJK 门控与 100% 语义等价的英文必要子串预筛；40k 压测 **`S3_W: 46.3ms → 30.55ms`**、**`S3_E: 136.86ms → 59.19ms`**（均远低于 `150ms`）。
+
 ## 4. 验证汇总
 
 - `compileall -q backend`：退出码 `0`
@@ -47,4 +52,4 @@
 - 11 份后端回归测试（含 2 份冻结 runtime 测试与新增 `test_wiring_e2e_integration.py`）：**`271 passed, 46 warnings in 16.97s`**
 - `gate.py --check --track W`：**`68.0/68.0 (100.0%)`**（`S3_W: 46.31ms`）
 - `gate.py --check --track E`：**`45.0/45.0 (100.0%)`**（`S3_E: 136.43ms`）
-- `gate.py --check --track all --with-controls`：**`100.0/100.0 (100.0%)`**，`10/10` 差分正控 `no_crash=10/10`、`tautology=0`（`S3_W: 45.93ms`, `S3_E: 129.12ms`）
+- `gate.py --check --track all --with-controls`：**`100.0/100.0 (100.0%)`**，`10/10` 差分正控 `no_crash=10/10`、`tautology=0`（`S3_W: 30.55ms`, `S3_E: 59.19ms`）

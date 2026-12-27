@@ -79,6 +79,7 @@ interface ChatStreamEvent {
   tool?: unknown;
   text?: string;
   speak?: boolean;
+  replace_text?: boolean;
   card?: CardData;
   append?: boolean;
   error?: string;
