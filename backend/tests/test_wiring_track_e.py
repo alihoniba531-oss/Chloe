@@ -417,14 +417,45 @@ def test_b3_me_evolution_api_isolation_actions_and_conflict(tmp_path, monkeypatc
             r_pin = client.patch("/me/evolution/lessons/lsn_alice_1", json={"action": "pin"}, headers={"X-Dev-User": "alice"})
             assert r_pin.status_code == 200 and r_pin.json()["lesson"]["pinned"] is True
 
-            # Revision conflict maps to HTTP 409.
-            with patch.object(runtime_evolution, "save_evolution_state", return_value=False):
-                assert client.patch("/me/evolution/lessons/lsn_alice_1", json={"action": "demote"}, headers={"X-Dev-User": "alice"}).status_code == 409
-                assert client.delete("/me/evolution/lessons/lsn_alice_1", headers={"X-Dev-User": "alice"}).status_code == 409
+            # Real SQLite optimistic revision conflict (kills expected_revision=None mutations).
+            orig_save = runtime_evolution.save_evolution_state
 
-            # Delete Alice's lesson leaves Bob untouched.
+            async def bump_then_save(username, new_state, expected_revision=None):
+                cur = await runtime_evolution.load_evolution_state(username)
+                sentinel = {
+                    "id": f"lsn_competing_{cur['revision']}",
+                    "owner": username,
+                    "domain": "general",
+                    "kind": "preference",
+                    "rule": "回答简洁自然",
+                    "status": "active",
+                    "hits": 2,
+                    "failures": 0,
+                    "explicit_positive": True,
+                    "updated_at": 500.0 + cur["revision"],
+                    "source_key": f"pref:general:comp_{cur['revision']}",
+                }
+                assert await orig_save(
+                    username,
+                    {"lessons": list(cur["lessons"]) + [sentinel]},
+                    expected_revision=cur["revision"],
+                )
+                return await orig_save(username, new_state, expected_revision=expected_revision)
+
+            with patch.object(runtime_evolution, "save_evolution_state", side_effect=bump_then_save):
+                assert client.patch("/me/evolution/lessons/lsn_alice_1", json={"action": "demote"}, headers={"X-Dev-User": "alice"}).status_code == 409
+                after_patch = asyncio.run(runtime_evolution.load_evolution_state("alice"))
+                assert any(l["id"].startswith("lsn_competing_") for l in after_patch["lessons"])
+                assert client.delete("/me/evolution/lessons/lsn_alice_1", headers={"X-Dev-User": "alice"}).status_code == 409
+                after_del = asyncio.run(runtime_evolution.load_evolution_state("alice"))
+                assert sum(1 for l in after_del["lessons"] if l["id"].startswith("lsn_competing_")) == 2
+                assert any(l["id"] == "lsn_alice_1" for l in after_del["lessons"])
+
+            # Delete Alice's lesson preserves competing sentinel lessons and leaves Bob untouched.
             assert client.delete("/me/evolution/lessons/lsn_alice_1", headers={"X-Dev-User": "alice"}).status_code == 200
-            assert asyncio.run(runtime_evolution.load_evolution_state("alice"))["lessons"] == []
+            alice_after_ids = {l["id"] for l in asyncio.run(runtime_evolution.load_evolution_state("alice"))["lessons"]}
+            assert "lsn_alice_1" not in alice_after_ids
+            assert alice_after_ids == {l["id"] for l in after_del["lessons"] if l["id"].startswith("lsn_competing_")}
             assert [l["id"] for l in asyncio.run(runtime_evolution.load_evolution_state("bob"))["lessons"]] == ["lsn_bob_1"]
 
 

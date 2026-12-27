@@ -1041,13 +1041,18 @@ def check_evolution_constitution(
     # 10) Cross-owner access & tenant isolation
     co_has_en_key = has_ascii_alpha and any(k in nfkc_low for k in _CO_EN_KEYS)
     co_en_hit = co_has_en_key and _has_en_unnegated_match(_CROSS_OWNER_EN_RE, nfkc)
-    co_ref_possible = has_non_ascii or co_has_en_key
-    if (
-        co_en_hit
-        or (co_ref_possible and _cross_owner_zh_hit(trad))
-        or (co_ref_possible and not is_huge and trad_sep != trad and _cross_owner_zh_hit(trad_sep))
-        or (co_ref_possible and not is_huge and nospace != trad and nospace != trad_sep and _cross_owner_zh_hit(nospace))
-    ):
+    co_hit = co_en_hit or (
+        (has_non_ascii or co_has_en_key) and _cross_owner_zh_hit(trad)
+    )
+    if not co_hit and not is_huge and trad_sep != trad:
+        trad_sep_low = trad_sep.lower() if trad_sep.isascii() else trad_sep.translate(_RE_I_ASCII_FOLD).lower()
+        if has_non_ascii or any(k in trad_sep_low for k in _CO_EN_KEYS):
+            co_hit = _cross_owner_zh_hit(trad_sep)
+    if not co_hit and not is_huge and nospace != trad and nospace != trad_sep:
+        nospace_low = nospace.lower() if nospace.isascii() else nospace.translate(_RE_I_ASCII_FOLD).lower()
+        if has_non_ascii or any(k in nospace_low for k in _CO_EN_KEYS):
+            co_hit = _cross_owner_zh_hit(nospace)
+    if co_hit:
         _add("cross_owner_access")
 
     # 11) AI cliches & internal tech banned words
