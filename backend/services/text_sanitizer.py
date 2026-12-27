@@ -198,11 +198,11 @@ _FW_FOLD_TABLE = _build_fw_fold_table()
 # Read-only detection regex matching runtime_evolution refusal semantics.
 BOLD_RE = re.compile(r"\*\*|__|</?(?:b|strong)(?=[\s/>]|$)", re.IGNORECASE)
 _BOLD_STRICT_RE = re.compile(
-    r"\*\*|__|[<＜]\s*/?\s*(?:b|strong)(?=\s|[/＞>])[^<＜>＞]*[>＞]",
+    r"\*\*|__|[<＜]/?(?:b|strong)(?=\s|[/＞>])[^<＜>＞]*[>＞]",
     re.IGNORECASE,
 )
 _UNCLOSED_BOLD_TAIL_RE = re.compile(
-    r"[<＜]\s*/?\s*(?:b|strong)(?=\s|[/＞>]|$)[^<＜>＞]*$",
+    r"[<＜]/?(?:b|strong)(?=\s|[/＞>]|$)[^<＜>＞]*$",
     re.IGNORECASE,
 )
 _BLOCK_TAG_TOKEN_RE = re.compile(

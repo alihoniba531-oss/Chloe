@@ -1046,7 +1046,7 @@ _POSITIVE_SWITCH_INTENT_RE = re.compile(
     r"改成|换成|改为|换为|改看|改用|改查|换看|换用|换查|只看|仅看|只查|以后|往后|之后|从现在起|默认|优先|请用|请改|请换|帮我用|给我用|想要|想看|希望|还是用|还是看"
 )
 _SWITCH_VERB_RE = re.compile(r"^(?:改成|换成|改为|换为|改看|改用|改查|换看|换用|换查|只看|仅看|只查)")
-_DIRECT_NEG_PREFIX_RE = re.compile(r"(?:别再?|不要再?|不再|别老|不要老)(?:给我|帮我|替我)?$")
+_DIRECT_NEG_PREFIX_RE = re.compile(r"(?:别再?|不要再?|不再)(?:总是|一直|总|老|每次|固定)?(?:给我|帮我|替我)?$")
 _POSITIVE_FB_RE = re.compile(
     r"不错|很好|省心|刚刚好|很棒|赞|满意|喜欢|就这样|挺好|好使|舒服|清楚|合心意|正合适|真方便"
 )
@@ -1656,8 +1656,10 @@ def distill_lessons_from_trace(
                     if is_switch_verb:
                         if _DIRECT_NEG_PREFIX_RE.search(prefix):
                             continue
-                    elif is_neg_clause and _PURE_NEG_CUE_RE.search(prefix):
-                        # Never invert e.g. "别再优先看B站了" into a positive preference.
+                    elif is_neg_clause and (
+                        _PURE_NEG_CUE_RE.search(prefix) or _DIRECT_NEG_PREFIX_RE.search(prefix)
+                    ):
+                        # Never invert e.g. "别再优先看B站了" / "以后别优先看微博了" / "不要优先看微博".
                         continue
                     tok = _clean_slot(m.group(1))
                     if domain == "hot_topics" and tok.endswith("热榜") and len(tok) > 2:

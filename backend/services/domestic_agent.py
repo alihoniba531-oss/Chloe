@@ -341,7 +341,7 @@ async def _agent_messages(ctx, state):
                 if isinstance(state, dict)
                 else getattr(state, "_workspace_pulse_snapshot", None)
             )
-            pulse_snapshot = (
+            owned_pulse_snap = (
                 raw_snap.get("snapshot")
                 if (
                     isinstance(raw_snap, dict)
@@ -366,7 +366,7 @@ async def _agent_messages(ctx, state):
                 history=getattr(ctx, "history", None),
                 permissions=perms,
                 available_tools=turn_tool_names,
-                pulse_snapshot=pulse_snapshot,
+                pulse_snapshot=owned_pulse_snap,
                 lessons=evo_state.get("lessons"),
                 user_id=user_id,
                 mode=mode,

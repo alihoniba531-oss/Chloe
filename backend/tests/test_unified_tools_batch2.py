@@ -223,14 +223,16 @@ def test_local_watch_tool_and_pulse_use_latest_desc_and_isolate_users(monkeypatc
     for absent in ("alice告警57", "alice告警50", "alice告警48", "bob", "bob告警"):
         assert absent not in result, absent
 
+    from services import context_resolver
+
     captured = []
-    original_build = workspace_pulse.build_workspace_pulse
+    original_prio = context_resolver.prioritize_workspace_pulse
 
-    def spy_build(snapshot, **kwargs):
+    def spy_prio(snapshot, **kwargs):
         captured.append((snapshot, kwargs))
-        return original_build(snapshot, **kwargs)
+        return original_prio(snapshot, **kwargs)
 
-    monkeypatch.setattr(workspace_pulse, "build_workspace_pulse", spy_build)
+    monkeypatch.setattr(context_resolver, "prioritize_workspace_pulse", spy_prio)
     ctx = _namespace_ctx("alice", auth_method="jwt")
     state = _namespace_state(trace={"mode": "friend"})
     pulse = asyncio.run(workspace_pulse.collect_workspace_pulse(ctx, state))
@@ -284,14 +286,16 @@ def test_watch_alert_old_function_monkeypatch_fallback_preserves_order(monkeypat
     assert result.index("旧告警14") < result.index("旧告警13")
     assert calls and calls[-1] == ("alice", 0)
 
+    from services import context_resolver
+
     captured = []
-    original_build = workspace_pulse.build_workspace_pulse
+    original_prio = context_resolver.prioritize_workspace_pulse
 
-    def spy_build(snapshot, **kwargs):
+    def spy_prio(snapshot, **kwargs):
         captured.append((snapshot, kwargs))
-        return original_build(snapshot, **kwargs)
+        return original_prio(snapshot, **kwargs)
 
-    monkeypatch.setattr(workspace_pulse, "build_workspace_pulse", spy_build)
+    monkeypatch.setattr(context_resolver, "prioritize_workspace_pulse", spy_prio)
     ctx = _namespace_ctx("alice", auth_method="jwt")
     state = _namespace_state(trace={"mode": "friend"})
     pulse = asyncio.run(workspace_pulse.collect_workspace_pulse(ctx, state))
@@ -1241,14 +1245,16 @@ def test_watch_rule_enabled_and_capture_states_str_keys(monkeypatch):
         assert f"- {disabled_name}：已停用" in result
     assert capture_calls[-1] == ("alice", [1, 2, 7])
 
+    from services import context_resolver
+
     captured = []
-    original_build = workspace_pulse.build_workspace_pulse
+    original_prio = context_resolver.prioritize_workspace_pulse
 
-    def spy_build(snapshot, **kwargs):
+    def spy_prio(snapshot, **kwargs):
         captured.append((snapshot, kwargs))
-        return original_build(snapshot, **kwargs)
+        return original_prio(snapshot, **kwargs)
 
-    monkeypatch.setattr(workspace_pulse, "build_workspace_pulse", spy_build)
+    monkeypatch.setattr(context_resolver, "prioritize_workspace_pulse", spy_prio)
     ctx = _namespace_ctx("alice", auth_method="jwt")
     state = _namespace_state(trace={"mode": "friend"})
     pulse = asyncio.run(workspace_pulse.collect_workspace_pulse(ctx, state))

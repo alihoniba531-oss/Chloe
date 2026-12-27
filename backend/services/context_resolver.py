@@ -616,7 +616,13 @@ def _extract_pulse_section(domain: str, block, current_user: str) -> tuple[str, 
             parts.append(f"已写{_safe_int(done)}章")
         if status:
             parts.append(f"状态{status}")
-        attn = bool(first.get("awaiting_plan") or first.get("awaiting_review") or status in ("awaiting_plan", "awaiting_review"))
+        awaiting_plan = bool(first.get("awaiting_plan")) or status == "awaiting_plan"
+        awaiting_review = bool(first.get("awaiting_review")) or status == "awaiting_review"
+        if awaiting_plan:
+            parts.append("等待确认细纲")
+        if awaiting_review:
+            parts.append("等待确认新章")
+        attn = bool(awaiting_plan or awaiting_review)
         full = f"书斋：「{t0}」" + (("，" + "，".join(parts)) if parts else "")
         compact = f"书斋：「{t0[:20]}」" + (f"，{status}" if status else "")
         return full, compact, titles, attn
@@ -636,8 +642,16 @@ def _extract_pulse_section(domain: str, block, current_user: str) -> tuple[str, 
                 spent = None
         titles = [_clean_pulse_val(it.get("title"), 40, "未命名") for it in items]
         if items:
+            first = items[0]
             t0 = titles[0]
             parts = []
+            aspect = first.get("aspect")
+            if aspect in (None, ""):
+                aspect = first.get("aspect_ratio")
+            if aspect not in (None, ""):
+                cleaned_aspect = _clean_pulse_val(aspect, 20)
+                if cleaned_aspect:
+                    parts.append(f"画幅 {cleaned_aspect}")
             if failed > 0:
                 parts.append(f"失败任务{failed}")
             if spent is not None:
@@ -665,9 +679,9 @@ def _extract_pulse_section(domain: str, block, current_user: str) -> tuple[str, 
         rnd = first.get("round")
         mx = first.get("max_rounds")
         if rnd is not None and mx is not None and _safe_int(mx) > 0:
-            parts.append(f"第{_safe_int(rnd)}/{_safe_int(mx)}轮")
+            parts.append(f"第 {_safe_int(rnd)}/{_safe_int(mx)} 轮")
         elif rnd is not None:
-            parts.append(f"第{_safe_int(rnd)}轮")
+            parts.append(f"第 {_safe_int(rnd)} 轮")
         status = _clean_pulse_val(first.get("status"), 20)
         if status:
             parts.append(f"状态{status}")
@@ -691,7 +705,8 @@ def _extract_pulse_section(domain: str, block, current_user: str) -> tuple[str, 
         err_n = len(errs) if isinstance(errs, (list, tuple)) else _safe_int(errs)
         warn_n = len(warns) if isinstance(warns, (list, tuple)) else _safe_int(warns)
         status = _clean_pulse_val(proj.get("status"), 20)
-        full = f"写歌：「{title}」第{rev}稿，问题{err_n}，提醒{warn_n}" + (f"，{status}" if status else "")
+        status_text = status or "还没有生成记录"
+        full = f"写歌：「{title}」 第 {rev} 稿，自检 问题 {err_n} 个，提醒 {warn_n} 条，最近生成 {status_text}"
         compact = f"写歌：「{title[:18]}」第{rev}稿，问题{err_n}提醒{warn_n}"
         return full, compact, [title], err_n > 0
 
@@ -715,7 +730,7 @@ def _extract_pulse_section(domain: str, block, current_user: str) -> tuple[str, 
         summary = _clean_pulse_val(summary_raw, 80) if summary_raw else ""
         if not (active or unread or capture or summary):
             return "", "", [], False
-        full = f"本机观察：规则{active}，未读{unread}，异常{capture}" + (f"，最近告警：{summary}" if summary else "")
+        full = f"本机观察：启用规则 {active} 条，未读提醒 {unread} 条，采集异常 {capture} 条" + (f"，最近告警：{summary}" if summary else "")
         compact = f"本机观察：未读{unread}异常{capture}" + (f"，{summary[:24]}" if summary else "")
         return full, compact, [summary] if summary else [], (unread > 0 or capture > 0)
 

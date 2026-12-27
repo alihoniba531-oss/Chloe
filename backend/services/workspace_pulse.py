@@ -485,6 +485,7 @@ async def collect_workspace_pulse(
         return ""
     user = _get(ctx, "user", None)
     if not isinstance(user, str) or not user.strip():
+        _set_pulse_snapshot(state, None)
         return ""
     crisis = bool(_get(state, "crisis", False))
     crisis_level = _get(state, "crisis_level", None)

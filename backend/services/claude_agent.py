@@ -337,6 +337,7 @@ async def _agent_messages(ctx, state):
         mode = "friend"
     forbid_reason = trace.get("agent_forbid_reason") if isinstance(trace, dict) else None
     crisis = bool(getattr(state, "crisis", False) or getattr(state, "crisis_level", None) is not None)
+    pending_dyn_blocks = []
     if (
         os.getenv("CHLOE_CLAUDE_UNIFIED_TOOLS", "1") != "0"
         and not crisis
@@ -357,7 +358,7 @@ async def _agent_messages(ctx, state):
         if pulse:
             pulse = pulse[:dyn_budget]
             dyn_blocks.append(pulse)
-            blocks.append({"type": "text", "text": pulse})
+            pending_dyn_blocks.append({"type": "text", "text": pulse})
         try:
             from services import habit_memory
             habit_guidance = habit_memory.extract_turn_habit_guidance(
@@ -372,7 +373,7 @@ async def _agent_messages(ctx, state):
             if rem > 0:
                 habit_guidance = habit_guidance[:rem]
                 dyn_blocks.append(habit_guidance)
-                blocks.append({"type": "text", "text": habit_guidance})
+                pending_dyn_blocks.append({"type": "text", "text": habit_guidance})
         try:
             from services import runtime_evolution, tool_autonomy
             raw_snap = (
@@ -380,7 +381,7 @@ async def _agent_messages(ctx, state):
                 if isinstance(state, dict)
                 else getattr(state, "_workspace_pulse_snapshot", None)
             )
-            pulse_snapshot = (
+            owned_pulse_snap = (
                 raw_snap.get("snapshot")
                 if (
                     isinstance(raw_snap, dict)
@@ -403,7 +404,7 @@ async def _agent_messages(ctx, state):
                 history=getattr(ctx, "history", None),
                 permissions=perms,
                 available_tools=turn_tool_names,
-                pulse_snapshot=pulse_snapshot,
+                pulse_snapshot=owned_pulse_snap,
                 lessons=evo_state.get("lessons"),
                 user_id=user_id,
                 mode=mode,
@@ -416,13 +417,19 @@ async def _agent_messages(ctx, state):
                 sep = 1 if dyn_blocks else 0
                 rem = max(0, dyn_budget - used - sep)
                 if rem > 0:
-                    blocks.append({"type": "text", "text": autonomy_brief[:rem]})
+                    pending_dyn_blocks.append({"type": "text", "text": autonomy_brief[:rem]})
         except Exception:
             pass
     if ctx.has_image:
         image = await asyncio.to_thread(_claude_image_source, ctx.image_base64)
         blocks.append({"type": "image", "source": image})
-    blocks.append({"type": "text", "text": ctx.user_content or "[发了一张图片]"})
+        blocks.append({"type": "text", "text": ctx.user_content or "[发了一张图片]"})
+        if pending_dyn_blocks:
+            blocks.extend(pending_dyn_blocks)
+    else:
+        if pending_dyn_blocks:
+            blocks.extend(pending_dyn_blocks)
+        blocks.append({"type": "text", "text": ctx.user_content or "[发了一张图片]"})
     if current >= 0:
         messages[current] = {"role": "user", "content": blocks}
     else:
@@ -650,6 +657,10 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
     forbid_reason = ""
     if crisis:
         forbid, forbid_reason = True, "crisis"
+        client_tools = []
+        client_names = set()
+    elif mode == "mirror":
+        forbid, forbid_reason = True, "mode_mirror"
         client_tools = []
         client_names = set()
     elif unified_enabled and mode == "friend":
