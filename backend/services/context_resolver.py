@@ -10,15 +10,17 @@ import re
 
 from services import text_sanitizer, unified_intent
 from services.habit_memory import (
-    _WHITESPACE_RE,
     _block_owner_ok,
     _clean_city_strict,
     _has_residual_control,
     _owner_ok,
-    _strip_bold,
-    _strip_invisibles,
     _strip_untrusted_blocks,
     sanitize_untrusted,
+)
+from services.text_sanitizer import (
+    WHITESPACE_RE as _WHITESPACE_RE,
+    strip_bold as _strip_bold,
+    strip_invisibles as _strip_invisibles,
 )
 
 

@@ -3,6 +3,8 @@ import asyncio
 
 import os
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -16,6 +18,10 @@ router = APIRouter()
 
 class DeleteAccountRequest(BaseModel):
     confirmation: str = Field(min_length=1, max_length=100)
+
+
+class EvolutionLessonActionRequest(BaseModel):
+    action: Literal["pin", "demote", "activate"]
 
 
 @router.get("/user/settings")
@@ -154,3 +160,48 @@ async def list_users(request: Request):
         async with db.execute("SELECT username FROM users ORDER BY created_at") as cursor:
             rows = await cursor.fetchall()
     return {"users": [r["username"] for r in rows]}
+
+
+@router.get("/me/evolution")
+async def get_my_evolution(user: str = Depends(get_current_user)):
+    """获取当前用户隔离的自进化规则列表。"""
+    from services.runtime_evolution import list_user_lessons
+
+    return await list_user_lessons(user)
+
+
+@router.delete("/me/evolution/lessons/{lesson_id}")
+async def delete_my_evolution_lesson(
+    lesson_id: str,
+    user: str = Depends(get_current_user),
+):
+    """删除当前用户的一条自进化规则。"""
+    from services.runtime_evolution import EvolutionConflictError, delete_user_lesson
+
+    try:
+        result = await delete_user_lesson(user, lesson_id)
+    except EvolutionConflictError:
+        raise HTTPException(status_code=409, detail="状态已变更，请刷新后重试")
+    if result is None:
+        raise HTTPException(status_code=404, detail="规则不存在")
+    return {"status": "deleted", **result}
+
+
+@router.patch("/me/evolution/lessons/{lesson_id}")
+async def update_my_evolution_lesson(
+    lesson_id: str,
+    body: EvolutionLessonActionRequest,
+    user: str = Depends(get_current_user),
+):
+    """对当前用户的一条自进化规则执行置顶、降权或启用操作。"""
+    from services.runtime_evolution import EvolutionConflictError, update_user_lesson_status
+
+    try:
+        result = await update_user_lesson_status(user, lesson_id, body.action)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="不支持的操作")
+    except EvolutionConflictError:
+        raise HTTPException(status_code=409, detail="状态已变更，请刷新后重试")
+    if result is None:
+        raise HTTPException(status_code=404, detail="规则不存在")
+    return {"status": "ok", **result}
