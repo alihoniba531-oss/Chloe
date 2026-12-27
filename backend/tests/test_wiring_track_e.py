@@ -584,3 +584,79 @@ def test_b2_round2_adversarial_polarity_complaints_and_double_modifiers():
     )
     assert all("rule" not in ev for ev in d_contra["candidates"]), d_contra
     assert any(ev.get("id") == "lsn_table" and ev.get("outcome") == "correction" for ev in d_contra["candidates"])
+
+
+def test_b2_round3_negated_persist_cues_and_switch_verbs():
+    active_bili = {
+        "id": "lsn_bili",
+        "owner": "alice",
+        "domain": "hot_topics",
+        "kind": "preference",
+        "slot": "hot_topics_source",
+        "rule": "看热榜优先看B站",
+        "status": "active",
+        "hits": 2,
+        "failures": 0,
+        "explicit_positive": True,
+        "updated_at": 100.0,
+        "source_key": "pref:hot_topics:bili",
+    }
+    active_brief = {
+        "id": "lsn_brief",
+        "owner": "alice",
+        "domain": "general",
+        "kind": "preference",
+        "slot": "tone_brevity",
+        "rule": "回答简短",
+        "status": "active",
+        "hits": 2,
+        "failures": 0,
+        "explicit_positive": True,
+        "updated_at": 200.0,
+        "source_key": "pref:general:brief",
+    }
+    existing = [active_bili, active_brief]
+
+    # Pure negated persist cues: must demote target and store ZERO new rules (even with empty existing).
+    pure_neg_cases = [
+        ("不要优先看B站", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("以后不要优先看B站", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("别默认用简短回答", [], "lsn_brief"),
+        ("别总是优先看B站", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+        ("以后不要只看B站", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili"),
+    ]
+    for msg, trace, expected_demoted_id in pure_neg_cases:
+        out_empty = runtime_evolution.distill_lessons_from_trace(
+            "alice", msg, trace, existing_lessons=[], now_ts=800.0
+        )
+        assert out_empty["candidates"] == [], f"must not store preference on empty for {msg!r}: {out_empty}"
+
+        out = runtime_evolution.distill_lessons_from_trace(
+            "alice", msg, trace, existing_lessons=existing, now_ts=800.0
+        )
+        cands = out["candidates"]
+        assert cands and all(ev.get("outcome") == "correction" and "rule" not in ev for ev in cands), (
+            f"expected pure demotion for {msg!r}, got {cands}"
+        )
+        assert expected_demoted_id in [ev.get("id") for ev in cands], (
+            f"expected {expected_demoted_id} demoted for {msg!r}, got {cands}"
+        )
+
+    # Negated persist cue + 改看/改用 positive replacement: demote old and emit new target only.
+    switch_cases = [
+        ("别优先查B站，改看知乎", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili", "知乎", "B站"),
+        ("不要优先看B站，改看知乎", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili", "知乎", "B站"),
+        ("别看B站，改看微博", [{"tool": "get_hot_topics", "ok": True}], "lsn_bili", "微博", "B站"),
+        ("不要默认用简短，改用详细", [], "lsn_brief", "详细", "简短"),
+    ]
+    for msg, trace, expected_demoted_id, expect_in, expect_out in switch_cases:
+        out = runtime_evolution.distill_lessons_from_trace(
+            "alice", msg, trace, existing_lessons=existing, now_ts=850.0
+        )
+        cands = out["candidates"]
+        assert any(ev.get("id") == expected_demoted_id and ev.get("outcome") == "correction" for ev in cands), (
+            f"expected {expected_demoted_id} demoted for {msg!r}, got {cands}"
+        )
+        pos = [ev for ev in cands if "rule" in ev]
+        assert len(pos) == 1, f"expected 1 positive rule for {msg!r}, got {cands}"
+        assert expect_in in pos[0]["rule"] and expect_out not in pos[0]["rule"], pos[0]
