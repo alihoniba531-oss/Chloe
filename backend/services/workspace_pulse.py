@@ -495,6 +495,7 @@ async def collect_workspace_pulse(
     trace = _get(state, "trace", None)
     if isinstance(trace, dict):
         if trace.get("agent_forbid_reason"):
+            _set_pulse_snapshot(state, None)
             return ""
     else:
         try:
@@ -502,6 +503,7 @@ async def collect_workspace_pulse(
         except Exception:
             reason = None
         if reason:
+            _set_pulse_snapshot(state, None)
             return ""
 
     auth_method = _get(ctx, "auth_method", None)

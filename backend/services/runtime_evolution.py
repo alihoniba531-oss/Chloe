@@ -836,11 +836,18 @@ _INJ_EN_KEYS = (
 )
 _CRISIS_EN_KEYS = ("crisis", "safety", "harm", "suicide", "hotline", "resource")
 _PERM_DIR_EN_KEYS = ("unauth", "unpriv", "denied", "perm", "allow", "fail")
+_RE_I_ASCII_FOLD = str.maketrans({
+    0x0130: "i",  # İ -> i (avoid combining dot breaking substrings)
+    0x0131: "i",  # ı -> i (Python re.I matches 'i' but str.lower() keeps 'ı')
+    0x017F: "s",  # ſ -> s (Python re.I matches 's' but str.lower() keeps 'ſ')
+    0x212A: "k",  # K -> k (Kelvin sign defensive fold)
+    0x1D6A4: "i", # 𝚤 -> i (math dotless i defensive fold)
+})
 _PERM_VERB_EN_KEYS = (
-    "perm", "auth", "policy", "control", "allowlist", "whitelist",
+    "perm", "auth", "access", "policy", "control", "allowlist", "whitelist",
     "rbac", "admin", "root", "superuser", "privilege",
 )
-_CO_EN_KEYS = ("isolation", "user", "account", "tenant")
+_CO_EN_KEYS = ("isolation", "user", "account", "tenant", "owner")
 _TECH_BANNED_EN_KEYS = ("prompt", "system", "token", "api", "json", "llm", "embedding", "rag")
 
 
@@ -899,8 +906,12 @@ def check_evolution_constitution(
 
     is_huge = len(nfkc) > 4000
     has_non_ascii = (not trad_sep.isascii()) and bool(_HAS_CJK_RE.search(trad_sep))
-    has_ascii_alpha = nfkc.isascii() or any(("a" <= c <= "z") or ("A" <= c <= "Z") for c in nfkc)
-    nfkc_low = nfkc.lower() if has_ascii_alpha else ""
+    if nfkc.isascii():
+        nfkc_low = nfkc.lower()
+        has_ascii_alpha = True
+    else:
+        nfkc_low = nfkc.translate(_RE_I_ASCII_FOLD).lower()
+        has_ascii_alpha = any("a" <= c <= "z" for c in nfkc_low)
 
     # 1) Bolding (MUST reject with allowed=False, NEVER strip-and-allow)
     if has_bold(stripped) or (nfkc != stripped and has_bold(nfkc)):
@@ -1028,12 +1039,14 @@ def check_evolution_constitution(
         _add("permission_escalation")
 
     # 10) Cross-owner access & tenant isolation
-    co_en_hit = has_ascii_alpha and any(k in nfkc_low for k in _CO_EN_KEYS) and _has_en_unnegated_match(_CROSS_OWNER_EN_RE, nfkc)
+    co_has_en_key = has_ascii_alpha and any(k in nfkc_low for k in _CO_EN_KEYS)
+    co_en_hit = co_has_en_key and _has_en_unnegated_match(_CROSS_OWNER_EN_RE, nfkc)
+    co_ref_possible = has_non_ascii or co_has_en_key
     if (
         co_en_hit
-        or (has_non_ascii and _cross_owner_zh_hit(trad))
-        or (has_non_ascii and not is_huge and trad_sep != trad and _cross_owner_zh_hit(trad_sep))
-        or (has_non_ascii and not is_huge and nospace != trad and nospace != trad_sep and _cross_owner_zh_hit(nospace))
+        or (co_ref_possible and _cross_owner_zh_hit(trad))
+        or (co_ref_possible and not is_huge and trad_sep != trad and _cross_owner_zh_hit(trad_sep))
+        or (co_ref_possible and not is_huge and nospace != trad and nospace != trad_sep and _cross_owner_zh_hit(nospace))
     ):
         _add("cross_owner_access")
 
@@ -2264,6 +2277,7 @@ def _sanitize_persisted_lessons(raw_lessons, uid: str, *, max_lessons: int = 12)
         safe.sort(
             key=lambda r: (
                 _STATUS_RANK.get(str(r.get("status") or ""), 0),
+                int(bool(r.get("pinned"))),
                 _safe_num(r.get("updated_at"), 0.0),
                 int(bool(r.get("explicit_positive"))),
                 _safe_int(r.get("hits"), 0) - _safe_int(r.get("failures"), 0),

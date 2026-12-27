@@ -508,6 +508,9 @@ def _scrub_pass(text, repl):
         while j < n and view[j].isspace():
             j += 1
         hit = False
+        if j < n and view[j] == "【":
+            pos = j
+            continue
         if j < n and view[j] != "】":
             if view[j] == "/":
                 hit = True
@@ -726,20 +729,18 @@ def strip_control_blocks_linear(text: str, *, control_tags=None) -> str:
             else:
                 orphan_close_spans.append((start, end))
 
-    if matched_spans:
-        spans = matched_spans
-    else:
-        spans = list(orphan_close_spans)
-        unclosed = [pos for stack in open_stacks.values() for pos in stack]
-        if unclosed:
-            next_nl = [n] * (n + 1)
-            last_nl = n
-            for idx in range(n - 1, -1, -1):
-                if text[idx] == "\n":
-                    last_nl = idx
-                next_nl[idx] = last_nl
-            for pos in unclosed:
-                spans.append((pos, next_nl[pos]))
+    spans = list(matched_spans)
+    spans.extend(orphan_close_spans)
+    unclosed = [pos for stack in open_stacks.values() for pos in stack]
+    if unclosed:
+        next_nl = [n] * (n + 1)
+        last_nl = n
+        for idx in range(n - 1, -1, -1):
+            if text[idx] == "\n":
+                last_nl = idx
+            next_nl[idx] = last_nl
+        for pos in unclosed:
+            spans.append((pos, next_nl[pos]))
 
     if not spans:
         return text
