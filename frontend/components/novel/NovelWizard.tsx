@@ -36,7 +36,9 @@ export function defaultNovelAgents(catalog: NovelCatalog): Record<string, string
     .map(agent => {
       const options = novelModelOptions(catalog, agent.id);
       const preferred = preferredModels[agent.id];
-      return [agent.id, options.some(option => option.value === preferred) ? preferred : options[0]?.value ?? ""];
+      const availablePreferred = options.find(option => option.value === preferred && option.available !== false);
+      const firstAvailable = options.find(option => option.available !== false);
+      return [agent.id, (availablePreferred ?? firstAvailable ?? options[0])?.value ?? ""];
     }));
 }
 
@@ -162,6 +164,14 @@ function Wizard({ owner, embedded, identityPending = false, draft }: { owner: st
         const advisorCount = Object.keys(input.agents).filter(role => !["editor", "writer", "archivist", "reviewer"].includes(role)).length;
         if (advisorCount > 5) next.agents = "推演顾问最多选择 5 位。";
         for (const [role, model] of Object.entries(input.agents)) if (!novelModelOptions(catalog, role).some(option => option.value === model)) next.agents = "有模型已不可用，请重新选择。";
+        if (!next.agents) {
+          const unavailableRoles = Object.entries(input.agents)
+            .filter(([role, model]) => novelModelOptions(catalog, role).find(option => option.value === model)?.available === false)
+            .map(([role]) => catalog.agents.find(agent => agent.id === role)?.name ?? role);
+          if (unavailableRoles.length) {
+            next.agents = `以下角色所选模型当前不可用，请更换或点击「全部设为我的模型」：${unavailableRoles.join("、")}。`;
+          }
+        }
       }
     } else {
       if (rangeError(Number(budget), 1, 10000000)) next.budget = "预算须为 1–10000000 的整数。";

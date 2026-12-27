@@ -89,7 +89,7 @@ export interface NovelDetail extends NovelSummary {
 export interface NovelNote { id: number; text: string; status: "pending" | "delivered"; delivered_chapter: number | null; created_at: string; adopted: boolean | null; response: string | null }
 export interface NovelCatalog {
   agents: { id: string; name: string; category: string; required: boolean; description: string }[];
-  models: { id: string; price: { input: number; output: number } }[];
+  models: { id: string; price: { input: number; output: number }; available?: boolean; unavailable_reason?: string | null }[];
   allowed_models: Record<string, string[]>;
   byok: { provider: string; model: string; model_spec?: string } | null; notice: string;
 }
@@ -152,7 +152,7 @@ export const novelApi = {
   export: (id: string, options?: Options) => exportNovel(id, options?.signal),
 };
 export function novelStatusLabel(book: Pick<NovelSummary, "status" | "pause_reason">): string {
-  if (book.status === "paused") return ({ user: "已暂停", budget_80: "预算快用完", insufficient_strawberries: "草莓不足", byok_unavailable: "自带模型不可用", decision_invalid: "推演卡住了", step_failed: "推演卡住了", locked_conflict: "与设定冲突", daily_cap: "今日额度已用完", server_restart_failed: "恢复失败" } as Record<string, string>)[book.pause_reason ?? "user"] ?? "已暂停";
+  if (book.status === "paused") return ({ user: "已暂停", budget_80: "预算快用完", insufficient_strawberries: "草莓不足", byok_unavailable: "自带模型不可用", model_unavailable: "模型暂不可用", decision_invalid: "推演卡住了", step_failed: "推演卡住了", locked_conflict: "与设定冲突", daily_cap: "今日额度已用完", server_restart_failed: "恢复失败" } as Record<string, string>)[book.pause_reason ?? "user"] ?? "已暂停";
   return ({ setup_running: "立项中", awaiting_setup: "等你确认立项", running: "写作中", awaiting_review: "等你审阅", awaiting_plan: "等你确认细纲", awaiting_end: "等你确认完结", completed: "已完结", failed: "出错了" } as Record<string, string>)[book.status] ?? book.status;
 }
 export function novelErrorMessage(error: unknown, access = false): string {
@@ -169,9 +169,14 @@ export const novelModelLabel = (id: string) => ({ "dashscope:qwen3.8-max": "千�
 export function novelModelOptions(catalog: NovelCatalog, role: string) {
   const allowed = catalog.allowed_models[role] ?? [...catalog.models.map(model => model.id), "byok:self"];
   return allowed.flatMap(id => {
-    if (id === "byok:self") return catalog.byok ? [{ value: id, label: `我的模型（${({ anthropic: "Anthropic", dashscope: "千问", deepseek: "DeepSeek" } as Record<string, string>)[catalog.byok.provider] ?? catalog.byok.provider}·${catalog.byok.model}）· 不扣草莓` }] : [];
+    if (id === "byok:self") return catalog.byok ? [{ value: id, label: `我的模型（${({ anthropic: "Anthropic", dashscope: "千问", deepseek: "DeepSeek" } as Record<string, string>)[catalog.byok.provider] ?? catalog.byok.provider}·${catalog.byok.model}）· 不扣草莓`, available: true, unavailableReason: undefined }] : [];
     const model = catalog.models.find(item => item.id === id);
-    return model ? [{ value: id, label: `${novelModelLabel(id)} · 每千 token 输入/输出约 ${model.price.input}/${model.price.output} 草莓` }] : [];
+    if (!model) return [];
+    const available = model.available !== false;
+    const label = available
+      ? `${novelModelLabel(id)} · 每千 token 输入/输出约 ${model.price.input}/${model.price.output} 草莓`
+      : `${novelModelLabel(id)}（当前环境未配置，不可用）`;
+    return [{ value: id, label, available, unavailableReason: available ? undefined : (model.unavailable_reason ?? "当前服务器未配置该平台模型密钥") }];
   });
 }
 

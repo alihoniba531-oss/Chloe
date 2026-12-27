@@ -26,6 +26,7 @@ from .context import build_review_bible
 from .deliberation import (deliberate, deliberate_volume, messages_for,
                            required_response_ids, split_response_ids)
 from .llm_router import BudgetExhausted, LLMRouter, StepFailed
+from .run_store import ConfigurationError
 from .schemas import validate_archive, validate_decision, validate_setup
 from .store_db import DbStepStore, get_db
 from .writing import apply_archived_chapter, write_chapter
@@ -305,9 +306,13 @@ async def _run(novel_id, username, token, *, recovering=False):
         await _pause(store, error.status)
     except ByokUnavailable as error:
         await _pause(store, "byok_unavailable", last_error=str(error))
+    except ConfigurationError as error:
+        msg = getattr(error, "user_message", None) or "当前角色所选模型配置不可用，请重新选择模型后继续。"
+        await _pause(store, "model_unavailable", last_error=msg)
     except StepFailed as error:
         await _pause(store, "server_restart_failed" if recovering else
-                     "decision_invalid" if error.status == "decision_invalid" else "step_failed")
+                     "decision_invalid" if error.status == "decision_invalid" else "step_failed",
+                     last_error=getattr(error, "user_message", None))
     except BudgetExhausted:
         await _pause(store, "budget_80")
     except Exception as error:
@@ -316,10 +321,14 @@ async def _run(novel_id, username, token, *, recovering=False):
         if recovering:
             await _pause(store, "server_restart_failed")
         else:
+            safe_error = f"写作过程遇到未预期异常（{type(error).__name__}），可尝试重新选择模型并继续或稍后重试。"
             async with store.transaction() as db:
                 if db is not None:
-                    await db.execute("UPDATE novels SET status='failed',pause_reason='step_failed',run_token=NULL,updated_at=CURRENT_TIMESTAMP "
-                                     "WHERE id=? AND username=?", (novel_id, username))
+                    current = await _row(db, "SELECT config_json FROM novels WHERE id=?", (novel_id,))
+                    config = json.loads(current["config_json"]) if current else {}
+                    config["_last_error"] = safe_error
+                    await db.execute("UPDATE novels SET status='failed',pause_reason='step_failed',config_json=?,run_token=NULL,updated_at=CURRENT_TIMESTAMP "
+                                     "WHERE id=? AND username=?", (_encode(config), novel_id, username))
     finally:
         await NovelBilling(username, novel_id).refund_reserved()
         if router is not None:

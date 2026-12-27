@@ -12,15 +12,34 @@ export default function NovelModelFields({ catalog, agents, onChange, disabled =
   const selectedAdvisors = advisors.filter(agent => agents[agent.id]).length;
   const toggle = (role: string, enabled: boolean) => {
     const next = { ...agents };
-    if (enabled) next[role] = novelModelOptions(catalog, role)[0]?.value ?? "";
-    else delete next[role];
+    if (enabled) {
+      const options = novelModelOptions(catalog, role);
+      next[role] = options.find(option => option.available !== false)?.value ?? options[0]?.value ?? "";
+    } else delete next[role];
     onChange(next);
+  };
+  const applyByokToAll = () => {
+    if (!catalog.byok) return;
+    const next = { ...agents };
+    let changed = false;
+    for (const agent of catalog.agents) {
+      if (!next[agent.id]) continue;
+      if (novelModelOptions(catalog, agent.id).some(option => option.value === "byok:self")) {
+        if (next[agent.id] !== "byok:self") {
+          next[agent.id] = "byok:self";
+          changed = true;
+        }
+      }
+    }
+    if (changed) onChange(next);
   };
   const renderRole = (agent: NovelCatalog["agents"][number], advisor = false) => {
     const selected = !!agents[agent.id];
     const roleDisabled = disabled || advisor && panelMode === "solo";
     const options = novelModelOptions(catalog, agent.id);
     const selectedModel = agents[agent.id] ?? options[0]?.value ?? "";
+    const selectedOption = options.find(option => option.value === selectedModel);
+    const unavailable = selected && selectedOption?.available === false;
     const price = catalog.models.find(model => model.id === selectedModel)?.price;
     return <div key={agent.id} className="min-w-0 border-b border-[color:var(--carve)] py-4 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -29,11 +48,16 @@ export default function NovelModelFields({ catalog, agents, onChange, disabled =
       </div>
       <p className="mb-2 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">{agent.description}</p>
       <label className="block"><span className="sr-only">{agent.name}的模型</span><select className={novelFieldClass} value={selectedModel} disabled={roleDisabled || !selected} onChange={event => onChange({ ...agents, [agent.id]: event.target.value })}>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-      <p className="mt-2 hidden min-w-0 whitespace-normal break-words text-fs-13 leading-[1.85] text-[color:var(--ink2)] mobile:block">{selectedModel === "byok:self" ? options.find(option => option.value === selectedModel)?.label ?? "我的模型暂不可用，请重新选择。" : price ? <>每千 token 输入/输出约 <span className="readout">{price.input}/{price.output}</span> 草莓</> : "请选择可用模型。"}</p>
+      {unavailable && <p role="status" className="mt-2 whitespace-normal break-words text-fs-13 leading-[1.85] text-[color:var(--ink)]">{selectedOption?.unavailableReason ?? "该平台模型在当前服务器未配置密钥"}，建议改选「我的模型」或其他可用模型。</p>}
+      <p className="mt-2 hidden min-w-0 whitespace-normal break-words text-fs-13 leading-[1.85] text-[color:var(--ink2)] mobile:block">{selectedModel === "byok:self" ? selectedOption?.label ?? "我的模型暂不可用，请重新选择。" : unavailable ? (selectedOption?.unavailableReason ?? "当前环境未配置，不可用") : price ? <>每千 token 输入/输出约 <span className="readout">{price.input}/{price.output}</span> 草莓</> : "请选择可用模型。"}</p>
       {agent.id === "editor" && <p className="mt-2 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">{catalog.notice}</p>}
     </div>;
   };
   return <div className="min-w-0">
+    {catalog.byok && <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[color:var(--carve)] pb-3">
+      <p className="text-fs-13 leading-[1.85] text-[color:var(--ink2)]">使用主会话设置里的自带模型，不扣草莓</p>
+      <button type="button" className="btn btn-quiet min-h-10" disabled={disabled} onClick={applyByokToAll}>全部设为我的模型</button>
+    </div>}
     {catalog.agents.filter(agent => agent.required || agent.id === "reviewer").filter(agent => allowRoleChanges || agents[agent.id]).map(agent => renderRole(agent))}
     <fieldset disabled={disabled || panelMode === "solo"} className={`mt-5 min-w-0 ${panelMode === "solo" ? "opacity-50" : ""}`}>
       <legend className="text-fs-16.5 tracking-[.12em]">顾问 <span className="readout text-fs-13">{selectedAdvisors} / 5</span></legend>

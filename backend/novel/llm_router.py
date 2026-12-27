@@ -53,10 +53,103 @@ class BudgetExhausted(RuntimeError):
 class StepFailed(RuntimeError):
     exit_code = 4
 
-    def __init__(self, message="步骤失败，请检查步骤记录后续跑", *, status="step_failed", step_key=None):
+    def __init__(self, message="步骤失败，请检查步骤记录后续跑", *, status="step_failed", step_key=None,
+                 user_message: str | None = None):
         super().__init__(message)
         self.status = status
         self.step_key = step_key
+        self.user_message = user_message
+
+
+_MODEL_LABELS = {
+    "dashscope:qwen3.8-max": "千问 3.8 Max（平台版）",
+    "deepseek:deepseek-flash": "DeepSeek Flash（平台版）",
+    "ark:doubao-seed-2-1-pro-260915": "豆包 Seed 2.1 Pro（平台版）",
+    "byok:self": "我的模型",
+}
+
+
+def _safe_model_label(model: str) -> str:
+    if isinstance(model, str) and model in _MODEL_LABELS:
+        return _MODEL_LABELS[model]
+    if isinstance(model, str) and ":" in model:
+        provider, name = model.split(":", 1)
+        clean_p = "".join(ch for ch in provider if ch.isalnum() or ch in "_-")[:24]
+        clean_n = "".join(ch for ch in name if ch.isalnum() or ch in "._:-")[:48]
+        if clean_p and clean_n:
+            return f"{clean_p}:{clean_n}"
+    return "所选模型"
+
+
+def _failure_stage(request: dict) -> str:
+    task = str(request.get("task") or "").lower()
+    step_key = str(request.get("step_key") or "").lower()
+    combined = f"{task} {step_key}"
+    if "setup" in combined:
+        return "立项设定"
+    if "volume" in combined:
+        return "分卷规划"
+    if any(tok in combined for tok in ("write", "draft", "revise")):
+        return "正文写作"
+    if "review" in combined:
+        return "正文审校"
+    if "archive" in combined:
+        return "圣经归档"
+    return "细纲推演"
+
+
+def _classify_exception_category(exc: BaseException) -> str:
+    meta = " ".join(_exception_metadata(exc)).lower()
+    if any(tok in meta for tok in ("http 401", "http 403", "authenticationerror", "permissiondeniederror")):
+        return "auth"
+    if "http 429" in meta or "ratelimiterror" in meta:
+        return "rate_limit"
+    if "timeout" in meta:
+        return "timeout"
+    if any(tok in meta for tok in ("connection", "http 500", "http 502", "http 503", "http 504", "internalservererror", "serviceunavailable")):
+        return "connection"
+    return "api"
+
+
+def describe_step_failure(request: dict, *, category: str, error_detail: str = "") -> str:
+    """Build a safe, actionable Chinese failure description without leaking secrets or payloads."""
+    try:
+        chapter_raw = int(request.get("chapter") or 0)
+    except (TypeError, ValueError):
+        chapter_raw = 0
+    loc = "立项阶段" if chapter_raw <= 0 else f"第 {chapter_raw} 章"
+    stage = _failure_stage(request)
+    role = str(request.get("role") or "")
+    try:
+        from .agent_pool import AGENTS
+        role_name = str((AGENTS.get(role) or {}).get("name") or role or "智能体")
+    except Exception:
+        role_name = role or "智能体"
+    model_label = _safe_model_label(str(request.get("model") or ""))
+    if category == "config":
+        if "缺少环境变量" in error_detail:
+            reason = "当前服务器未配置该平台模型密钥，无法调用；请点击「重新选择模型并继续」切换为「我的模型」或其他可用模型。"
+        elif "unset" in error_detail:
+            reason = "服务器模型环境变量配置冲突，请联系管理员或改选「我的模型」。"
+        else:
+            reason = "所选模型配置当前不可用，请点击「重新选择模型并继续」更换模型。"
+    elif category == "auth":
+        reason = "模型鉴权失败（密钥无效、过期或未开通权限），请检查密钥配置或更换模型后继续。"
+    elif category == "rate_limit":
+        reason = "模型触发限流或额度不足，请稍后重试或更换模型。"
+    elif category == "timeout":
+        reason = "模型响应超时，可直接重试或更换模型。"
+    elif category == "connection":
+        reason = "模型服务暂时连不上或内部异常，请稍后重试或更换模型。"
+    elif category == "refusal":
+        reason = "模型拒绝了本次生成，可调整思路或更换模型后重试。"
+    elif category == "max_tokens":
+        reason = "模型输出超过长度上限被截断，可重试或更换模型。"
+    elif category == "validation":
+        reason = "模型返回内容未通过结构校验，可重试或更换模型。"
+    else:
+        reason = "模型接口调用失败，可重试或更换模型。"
+    return f"{loc}（{stage}）· {role_name} 使用「{model_label}」时出错：{reason}"
 
 
 def parse_model(model: str):
@@ -421,7 +514,15 @@ class LLMRouter:
                 await self._save_step(request, raw, result, totals, attempts, started, "budget_exhausted",
                                 ["调用前预算检查未通过"], stop_reason=stop_reason)
                 raise
-            except (ConfigurationError, InsufficientStrawberries, NovelBudgetExceeded, RunNoLongerActive):
+            except ConfigurationError as exc:
+                from .byok_bridge import ByokUnavailable
+                if isinstance(exc, ByokUnavailable):
+                    raise
+                exc.user_message = describe_step_failure(
+                    request, category="config", error_detail=str(exc)
+                )
+                raise
+            except (InsufficientStrawberries, NovelBudgetExceeded, RunNoLongerActive):
                 raise
             except Exception as exc:
                 if is_retryable(exc) and network_retries < 1:
@@ -430,7 +531,13 @@ class LLMRouter:
                     continue
                 await self._save_step(request, raw, result, totals, attempts, started, failure_status,
                                 _exception_metadata(exc), stop_reason=stop_reason)
-                raise StepFailed(status=failure_status, step_key=request["step_key"]) from None
+                raise StepFailed(
+                    status=failure_status,
+                    step_key=request["step_key"],
+                    user_message=describe_step_failure(
+                        request, category=_classify_exception_category(exc)
+                    ),
+                ) from None
             completed, result, errors, diagnostics = await NovelBilling._drain(self._complete_response(
                 request, raw, usage_record, totals, attempts, started, validator))
             if completed:
@@ -438,7 +545,11 @@ class LLMRouter:
             if stop_reason == "refusal":
                 await self._save_step(request, raw, None, totals, attempts, started, "step_failed", ["refusal"],
                                       stop_reason=stop_reason)
-                raise StepFailed(status="step_failed", step_key=request["step_key"]) from None
+                raise StepFailed(
+                    status="step_failed",
+                    step_key=request["step_key"],
+                    user_message=describe_step_failure(request, category="refusal"),
+                ) from None
             if stop_reason == "max_tokens":
                 if validation_retries < 1:
                     validation_retries += 1
@@ -447,16 +558,24 @@ class LLMRouter:
                     continue
                 await self._save_step(request, raw, None, totals, attempts, started, failure_status, errors,
                                       stop_reason=stop_reason)
-                raise StepFailed("输出被截断，请检查步骤记录后续跑", status=failure_status,
-                                 step_key=request["step_key"]) from None
+                raise StepFailed(
+                    "输出被截断，请检查步骤记录后续跑",
+                    status=failure_status,
+                    step_key=request["step_key"],
+                    user_message=describe_step_failure(request, category="max_tokens"),
+                ) from None
             if validation_retries < 1:
                 validation_retries += 1
                 self._append_repair(request, raw, errors, "请根据上述错误重新输出完整结果，保持原输出格式。")
                 continue
             await self._save_step(request, raw, result, totals, attempts, started, failure_status,
                                   [*errors, *diagnostics], stop_reason=stop_reason)
-            raise StepFailed("输出校验失败，请检查步骤记录后续跑", status=failure_status,
-                             step_key=request["step_key"]) from None
+            raise StepFailed(
+                "输出校验失败，请检查步骤记录后续跑",
+                status=failure_status,
+                step_key=request["step_key"],
+                user_message=describe_step_failure(request, category="validation"),
+            ) from None
 
     @staticmethod
     def _append_repair(request, raw, errors, instruction):

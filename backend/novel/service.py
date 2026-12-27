@@ -197,13 +197,35 @@ def summary(book):
     return result
 
 
+def _platform_model_availability(model_id: str) -> tuple[bool, str | None]:
+    import os
+    from .llm_router import POLLUTING_VARIABLES, PROVIDERS, parse_model
+    try:
+        provider, _ = parse_model(model_id)
+    except Exception:
+        return False, "模型配置不可用"
+    if provider not in PROVIDERS:
+        return True, None
+    polluted = [name for name in POLLUTING_VARIABLES if os.getenv(name)]
+    if polluted:
+        return False, "服务器模型环境变量存在冲突"
+    _, key_name = PROVIDERS[provider]
+    if not os.getenv(key_name, "").strip():
+        return False, "当前服务器未配置该平台模型密钥"
+    return True, None
+
+
 async def catalog(username):
     from .byok_bridge import ByokBridge
     try:
         byok = await ByokBridge(username).describe()
     except ValueError:
         byok = None
-    return {'agents': [{'id': key, 'name': card['name'], 'category': card['category'], 'required': key in ('editor','writer','archivist'), 'description': ROLE_DESCRIPTIONS[key]} for key,card in AGENTS.items() if key in ('editor','writer','archivist','reviewer',*ADVISORS)], 'models': [{'id': name, 'price': get_prices()[name]} for name in PLATFORM_MODELS], 'byok': byok, 'allowed_models': {role:list(JSON_MODELS if role!='writer' else WRITER_MODELS) for role in ('editor','writer','archivist','reviewer')}, 'notice': '主编可选千问或豆包。想用 Claude：先在「设置 → 聊天模型」配好并启用自带 Claude，这里会多出「我的模型」，不扣草莓'}
+    models = []
+    for name in PLATFORM_MODELS:
+        available, reason = _platform_model_availability(name)
+        models.append({'id': name, 'price': get_prices()[name], 'available': available, 'unavailable_reason': reason})
+    return {'agents': [{'id': key, 'name': card['name'], 'category': card['category'], 'required': key in ('editor','writer','archivist'), 'description': ROLE_DESCRIPTIONS[key]} for key,card in AGENTS.items() if key in ('editor','writer','archivist','reviewer',*ADVISORS)], 'models': models, 'byok': byok, 'allowed_models': {role:list(JSON_MODELS if role!='writer' else WRITER_MODELS) for role in ('editor','writer','archivist','reviewer')}, 'notice': '主编可选千问或豆包。想用 Claude：先在「设置 → 聊天模型」配好并启用自带 Claude，这里会多出「我的模型」，不扣草莓'}
 
 
 async def create(username, data):
@@ -824,8 +846,8 @@ async def patch(username,novel_id,data):
         await db.execute('BEGIN IMMEDIATE')
         book=await owned(db,username,novel_id)
         if data.agents is not None:
-            if book['status']!='paused' and not book['status'].startswith('awaiting_'):
-                fail('只能在暂停或等待确认时修改角色模型')
+            if book['status'] not in ('paused', 'failed') and not book['status'].startswith('awaiting_'):
+                fail('只能在暂停、出错或等待确认时修改角色模型')
             _check_not_editing(novel_id)
             await validate_selection(username,data)
         if data.budget_strawberries is not None and data.budget_strawberries < book['spent_strawberries']:
@@ -866,7 +888,7 @@ async def transition(username,novel_id,action):
             async with get_db() as db:
                 await db.execute("UPDATE novels SET status='paused',pause_reason='user',run_token=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=? AND username=?",(novel_id,username)); await db.commit()
     else:
-        states={'continue':('awaiting_review',),'resume':('paused',),'confirm':('awaiting_end',)}[action]
+        states={'continue':('awaiting_review',),'resume':('paused','failed'),'confirm':('awaiting_end',)}[action]
         async with get_db() as db:
             await db.execute('BEGIN IMMEDIATE'); book=await owned(db,username,novel_id,states)
             _check_not_editing(novel_id)

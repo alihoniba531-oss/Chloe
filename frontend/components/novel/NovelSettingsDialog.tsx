@@ -23,7 +23,7 @@ export default function NovelSettingsDialog({ book, catalog, catalogError = "", 
   const [batchError, setBatchError] = useState("");
   const budgetAtPause = resumeAfter && book.pause_reason === "budget_80" && typeof book.config._budget_at_pause === "number" ? book.config._budget_at_pause : undefined;
   const minimumBudget = resumeAfter ? minimumNovelResumeBudget(book.budget_strawberries, book.spent_strawberries, budgetAtPause) : Math.max(1, book.spent_strawberries);
-  const canChangeModels = book.status === "paused" || book.status.startsWith("awaiting_");
+  const canChangeModels = book.status === "paused" || book.status === "failed" || book.status.startsWith("awaiting_");
   useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); }; }, []);
   const save = async () => {
     const nextBudget = Number(budget);
@@ -45,7 +45,7 @@ export default function NovelSettingsDialog({ book, catalog, catalogError = "", 
       <label className="block space-y-2"><span className="text-fs-13">草莓预算</span><input className={fieldClass} type="number" min={minimumBudget} max={10000000} step={1} value={budget} disabled={busy} aria-invalid={!!budgetError} aria-describedby={budgetError ? "novel-adjust-budget-error" : undefined} onChange={event => setBudget(event.target.value)} />{budgetError && <span id="novel-adjust-budget-error" role="alert" className="block text-fs-13">{budgetError}</span>}</label>
       <label className="block space-y-2"><span className="text-fs-13">自动化方式</span><select className={fieldClass} value={automation} disabled={busy} onChange={event => setAutomation(event.target.value as NovelAutomation)}><option value="per_batch">每写 N 章停下来给我看</option><option value="per_chapter">每章先给我看细纲</option><option value="full_auto">全自动写到完结</option></select></label>
       {automation === "per_batch" && <label className="block space-y-2"><span className="text-fs-13">每批章数（1–10）</span><input className={fieldClass} type="number" min={1} max={10} step={1} value={batch} disabled={busy} aria-invalid={!!batchError} aria-describedby={batchError ? "novel-adjust-batch-error" : undefined} onChange={event => setBatch(Number(event.target.value))} />{batchError && <span id="novel-adjust-batch-error" role="alert" className="block text-fs-13">{batchError}</span>}</label>}
-      {canChangeModels ? <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--carve)" }}><h3 className="tracking-[.12em]">智能体模型</h3>{catalog ? <NovelModelFields catalog={catalog} agents={agents} onChange={setAgents} disabled={busy} panelMode={book.config.panel_mode} /> : catalogError ? <ErrorNotice message={catalogError} /> : <LoadingState>正在加载可用模型…</LoadingState>}</section> : <p className="text-fs-15 leading-[1.9] text-[color:var(--ink2)]">暂停或等待确认时，可以在这里调整各位智能体的模型。</p>}
+      {canChangeModels ? <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--carve)" }}><h3 className="tracking-[.12em]">智能体模型</h3>{catalog ? <NovelModelFields catalog={catalog} agents={agents} onChange={setAgents} disabled={busy} panelMode={book.config.panel_mode} /> : catalogError ? <ErrorNotice message={catalogError} /> : <LoadingState>正在加载可用模型…</LoadingState>}</section> : <p className="text-fs-15 leading-[1.9] text-[color:var(--ink2)]">暂停、出错或等待确认时，可以在这里调整各位智能体的模型。</p>}
       <button type="button" className="btn btn-primary min-h-10" disabled={busy} onClick={() => void save()}>{busy ? "正在保存…" : resumeAfter ? "保存并继续" : "保存调整"}</button>
     </div>
   </dialog>;
