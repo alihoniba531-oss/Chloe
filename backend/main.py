@@ -43,6 +43,7 @@ from rate_limit import limiter
 from routers import agent_exchanges, agents, auth, cards, chat, chat_model, conversations, hot, image_models, match, me, peer, plaza, voice
 from routers import novel
 from routers import discuss
+from routers import external_tools
 from routers import local_watch
 from routers import songs
 from routers import studio
@@ -209,6 +210,7 @@ app.include_router(discuss.router)
 app.include_router(local_watch.router)
 app.include_router(songs.router)
 app.include_router(studio.router)
+app.include_router(external_tools.router)
 
 app.add_middleware(
     CORSMiddleware,

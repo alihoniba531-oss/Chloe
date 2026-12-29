@@ -449,6 +449,8 @@ async def init_db():
         await db.execute(CHAT_SLOT_STATE_DDL)
         from services.runtime_evolution import ensure_evolution_table
         await ensure_evolution_table(db)
+        from services.external_tools_store import ensure_external_tools_tables
+        await ensure_external_tools_tables(db)
 
         # 能确定归属的旧广场帖回填 owner_username；无法匹配的历史行保持 NULL，
         # 删除账户时还会再次按当前 HMAC + 旧 MD5 别名兜底查找。
@@ -1127,6 +1129,8 @@ async def delete_account_data(username: str) -> dict:
         await db.execute("DELETE FROM discuss_note_cards WHERE owner_username = ?", (username,))
         for discuss_table in ("discuss_outputs", "discuss_sources", "discuss_steps", "discuss_messages", "discuss_groups"):
             await db.execute(f"DELETE FROM {discuss_table} WHERE username = ?", (username,))
+        from services.external_tools_store import delete_user_external_tools_data
+        await delete_user_external_tools_data(db, username)
         await db.execute("DELETE FROM users WHERE username = ?", (username,))
 
         # UUID 文件理论上不会共享；仍在事务内复核引用，避免误删异常旧数据。

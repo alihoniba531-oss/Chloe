@@ -670,6 +670,35 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
         discuss_task_conversation_id=ctx.conversation_id,
         discuss_note_conversation_id=ctx.conversation_id,
     )
+    if os.getenv("CHLOE_EXTERNAL_TOOLS", "0") == "1" and not crisis and not forbid and mode != "mirror":
+        try:
+            from services import ext_tool_intelligence, external_tools_store
+            ext_catalog, ext_health_map = await external_tools_store.list_active_tools_for_turn(ctx.user)
+            if ext_catalog:
+                turn_state.ext_catalog = ext_catalog
+                turn_state.ext_health_map = ext_health_map
+                disc = ext_tool_intelligence.discover_relevant_tools(
+                    ctx.message, ext_catalog, history=ctx.history,
+                    health_map=ext_health_map, max_k=8,
+                    crisis=crisis, crisis_level=state.crisis_level, mode=mode,
+                )
+                if not (isinstance(disc.get("reasons"), dict) and "blocked" in disc["reasons"]):
+                    selected = (disc.get("tools") or [])[:8]
+                    extras = []
+                    seen_names = set(client_names)
+                    for item in selected:
+                        ns = item.get("namespaced_name")
+                        if isinstance(ns, str) and ns and ns not in seen_names:
+                            turn_state.external_tool_map[ns] = item
+                            extras.append(external_tools_store.openai_external_tool_schema(item))
+                            seen_names.add(ns)
+                    if "search_external_tools" not in seen_names:
+                        extras.append(deepcopy(external_tools_store.SEARCH_EXTERNAL_TOOLS_OPENAI))
+                        seen_names.add("search_external_tools")
+                    turn_tools = list(turn_tools) + extras
+                    client_names = seen_names
+        except Exception:
+            pass
 
     def label():
         config = ctx.byok_config if isinstance(ctx.byok_config, dict) else {}
@@ -1015,6 +1044,15 @@ async def _stream_domestic_turn(ctx, state, deadline, byok, release_user_lock):
                     async for event in tool_events:
                         yield event
                 result_text = turn_state.last_result_text
+                if name == "search_external_tools" and turn_state.external_tool_map:
+                    from services import external_tools_store
+                    added = []
+                    for ext_ns, ext_item in turn_state.external_tool_map.items():
+                        if ext_ns not in client_names:
+                            added.append(external_tools_store.openai_external_tool_schema(ext_item))
+                            client_names = set(client_names) | {ext_ns}
+                    if added:
+                        turn_tools = list(turn_tools) + added
                 if turn_state.last_tool_entry is not None:
                     turn_tool_trace.append(turn_state.last_tool_entry)
                 tool_messages.append({

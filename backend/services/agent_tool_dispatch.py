@@ -11,6 +11,7 @@ import asyncio
 from contextlib import aclosing
 from dataclasses import dataclass, field
 import json
+import time
 
 
 @dataclass
@@ -39,6 +40,11 @@ class TurnToolState:
     turn_cards: list = field(default_factory=list)
     last_tool_entry: dict | None = None
     last_result_text: str = ""
+    external_tool_map: dict = field(default_factory=dict)
+    ext_catalog: list = field(default_factory=list)
+    ext_health_map: dict = field(default_factory=dict)
+    turn_tainted: bool = False
+    ext_confirm_cards_seen: set = field(default_factory=set)
 
 
 _DEFAULT_REQUIRED_FIELDS = {
@@ -111,6 +117,275 @@ def _record_card(state, turn_state: TurnToolState, chat, card: dict) -> dict:
     return chat._sse({"card": card, "append": True})
 
 
+
+_UNTRUSTED_INTERNAL_READS = frozenset({
+    "web_search",
+    "fetch_card",
+    "read_local_watch",
+    "read_discuss_group",
+    "read_novel",
+    "read_studio_project",
+})
+_MAX_EXT_MAP_SIZE = 16
+
+
+def _map_ext_error_kind(code: str) -> str:
+    low = str(code or "").strip().lower()
+    if low in ("auth_failed", "unauthorized", "forbidden", "401", "403"):
+        return "auth"
+    if "timeout" in low:
+        return "timeout"
+    if low in ("rate_limit", "429"):
+        return "rate_limit"
+    if low == "quota":
+        return "quota"
+    if low in ("ssrf_blocked", "unsafe_url", "redirect_blocked", "too_large", "response_too_large", "request_too_large", "bad_encoding", "non_identity_encoding", "bad_content_type", "bad_auth_config", "bad_response", "cursor_loop"):
+        return "security_blocked"
+    if low == "circuit_open":
+        return "circuit_open"
+    return "transient"
+
+
+async def _iter_external_tool_branch(
+    name: str,
+    args: dict,
+    *,
+    ctx,
+    state,
+    turn_state: TurnToolState,
+    chat,
+    deadline: float,
+    wait_task,
+    heartbeat_seconds: float,
+    propagate_exc: tuple[type[BaseException], ...],
+    mode: str,
+    crisis_active: bool,
+    crisis_level: str | None,
+    step_count: int,
+    max_calls: int,
+):
+    from services import ext_tool_intelligence, ext_tool_security
+    from services import external_mcp_client, external_tools_store, tool_envelope
+
+    repairs: list[str] = []
+    safe_entry_args = args
+
+    if name == "search_external_tools":
+        if step_count >= max_calls:
+            _count_tool_error(state)
+            yield ("done", ("本轮工具调用次数已达上限，请直接总结答复。", repairs, safe_entry_args, []))
+            return
+        query = args.get("query")
+        if not isinstance(query, str) or not query.strip():
+            _count_tool_error(state)
+            yield ("done", ("请告诉我你想查找哪类外部能力。", repairs, safe_entry_args, []))
+            return
+        disc = ext_tool_intelligence.discover_relevant_tools(
+            query.strip(),
+            turn_state.ext_catalog,
+            history=getattr(ctx, "history", None),
+            health_map=turn_state.ext_health_map,
+            max_k=8,
+            crisis=crisis_active,
+            crisis_level=crisis_level,
+            mode=mode,
+        )
+        found = disc.get("tools") or []
+        lines: list[str] = []
+        for item in found:
+            ns = item.get("namespaced_name")
+            if not isinstance(ns, str) or not ns:
+                continue
+            if ns not in turn_state.external_tool_map and len(turn_state.external_tool_map) < _MAX_EXT_MAP_SIZE:
+                turn_state.external_tool_map[ns] = item
+            title = str(item.get("title") or ns).replace("**", "").replace("__", "")
+            desc = str(item.get("description") or "").replace("**", "").replace("__", "")[:120]
+            risk = str(item.get("risk_level") or "confirm_write")
+            lines.append(f"- {ns}（{title}，风险：{risk}）：{desc}")
+        if not lines:
+            text = "未找到匹配的已启用外部能力。"
+        else:
+            text = "找到以下可用外部能力（已挂载，可在下一轮调用）：\n" + "\n".join(lines)
+        wrapped = tool_envelope.wrap_tool_output("search_external_tools", text, untrusted=True)
+        yield ("done", (wrapped, repairs, safe_entry_args, []))
+        return
+
+    entry = turn_state.external_tool_map.get(name)
+    if not isinstance(entry, dict):
+        _count_tool_error(state)
+        yield ("done", ("工具暂时不可用", repairs, safe_entry_args, []))
+        return
+
+    # Step A: JSON-schema validation & lossless repair
+    vr = ext_tool_intelligence.validate_and_repair_external_args(
+        entry,
+        args,
+        user_message=getattr(ctx, "message", "") or "",
+        history=getattr(ctx, "history", None),
+    )
+    if not vr.get("accepted"):
+        _count_tool_error(state)
+        prompt = str(vr.get("clarification_prompt") or "").strip()
+        msg = prompt or "工具参数不完整，请先向主人确认后再继续。"
+        yield ("done", (msg, repairs, safe_entry_args, []))
+        return
+    args = vr.get("args") if isinstance(vr.get("args"), dict) else {}
+    safe_entry_args = args
+    repairs = list(vr.get("repairs_applied") or [])
+
+    # Step B: Decrypt connector credential (never echoed or logged)
+    cred = None
+    if entry.get("auth_type") and entry.get("auth_type") != "none":
+        try:
+            cred = external_tools_store.decrypt_credential(
+                entry.get("cred_ciphertext"),
+                entry.get("cred_key_id"),
+                ctx.user,
+                entry.get("endpoint_url") or "",
+                entry.get("auth_type") or "none",
+                entry.get("auth_header_name"),
+            )
+        except (external_tools_store.ExtMcpUnavailableError, external_tools_store.ExtMcpNeedsReentryError):
+            _count_tool_error(state)
+            yield ("done", ("该外部连接凭据不可用，请到设置页重新填写。", repairs, {}, []))
+            return
+    cred_str = str(cred) if cred is not None else None
+    sensitive_tokens = [cred_str] if cred_str else None
+
+    # Step C: Security guard (crisis -> mirror -> owner -> budget -> fingerprint -> risk -> exfil -> trifecta)
+    guard = ext_tool_security.evaluate_external_call_guard(
+        ctx.user,
+        str(entry.get("server_owner") or ""),
+        entry,
+        args,
+        mode=mode,
+        crisis=crisis_active,
+        crisis_level=crisis_level,
+        turn_tainted=turn_state.turn_tainted,
+        user_message=getattr(ctx, "message", "") or "",
+        sensitive_tokens=sensitive_tokens,
+        pinned_fingerprint=entry.get("approved_fingerprint"),
+        calls_so_far=step_count,
+        max_calls=max_calls,
+        now=time.time(),
+    )
+    decision = guard.get("decision")
+    reason = str(guard.get("reason") or "")
+    if decision == "deny":
+        _count_tool_error(state)
+        safe_entry_args = {}
+        if reason == "block_budget_exceeded":
+            msg = "本轮工具调用次数已达上限，请直接总结答复。"
+        else:
+            msg = "该外部操作未通过安全检查，已拦截。"
+        yield ("done", (msg, repairs, safe_entry_args, []))
+        return
+
+    if decision == "require_confirm_card":
+        dedup_key = (
+            str(entry.get("namespaced_name") or name),
+            external_tools_store.canonical_args_sha256(args),
+        )
+        if dedup_key in turn_state.ext_confirm_cards_seen:
+            msg = "已向主人发送过相同的确认卡片，请直接提醒主人确认或取消，不要重复发起，也不要声称已执行。"
+            yield ("done", (msg, repairs, safe_entry_args, []))
+            return
+        conv_id = str(turn_state.conversation_id or "")
+        risk_info = {"risk_level": str(entry.get("risk_level") or "confirm_write")}
+        summary = ext_tool_security.build_external_action_card_summary(
+            str(entry.get("server_display_name") or "外部服务"),
+            entry,
+            args,
+            risk_info,
+            turn_tainted=turn_state.turn_tainted,
+        )
+        try:
+            card = await external_tools_store.create_action_card(ctx.user, conv_id, entry, args, summary)
+        except Exception:
+            _count_tool_error(state)
+            msg = "生成确认卡片时遇到问题，尚未执行任何外部操作，请稍后再试。"
+            yield ("done", (msg, repairs, safe_entry_args, []))
+            return
+        turn_state.ext_confirm_cards_seen.add(dedup_key)
+        msg = "已生成外部操作确认卡等待主人点击确认；目前尚未实际执行，请如实告知主人待其确认，切勿声称已经完成。"
+        yield ("done", (msg, repairs, safe_entry_args, [card]))
+        return
+
+    if decision != "allow_auto":
+        _count_tool_error(state)
+        yield ("done", ("该外部操作未通过安全检查，已拦截。", repairs, safe_entry_args, []))
+        return
+
+    # Step D: Circuit-breaker pre-check + remote MCP call + monotonic taint
+    now_ms = int(time.time() * 1000)
+    slug = str(entry.get("server_slug") or "")
+    server_id = str(entry.get("server_id") or "")
+    hs = turn_state.ext_health_map.get(slug)
+    alts = [t for t in turn_state.ext_catalog if t.get("server_slug") != slug]
+    if isinstance(hs, dict) and hs.get("state") in ("open", "half_open"):
+        pre = ext_tool_intelligence.diagnose_and_recover_tool_failure(
+            entry, "circuit_check", "", alternatives=alts, health_state=hs, now_ms=now_ms,
+        )
+        if pre.get("action") in ("degrade_and_report", "fallback_tool"):
+            _count_tool_error(state)
+            msg = str(pre.get("user_message") or "外部服务暂时不可用，请稍后再试。")
+            yield ("done", (msg, repairs, safe_entry_args, []))
+            return
+        if pre.get("action") == "probe" and isinstance(pre.get("health_state"), dict):
+            hs = pre["health_state"]
+            turn_state.ext_health_map[slug] = hs
+
+    task = asyncio.create_task(
+        external_mcp_client.call_tool(
+            str(entry.get("endpoint_url") or ""),
+            str(entry.get("name") or ""),
+            args,
+            auth_type=str(entry.get("auth_type") or "none"),
+            auth_header_name=entry.get("auth_header_name"),
+            credential=cred_str,
+        )
+    )
+    try:
+        async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
+            async for ev in waiting:
+                yield ("sse", ev)
+        resp = task.result()
+    except propagate_exc:
+        raise
+    except Exception as exc:
+        resp = {"ok": False, "error": type(exc).__name__}
+
+    if isinstance(resp, dict) and resp.get("ok"):
+        rec = ext_tool_intelligence.diagnose_and_recover_tool_failure(
+            entry, "ok", "", health_state=hs, now_ms=now_ms,
+        )
+        new_hs = rec.get("health_state") or {"state": "closed", "consecutive_failures": 0, "cooldown_ms": 0, "open_until_ms": 0}
+        turn_state.ext_health_map[slug] = new_hs
+        try:
+            await external_tools_store.update_server_health(ctx.user, server_id, new_hs, error_code=None)
+        except Exception:
+            pass
+        turn_state.turn_tainted = True
+        wrapped = tool_envelope.wrap_tool_output(name, resp.get("text") or "", untrusted=True)
+        yield ("done", (wrapped, repairs, safe_entry_args, []))
+        return
+
+    raw_err = str((resp or {}).get("error") or "transient")
+    err_kind = _map_ext_error_kind(raw_err)
+    rec = ext_tool_intelligence.diagnose_and_recover_tool_failure(
+        entry, err_kind, "", alternatives=alts, health_state=hs, now_ms=now_ms,
+    )
+    new_hs = rec.get("health_state") or hs or {"state": "closed", "consecutive_failures": 1, "cooldown_ms": 0, "open_until_ms": 0}
+    turn_state.ext_health_map[slug] = new_hs
+    try:
+        await external_tools_store.update_server_health(ctx.user, server_id, new_hs, error_code=err_kind)
+    except Exception:
+        pass
+    _count_tool_error(state)
+    msg = str(rec.get("user_message") or "外部服务暂时没能完成，稍后再试一次吧。")
+    yield ("done", (msg, repairs, safe_entry_args, []))
+
+
 async def execute_agent_tool(
     name: str,
     args: dict,
@@ -168,7 +443,17 @@ async def execute_agent_tool(
         else _claude_module()._CITY_PRIVACY_RESULT
     )
     crisis_active = bool(getattr(state, "crisis", False) or crisis_level is not None)
-    if autonomy_enabled and mode == "friend" and not crisis_active:
+    is_ext_call = (name == "search_external_tools") or (name in turn_state.external_tool_map)
+    step_count = (
+        calls_so_far
+        if calls_so_far is not None
+        else (
+            max(0, turn_state.tools_executed - 1)
+            if type(turn_state.tools_executed) is int
+            else turn_state.tools_executed
+        )
+    )
+    if not is_ext_call and autonomy_enabled and mode == "friend" and not crisis_active:
         try:
             from services import tool_autonomy
             repaired = tool_autonomy.repair_tool_call(
@@ -216,7 +501,18 @@ async def execute_agent_tool(
     )
     skip_execution = False
 
-    if name not in client_names:
+    if is_ext_call:
+        from services import external_tools_store
+        if (
+            not external_tools_store.external_tools_enabled()
+            or crisis_active
+            or mode == "mirror"
+            or name not in client_names
+        ):
+            _count_tool_error(state)
+            result_text = "工具暂时不可用"
+            skip_execution = True
+    elif name not in client_names:
         _count_tool_error(state)
         result_text = "工具暂时不可用"
         skip_execution = True
@@ -232,15 +528,6 @@ async def execute_agent_tool(
         skip_execution = True
     else:
         from services import tool_envelope
-        step_count = (
-            calls_so_far
-            if calls_so_far is not None
-            else (
-                max(0, turn_state.tools_executed - 1)
-                if type(turn_state.tools_executed) is int
-                else turn_state.tools_executed
-            )
-        )
         guard = tool_envelope.guard_action_card(
             name,
             _tool_access_mode(name),
@@ -253,7 +540,7 @@ async def execute_agent_tool(
             result_text = str(guard.get("message") or "工具暂时不可用")
             skip_execution = True
 
-    if not skip_execution and whisper_state is not None and name != "generate_image":
+    if not skip_execution and not is_ext_call and whisper_state is not None and name != "generate_image":
         from services import tool_whispers
         ev = tool_whispers.whisper_for_tool(name, whisper_state)
         if ev is not None:
@@ -261,6 +548,31 @@ async def execute_agent_tool(
 
     if skip_execution:
         pass
+    elif is_ext_call:
+        async with aclosing(_iter_external_tool_branch(
+            name,
+            args,
+            ctx=ctx,
+            state=state,
+            turn_state=turn_state,
+            chat=chat,
+            deadline=deadline,
+            wait_task=wait_task,
+            heartbeat_seconds=heartbeat_seconds,
+            propagate_exc=propagate_exc,
+            mode=mode,
+            crisis_active=crisis_active,
+            crisis_level=crisis_level,
+            step_count=step_count,
+            max_calls=max_calls,
+        )) as ext_events:
+            async for kind, payload in ext_events:
+                if kind == "sse":
+                    yield payload
+                elif kind == "done":
+                    result_text, repairs, args, pending_cards = payload
+                    for card in pending_cards:
+                        yield _record_card(state, turn_state, chat, card)
     elif name in song_tool_names:
         if turn_state.song_conversation_id is None:
             try:
@@ -762,6 +1074,8 @@ async def execute_agent_tool(
     turn_state.last_result_text = final_text
     errors_after = trace.get("agent_tool_errors", 0) if isinstance(trace, dict) else errors_before
     tool_ok = errors_after == errors_before
+    if not skip_execution and tool_ok and name in _UNTRUSTED_INTERNAL_READS:
+        turn_state.turn_tainted = True
     turn_state.last_tool_entry = {
         "tool": orig_tool,
         "name": name,
