@@ -1695,12 +1695,20 @@ def repair_tool_call(
 
 def _has_confirm_card_context(trace: list[dict], cards: list[dict]) -> bool:
     for item in trace:
+        if not isinstance(item, dict):
+            continue
+        if item.get("requires_confirmation_card") is True:
+            return True
         tn = str(item.get("tool") or item.get("name") or "")
         if tn in _CONFIRM_CARD_TOOLS:
             return True
     for card in cards:
+        if not isinstance(card, dict):
+            continue
+        if str(card.get("subtype") or "").strip().lower() == "external_action":
+            return True
         src = str(card.get("source") or card.get("tool") or card.get("type") or "").lower()
-        if any(k in src for k in ("novel_feedback", "draft_novel", "start_film", "discuss_task", "discuss_note", "confirm")):
+        if any(k in src for k in ("novel_feedback", "draft_novel", "start_film", "discuss_task", "discuss_note", "confirm", "external_action")):
             return True
     return False
 

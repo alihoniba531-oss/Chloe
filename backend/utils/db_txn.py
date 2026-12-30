@@ -23,6 +23,14 @@ async def connect(*args, **kwargs):
     再次被取消也不会跳过关闭，因为关闭在 ``async with`` 的退出路径上。
     """
     async with aiosqlite.connect(*args, **kwargs) as db:
+        if callable(getattr(db, "execute", None)):
+            for pragma in (
+                "PRAGMA synchronous=NORMAL",
+                "PRAGMA temp_store=MEMORY",
+                "PRAGMA cache_size=-16000",
+            ):
+                with contextlib.suppress(Exception):
+                    await db.execute(pragma)
         try:
             yield db
         except BaseException:

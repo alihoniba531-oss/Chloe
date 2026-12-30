@@ -33,6 +33,8 @@ MODE_TTL = timedelta(hours=24)
 
 # 镜子模式无新触发条件 + 用户开新话题超过该时长 → 切回朋友
 MIRROR_TIMEOUT_MINUTES = 30
+# 发泄判定 LLM 调用超时上限（秒），避免阻塞聊天主链路
+VENTING_LLM_TIMEOUT_SECONDS = 2.5
 
 
 # ── 切换信号关键词 ─────────────────────────────────
@@ -66,6 +68,7 @@ CONCRETE_QUESTION_INDICATORS = [
     "几点", "几号", "帮我", "你觉得", "怎么办",
     "查一下", "搜一下", "打开", "发消息", "发个",
     "提醒", "打电话", "查查", "?", "？",
+    "查下", "看下", "同步", "记到", "建个", "拉取", "发给", "搜下",
 ]
 
 # 发泄情绪的预筛关键词（命中才调 LLM 判定，避免每条都调）
@@ -323,8 +326,8 @@ def detect_mode(
             set_user_mode(username, "mirror", "3 consecutive short emotions")
             return "mirror"
 
-    # 优先级 4：LLM 判定（只在有发泄信号 + 消息有一定长度时调用）
-    if len(msg) >= 6 and has_vent_signal(msg):
+    # 优先级 4：LLM 判定（只在有发泄信号 + 非具体问题/外部操作 + 消息有一定长度时调用）
+    if len(msg) >= 6 and has_vent_signal(msg) and not is_concrete_question(msg):
         if _llm_is_venting(client, msg, recent_history):
             set_user_mode(username, "mirror", "LLM: venting not seeking")
             return "mirror"
@@ -334,10 +337,12 @@ def detect_mode(
 
 def _llm_is_venting(client, current_msg: str, history: list[dict]) -> bool:
     """LLM 判定用户当前是发泄还是求解（JSON mode 轻量调用）"""
+    if client is None:
+        return False
     # 只取最近 4 条上下文
     context_msgs = [
         f"{m['role']}: {m['content'][:80]}"
-        for m in history[-4:]
+        for m in (history or [])[-4:]
         if m.get("content")
     ]
     context = "\n".join(context_msgs) if context_msgs else "（无上下文）"
@@ -349,8 +354,21 @@ def _llm_is_venting(client, current_msg: str, history: list[dict]) -> bool:
         '输出格式（严格 JSON）：{"is_venting": true|false, "confidence": 0.0-1.0}'
     )
 
+    llm_client = client
+    with_options = getattr(client, "with_options", None)
+    if callable(with_options):
+        try:
+            configured = with_options(
+                timeout=VENTING_LLM_TIMEOUT_SECONDS,
+                max_retries=0,
+            )
+            if configured is not None:
+                llm_client = configured
+        except Exception:
+            llm_client = client
+
     try:
-        resp = client.chat.completions.create(
+        resp = llm_client.chat.completions.create(
             model=MAIN_MODEL,
             extra_body=MAIN_EXTRA_BODY,
             messages=[
@@ -360,9 +378,10 @@ def _llm_is_venting(client, current_msg: str, history: list[dict]) -> bool:
             response_format={"type": "json_object"},
             max_tokens=30,
             temperature=0.1,
+            timeout=VENTING_LLM_TIMEOUT_SECONDS,
         )
         result = json.loads(resp.choices[0].message.content)
-        return result.get("is_venting", False) and result.get("confidence", 0) >= 0.7
+        return bool(result.get("is_venting", False) and result.get("confidence", 0) >= 0.7)
     except Exception:
         return False
 

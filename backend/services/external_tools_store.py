@@ -9,6 +9,8 @@ import json
 import os
 import re
 import secrets
+import sqlite3
+import threading
 import uuid
 
 import aiosqlite
@@ -97,7 +99,15 @@ EXTERNAL_TOOLS_TABLES_DDL = (
         updated_at              TEXT NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS idx_ext_action_cards_owner ON external_action_cards(owner_username, status)",
+    "CREATE INDEX IF NOT EXISTS idx_ext_mcp_tools_user_server_status ON external_mcp_tools(username, server_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_ext_action_cards_owner_server_status ON external_action_cards(owner_username, server_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_ext_action_cards_owner_tool_status ON external_action_cards(owner_username, tool_id, status)",
+    "CREATE INDEX IF NOT EXISTS idx_ext_action_cards_owner_status_expires ON external_action_cards(owner_username, status, expires_at)",
 )
+
+_ENSURED_DB_LOCK = threading.Lock()
+_ENSURED_DB_KEYS: set[tuple[str, int, int]] = set()
+_BOLD_TAG_RE = re.compile(r"</?(?:b|strong)\b[^>]*>", re.IGNORECASE)
 
 
 class ExtMcpUnavailableError(RuntimeError):
@@ -215,16 +225,96 @@ def _make_slug(display_name: str, server_id: str = "") -> str:
     return f"{base}-{suffix}"[:24].rstrip("-")
 
 
-async def ensure_external_tools_tables(db) -> None:
+async def _db_cache_key(db) -> tuple[str, int, int] | None:
+    try:
+        async with db.execute("PRAGMA database_list") as cur:
+            rows = await cur.fetchall()
+    except Exception:
+        return None
+    main_path: str | None = None
+    for row in rows or ():
+        name = None
+        file_path = None
+        try:
+            if isinstance(row, (tuple, list)):
+                if len(row) >= 3:
+                    name, file_path = row[1], row[2]
+            else:
+                try:
+                    name = row["name"]
+                    file_path = row["file"]
+                except (TypeError, KeyError, IndexError):
+                    if len(row) >= 3:
+                        name, file_path = row[1], row[2]
+        except Exception:
+            continue
+        if name == "main":
+            main_path = file_path if isinstance(file_path, str) else None
+            break
+    if not main_path or not main_path.strip() or main_path == ":memory:":
+        return None
+    try:
+        resolved = os.path.realpath(main_path)
+        st = os.stat(resolved)
+    except OSError:
+        return None
+    return (resolved, st.st_dev, st.st_ino)
+
+
+def _invalidate_db_cache_key(key: tuple[str, int, int] | None) -> None:
+    if key is None:
+        return
+    with _ENSURED_DB_LOCK:
+        _ENSURED_DB_KEYS.discard(key)
+
+
+def _is_missing_table_error(exc: sqlite3.OperationalError) -> bool:
+    return "no such table" in str(exc).lower()
+
+
+async def ensure_external_tools_tables(db, *, force: bool = False) -> None:
+    key = await _db_cache_key(db)
+    if key is not None:
+        if force:
+            _invalidate_db_cache_key(key)
+        else:
+            with _ENSURED_DB_LOCK:
+                if key in _ENSURED_DB_KEYS:
+                    return
     for ddl in EXTERNAL_TOOLS_TABLES_DDL:
         await db.execute(ddl)
+    if key is None:
+        key = await _db_cache_key(db)
+    if key is not None:
+        with _ENSURED_DB_LOCK:
+            _ENSURED_DB_KEYS.add(key)
+
+
+async def _run_with_external_tables(db, op):
+    was_in_txn = bool(getattr(db, "in_transaction", False))
+    await ensure_external_tools_tables(db)
+    try:
+        return await op()
+    except sqlite3.OperationalError as exc:
+        if not _is_missing_table_error(exc):
+            raise
+        if not was_in_txn and bool(getattr(db, "in_transaction", False)):
+            try:
+                await db.rollback()
+            except Exception:
+                pass
+        _invalidate_db_cache_key(await _db_cache_key(db))
+        await ensure_external_tools_tables(db, force=True)
+        return await op()
 
 
 async def delete_user_external_tools_data(db, username: str) -> None:
-    await ensure_external_tools_tables(db)
-    await db.execute("DELETE FROM external_action_cards WHERE owner_username = ?", (username,))
-    await db.execute("DELETE FROM external_mcp_tools WHERE username = ?", (username,))
-    await db.execute("DELETE FROM external_mcp_servers WHERE username = ?", (username,))
+    async def _op() -> None:
+        await db.execute("DELETE FROM external_action_cards WHERE owner_username = ?", (username,))
+        await db.execute("DELETE FROM external_mcp_tools WHERE username = ?", (username,))
+        await db.execute("DELETE FROM external_mcp_servers WHERE username = ?", (username,))
+
+    await _run_with_external_tables(db, _op)
 
 
 def _public_server_row(row) -> dict:
@@ -278,24 +368,30 @@ async def _user_exists(db, username: str) -> bool:
 async def list_servers(username: str) -> list[dict]:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        async with db.execute(
-            "SELECT * FROM external_mcp_servers WHERE username = ? ORDER BY created_at ASC",
-            (username,),
-        ) as cur:
-            return [_public_server_row(r) for r in await cur.fetchall()]
+
+        async def _op() -> list[dict]:
+            async with db.execute(
+                "SELECT * FROM external_mcp_servers WHERE username = ? ORDER BY created_at ASC",
+                (username,),
+            ) as cur:
+                return [_public_server_row(r) for r in await cur.fetchall()]
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def get_server_internal(username: str, server_id: str) -> dict | None:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        async with db.execute(
-            "SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?",
-            (server_id, username),
-        ) as cur:
-            row = await cur.fetchone()
-            return dict(row) if row else None
+
+        async def _op() -> dict | None:
+            async with db.execute(
+                "SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?",
+                (server_id, username),
+            ) as cur:
+                row = await cur.fetchone()
+                return dict(row) if row else None
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def create_server(
@@ -328,21 +424,24 @@ async def create_server(
     slug = _make_slug(clean_name, server_id)
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        if not await _user_exists(db, username):
-            await db.rollback()
-            raise ValueError("user_not_found")
-        await db.execute(
-            """INSERT INTO external_mcp_servers
-               (id, username, display_name, slug, endpoint_url, auth_type, auth_header_name,
-                cred_ciphertext, cred_key_id, cred_last4, enabled, status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?, ?)""",
-            (server_id, username, clean_name, slug, clean_url, auth_type, hdr, ct, kid, last4, now, now),
-        )
-        await db.commit()
-        async with db.execute("SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username)) as cur:
-            return _public_server_row(await cur.fetchone())
+
+        async def _op() -> dict:
+            await db.execute("BEGIN IMMEDIATE")
+            if not await _user_exists(db, username):
+                await db.rollback()
+                raise ValueError("user_not_found")
+            await db.execute(
+                """INSERT INTO external_mcp_servers
+                   (id, username, display_name, slug, endpoint_url, auth_type, auth_header_name,
+                    cred_ciphertext, cred_key_id, cred_last4, enabled, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?, ?)""",
+                (server_id, username, clean_name, slug, clean_url, auth_type, hdr, ct, kid, last4, now, now),
+            )
+            await db.commit()
+            async with db.execute("SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username)) as cur:
+                return _public_server_row(await cur.fetchone())
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def update_server(
@@ -358,91 +457,97 @@ async def update_server(
 ) -> dict | None:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        async with db.execute("SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username)) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            await db.rollback()
-            return None
-        old_url = row["endpoint_url"]
-        old_auth = row["auth_type"]
-        old_hdr = row["auth_header_name"]
-        new_name = (display_name.strip()[:64] if isinstance(display_name, str) and display_name.strip() else row["display_name"])
-        new_url = normalize_mcp_endpoint_url(endpoint_url) if endpoint_url is not None else old_url
-        new_auth = auth_type if auth_type is not None else old_auth
-        if new_auth not in ("none", "bearer", "api_key_header"):
-            await db.rollback()
-            raise ValueError("invalid_auth_type")
-        new_hdr = (
-            validate_auth_header_name(auth_header_name if auth_header_name is not None else old_hdr)
-            if new_auth == "api_key_header"
-            else None
-        )
-        if new_auth == "api_key_header" and not new_hdr:
-            await db.rollback()
-            raise ValueError("missing_auth_header")
 
-        url_or_auth_changed = (new_url != old_url) or (new_auth != old_auth) or (new_hdr != old_hdr)
-        ct, kid, last4 = row["cred_ciphertext"], row["cred_key_id"], row["cred_last4"]
-        if new_auth == "none":
-            ct, kid, last4 = None, None, ""
-        elif credential is not None:
-            if not isinstance(credential, str) or not credential.strip():
+        async def _op() -> dict | None:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute("SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username)) as cur:
+                row = await cur.fetchone()
+            if row is None:
                 await db.rollback()
-                raise ValueError("missing_credential")
-            ct, kid, last4 = encrypt_credential(credential.strip(), username, new_url, new_auth, new_hdr)
-        elif url_or_auth_changed:
-            await db.rollback()
-            raise ValueError("credential_reentry_required")
-
-        new_enabled = row["enabled"] if enabled is None else (1 if enabled else 0)
-        new_status = row["status"]
-        if not new_enabled:
-            new_status = "disabled"
-        elif url_or_auth_changed or new_status == "disabled":
-            new_status = "pending"
-
-        now = _now_iso()
-        await db.execute(
-            """UPDATE external_mcp_servers
-               SET display_name=?, endpoint_url=?, auth_type=?, auth_header_name=?,
-                   cred_ciphertext=?, cred_key_id=?, cred_last4=?, enabled=?, status=?, updated_at=?
-               WHERE id=? AND username=?""",
-            (new_name, new_url, new_auth, new_hdr, ct, kid, last4, new_enabled, new_status, now, server_id, username),
-        )
-        if url_or_auth_changed:
-            await db.execute(
-                "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE owner_username=? AND server_id=? AND status='pending'",
-                (now, username, server_id),
+                return None
+            old_url = row["endpoint_url"]
+            old_auth = row["auth_type"]
+            old_hdr = row["auth_header_name"]
+            new_name = (display_name.strip()[:64] if isinstance(display_name, str) and display_name.strip() else row["display_name"])
+            new_url = normalize_mcp_endpoint_url(endpoint_url) if endpoint_url is not None else old_url
+            new_auth = auth_type if auth_type is not None else old_auth
+            if new_auth not in ("none", "bearer", "api_key_header"):
+                await db.rollback()
+                raise ValueError("invalid_auth_type")
+            new_hdr = (
+                validate_auth_header_name(auth_header_name if auth_header_name is not None else old_hdr)
+                if new_auth == "api_key_header"
+                else None
             )
-        if new_url != old_url:
+            if new_auth == "api_key_header" and not new_hdr:
+                await db.rollback()
+                raise ValueError("missing_auth_header")
+
+            url_or_auth_changed = (new_url != old_url) or (new_auth != old_auth) or (new_hdr != old_hdr)
+            ct, kid, last4 = row["cred_ciphertext"], row["cred_key_id"], row["cred_last4"]
+            if new_auth == "none":
+                ct, kid, last4 = None, None, ""
+            elif credential is not None:
+                if not isinstance(credential, str) or not credential.strip():
+                    await db.rollback()
+                    raise ValueError("missing_credential")
+                ct, kid, last4 = encrypt_credential(credential.strip(), username, new_url, new_auth, new_hdr)
+            elif url_or_auth_changed:
+                await db.rollback()
+                raise ValueError("credential_reentry_required")
+
+            new_enabled = row["enabled"] if enabled is None else (1 if enabled else 0)
+            new_status = row["status"]
+            if not new_enabled:
+                new_status = "disabled"
+            elif url_or_auth_changed or new_status == "disabled":
+                new_status = "pending"
+
+            now = _now_iso()
             await db.execute(
-                """UPDATE external_mcp_tools
-                   SET status='disabled', approved_fingerprint=NULL, updated_at=?
-                   WHERE username=? AND server_id=? AND status NOT IN ('quarantined_poison', 'removed')""",
-                (now, username, server_id),
+                """UPDATE external_mcp_servers
+                   SET display_name=?, endpoint_url=?, auth_type=?, auth_header_name=?,
+                       cred_ciphertext=?, cred_key_id=?, cred_last4=?, enabled=?, status=?, updated_at=?
+                   WHERE id=? AND username=?""",
+                (new_name, new_url, new_auth, new_hdr, ct, kid, last4, new_enabled, new_status, now, server_id, username),
             )
-        await db.commit()
-        async with db.execute("SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username)) as cur:
-            return _public_server_row(await cur.fetchone())
+            if url_or_auth_changed:
+                await db.execute(
+                    "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE owner_username=? AND server_id=? AND status='pending'",
+                    (now, username, server_id),
+                )
+            if new_url != old_url:
+                await db.execute(
+                    """UPDATE external_mcp_tools
+                       SET status='disabled', approved_fingerprint=NULL, updated_at=?
+                       WHERE username=? AND server_id=? AND status NOT IN ('quarantined_poison', 'removed')""",
+                    (now, username, server_id),
+                )
+            await db.commit()
+            async with db.execute("SELECT * FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username)) as cur:
+                return _public_server_row(await cur.fetchone())
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def delete_server(username: str, server_id: str) -> bool:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        cur = await db.execute("DELETE FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username))
-        if cur.rowcount == 0:
-            await db.rollback()
-            return False
-        await db.execute("DELETE FROM external_mcp_tools WHERE server_id = ? AND username = ?", (server_id, username))
-        await db.execute(
-            "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE owner_username=? AND server_id=? AND status='pending'",
-            (_now_iso(), username, server_id),
-        )
-        await db.commit()
-        return True
+
+        async def _op() -> bool:
+            await db.execute("BEGIN IMMEDIATE")
+            cur = await db.execute("DELETE FROM external_mcp_servers WHERE id = ? AND username = ?", (server_id, username))
+            if cur.rowcount == 0:
+                await db.rollback()
+                return False
+            await db.execute("DELETE FROM external_mcp_tools WHERE server_id = ? AND username = ?", (server_id, username))
+            await db.execute(
+                "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE owner_username=? AND server_id=? AND status='pending'",
+                (_now_iso(), username, server_id),
+            )
+            await db.commit()
+            return True
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def sync_discovered_tools(
@@ -458,120 +563,123 @@ async def sync_discovered_tools(
     accepted = sanitized.get("accepted_tools") or []
     rejected = sanitized.get("rejected_tools") or []
     now = _now_iso()
-    rug_pulled: list[str] = []
-    synced: list[dict] = []
 
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        if not await _user_exists(db, username):
-            await db.rollback()
-            raise ValueError("user_not_found")
-        async with db.execute(
-            "SELECT * FROM external_mcp_tools WHERE username = ? AND server_id = ?",
-            (username, server_id),
-        ) as cur:
-            existing_map = {r["raw_name"]: dict(r) for r in await cur.fetchall()}
 
-        seen_raw = set()
-        for tool in accepted:
-            raw_name = str(tool.get("name") or "")
-            if not raw_name:
-                continue
-            seen_raw.add(raw_name)
-            ns_name = str(tool.get("namespaced_name") or "").replace("__", "_")[:64]
-            sanitized_title = str(tool.get("title") or "")[:64]
-            sanitized_desc = str(tool.get("description") or "")[:1000]
-            schema_obj = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
-            ann_obj = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
-            fp_src = {
-                "name": raw_name,
-                "title": sanitized_title,
-                "description": sanitized_desc,
-                "inputSchema": schema_obj,
-                "annotations": ann_obj,
-            }
-            raw_orig = next((t for t in raw_tools if isinstance(t, dict) and str(t.get("name") or "").strip() == raw_name), fp_src)
-            fp = ext_tool_security.compute_tool_fingerprint(fp_src)
-            risk_info = ext_tool_security.classify_external_tool_risk(raw_orig)
-            risk_san = ext_tool_security.classify_external_tool_risk(fp_src)
-            _rank = {"read_only": 1, "confirm_write": 2, "confirm_destructive": 3, "forbidden": 4}
-            if _rank.get(risk_san.get("risk_level"), 2) > _rank.get(risk_info.get("risk_level"), 2):
-                risk_info = risk_san
-            risk_level = risk_info.get("risk_level") or "confirm_write"
-            if risk_level not in ("read_only", "confirm_write", "confirm_destructive", "forbidden"):
-                risk_level = "confirm_write"
-            risk_reasons = json.dumps(risk_info.get("reasons") or [], ensure_ascii=False)
-            schema_json = json.dumps(tool.get("inputSchema") or {}, ensure_ascii=False)
-            ann_json = json.dumps(tool.get("annotations") or {}, ensure_ascii=False)
+        async def _op() -> tuple[list[dict], list[str]]:
+            local_rug_pulled: list[str] = []
+            await db.execute("BEGIN IMMEDIATE")
+            if not await _user_exists(db, username):
+                await db.rollback()
+                raise ValueError("user_not_found")
+            async with db.execute(
+                "SELECT * FROM external_mcp_tools WHERE username = ? AND server_id = ?",
+                (username, server_id),
+            ) as cur:
+                existing_map = {r["raw_name"]: dict(r) for r in await cur.fetchall()}
 
-            old = existing_map.get(raw_name)
-            if old is None:
-                init_status = "quarantined_poison" if risk_level == "forbidden" else "disabled"
-                tid = uuid.uuid4().hex
-                await db.execute(
-                    """INSERT INTO external_mcp_tools
-                       (id, server_id, username, raw_name, namespaced_name, sanitized_title,
-                        sanitized_description, input_schema_json, annotations_json, fingerprint,
-                        approved_fingerprint, risk_level, risk_reasons_json, poison_findings_json,
-                        status, last_seen_at, created_at, updated_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, '[]', ?, ?, ?, ?)""",
-                    (tid, server_id, username, raw_name, ns_name, str(tool.get("title") or "")[:64],
-                     str(tool.get("description") or "")[:1000], schema_json, ann_json, fp,
-                     risk_level, risk_reasons, init_status, now, now, now),
-                )
-            else:
-                pinned_obj = {
-                    "name": old["raw_name"],
-                    "description": old["sanitized_description"],
-                    "inputSchema": json.loads(old["input_schema_json"] or "{}"),
-                    "annotations": json.loads(old["annotations_json"] or "{}"),
-                    "fingerprint": old["approved_fingerprint"] or old["fingerprint"],
+            seen_raw = set()
+            for tool in accepted:
+                raw_name = str(tool.get("name") or "")
+                if not raw_name:
+                    continue
+                seen_raw.add(raw_name)
+                ns_name = str(tool.get("namespaced_name") or "").replace("__", "_")[:64]
+                sanitized_title = str(tool.get("title") or "")[:64]
+                sanitized_desc = str(tool.get("description") or "")[:1000]
+                schema_obj = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
+                ann_obj = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
+                fp_src = {
+                    "name": raw_name,
+                    "title": sanitized_title,
+                    "description": sanitized_desc,
+                    "inputSchema": schema_obj,
+                    "annotations": ann_obj,
                 }
-                curr_obj = {**fp_src, "fingerprint": fp}
-                drift = ext_tool_security.detect_rug_pull(pinned_obj, curr_obj)
-                new_status = old["status"]
-                if risk_level == "forbidden":
-                    new_status = "quarantined_poison"
-                elif drift.get("changed"):
-                    new_status = "quarantined_rug_pull"
-                    rug_pulled.append(raw_name)
+                raw_orig = next((t for t in raw_tools if isinstance(t, dict) and str(t.get("name") or "").strip() == raw_name), fp_src)
+                fp = ext_tool_security.compute_tool_fingerprint(fp_src)
+                risk_info = ext_tool_security.classify_external_tool_risk(raw_orig)
+                risk_san = ext_tool_security.classify_external_tool_risk(fp_src)
+                _rank = {"read_only": 1, "confirm_write": 2, "confirm_destructive": 3, "forbidden": 4}
+                if _rank.get(risk_san.get("risk_level"), 2) > _rank.get(risk_info.get("risk_level"), 2):
+                    risk_info = risk_san
+                risk_level = risk_info.get("risk_level") or "confirm_write"
+                if risk_level not in ("read_only", "confirm_write", "confirm_destructive", "forbidden"):
+                    risk_level = "confirm_write"
+                risk_reasons = json.dumps(risk_info.get("reasons") or [], ensure_ascii=False)
+                schema_json = json.dumps(tool.get("inputSchema") or {}, ensure_ascii=False)
+                ann_json = json.dumps(tool.get("annotations") or {}, ensure_ascii=False)
+
+                old = existing_map.get(raw_name)
+                if old is None:
+                    init_status = "quarantined_poison" if risk_level == "forbidden" else "disabled"
+                    tid = uuid.uuid4().hex
                     await db.execute(
-                        "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE owner_username=? AND tool_id=? AND status='pending'",
-                        (now, username, old["id"]),
+                        """INSERT INTO external_mcp_tools
+                           (id, server_id, username, raw_name, namespaced_name, sanitized_title,
+                            sanitized_description, input_schema_json, annotations_json, fingerprint,
+                            approved_fingerprint, risk_level, risk_reasons_json, poison_findings_json,
+                            status, last_seen_at, created_at, updated_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, '[]', ?, ?, ?, ?)""",
+                        (tid, server_id, username, raw_name, ns_name, str(tool.get("title") or "")[:64],
+                         str(tool.get("description") or "")[:1000], schema_json, ann_json, fp,
+                         risk_level, risk_reasons, init_status, now, now, now),
                     )
-                await db.execute(
-                    """UPDATE external_mcp_tools
-                       SET namespaced_name=?, sanitized_title=?, sanitized_description=?,
-                           input_schema_json=?, annotations_json=?, fingerprint=?,
-                           risk_level=?, risk_reasons_json=?, status=?, last_seen_at=?, updated_at=?
-                       WHERE id=? AND username=?""",
-                    (ns_name, str(tool.get("title") or "")[:64], str(tool.get("description") or "")[:1000],
-                     schema_json, ann_json, fp, risk_level, risk_reasons, new_status, now, now, old["id"], username),
-                )
+                else:
+                    pinned_obj = {
+                        "name": old["raw_name"],
+                        "description": old["sanitized_description"],
+                        "inputSchema": json.loads(old["input_schema_json"] or "{}"),
+                        "annotations": json.loads(old["annotations_json"] or "{}"),
+                        "fingerprint": old["approved_fingerprint"] or old["fingerprint"],
+                    }
+                    curr_obj = {**fp_src, "fingerprint": fp}
+                    drift = ext_tool_security.detect_rug_pull(pinned_obj, curr_obj)
+                    new_status = old["status"]
+                    if risk_level == "forbidden":
+                        new_status = "quarantined_poison"
+                    elif drift.get("changed"):
+                        new_status = "quarantined_rug_pull"
+                        local_rug_pulled.append(raw_name)
+                        await db.execute(
+                            "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE owner_username=? AND tool_id=? AND status='pending'",
+                            (now, username, old["id"]),
+                        )
+                    await db.execute(
+                        """UPDATE external_mcp_tools
+                           SET namespaced_name=?, sanitized_title=?, sanitized_description=?,
+                               input_schema_json=?, annotations_json=?, fingerprint=?,
+                               risk_level=?, risk_reasons_json=?, status=?, last_seen_at=?, updated_at=?
+                           WHERE id=? AND username=?""",
+                        (ns_name, str(tool.get("title") or "")[:64], str(tool.get("description") or "")[:1000],
+                         schema_json, ann_json, fp, risk_level, risk_reasons, new_status, now, now, old["id"], username),
+                    )
 
-        for raw_name, old in existing_map.items():
-            if raw_name not in seen_raw:
-                await db.execute(
-                    "UPDATE external_mcp_tools SET status='removed', updated_at=? WHERE id=? AND username=?",
-                    (now, old["id"], username),
-                )
+            for raw_name, old in existing_map.items():
+                if raw_name not in seen_raw:
+                    await db.execute(
+                        "UPDATE external_mcp_tools SET status='removed', updated_at=? WHERE id=? AND username=?",
+                        (now, old["id"], username),
+                    )
 
-        srv_status = "degraded" if rug_pulled else "active"
-        await db.execute(
-            """UPDATE external_mcp_servers
-               SET status=?, protocol_version=?, server_info_clean=?, consecutive_failures=0,
-                   circuit_open_until=NULL, last_sync_at=?, last_error_code=NULL, updated_at=?
-               WHERE id=? AND username=?""",
-            (srv_status, protocol_version[:32], server_info_clean[:64], now, now, server_id, username),
-        )
-        await db.commit()
-        async with db.execute(
-            "SELECT * FROM external_mcp_tools WHERE username = ? AND server_id = ? ORDER BY raw_name ASC",
-            (username, server_id),
-        ) as cur:
-            synced = [_public_tool_row(r) for r in await cur.fetchall()]
+            srv_status = "degraded" if local_rug_pulled else "active"
+            await db.execute(
+                """UPDATE external_mcp_servers
+                   SET status=?, protocol_version=?, server_info_clean=?, consecutive_failures=0,
+                       circuit_open_until=NULL, last_sync_at=?, last_error_code=NULL, updated_at=?
+                   WHERE id=? AND username=?""",
+                (srv_status, protocol_version[:32], server_info_clean[:64], now, now, server_id, username),
+            )
+            await db.commit()
+            async with db.execute(
+                "SELECT * FROM external_mcp_tools WHERE username = ? AND server_id = ? ORDER BY raw_name ASC",
+                (username, server_id),
+            ) as cur:
+                local_synced = [_public_tool_row(r) for r in await cur.fetchall()]
+            return local_synced, local_rug_pulled
+
+        synced, rug_pulled = await _run_with_external_tables(db, _op)
 
     return {
         "tools": synced,
@@ -586,57 +694,66 @@ async def approve_tool(username: str, server_id: str, tool_name: str, *, enable:
     now = _now_iso()
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        async with db.execute(
-            "SELECT * FROM external_mcp_tools WHERE username=? AND server_id=? AND raw_name=?",
-            (username, server_id, tool_name),
-        ) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            await db.rollback()
-            return None
-        if row["risk_level"] == "forbidden" or row["status"] == "quarantined_poison":
-            await db.rollback()
-            raise ValueError("tool_forbidden")
-        new_status = "active" if enable else "disabled"
-        approved_fp = row["fingerprint"] if enable else row["approved_fingerprint"]
-        await db.execute(
-            "UPDATE external_mcp_tools SET status=?, approved_fingerprint=?, updated_at=? WHERE id=? AND username=?",
-            (new_status, approved_fp, now, row["id"], username),
-        )
-        await db.commit()
-        async with db.execute("SELECT * FROM external_mcp_tools WHERE id=? AND username=?", (row["id"], username)) as cur:
-            return _public_tool_row(await cur.fetchone())
+
+        async def _op() -> dict | None:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                "SELECT * FROM external_mcp_tools WHERE username=? AND server_id=? AND raw_name=?",
+                (username, server_id, tool_name),
+            ) as cur:
+                row = await cur.fetchone()
+            if row is None:
+                await db.rollback()
+                return None
+            if row["risk_level"] == "forbidden" or row["status"] == "quarantined_poison":
+                await db.rollback()
+                raise ValueError("tool_forbidden")
+            new_status = "active" if enable else "disabled"
+            approved_fp = row["fingerprint"] if enable else row["approved_fingerprint"]
+            await db.execute(
+                "UPDATE external_mcp_tools SET status=?, approved_fingerprint=?, updated_at=? WHERE id=? AND username=?",
+                (new_status, approved_fp, now, row["id"], username),
+            )
+            await db.commit()
+            async with db.execute("SELECT * FROM external_mcp_tools WHERE id=? AND username=?", (row["id"], username)) as cur:
+                return _public_tool_row(await cur.fetchone())
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def list_tools_for_server(username: str, server_id: str) -> list[dict]:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        async with db.execute(
-            "SELECT * FROM external_mcp_tools WHERE username=? AND server_id=? ORDER BY raw_name ASC",
-            (username, server_id),
-        ) as cur:
-            return [_public_tool_row(r) for r in await cur.fetchall()]
+
+        async def _op() -> list[dict]:
+            async with db.execute(
+                "SELECT * FROM external_mcp_tools WHERE username=? AND server_id=? ORDER BY raw_name ASC",
+                (username, server_id),
+            ) as cur:
+                return [_public_tool_row(r) for r in await cur.fetchall()]
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def list_active_tools_for_turn(username: str) -> tuple[list[dict], dict[str, dict]]:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        async with db.execute(
-            """SELECT t.*, s.display_name AS server_display_name, s.slug AS server_slug,
-                      s.status AS server_status, s.consecutive_failures,
-                      s.circuit_open_until, s.cooldown_ms, s.endpoint_url,
-                      s.auth_type, s.auth_header_name, s.cred_ciphertext, s.cred_key_id
-               FROM external_mcp_tools t
-               JOIN external_mcp_servers s ON s.id = t.server_id AND s.username = t.username
-               WHERE t.username = ? AND t.status = 'active' AND t.approved_fingerprint = t.fingerprint
-                 AND t.risk_level != 'forbidden' AND s.enabled = 1""",
-            (username,),
-        ) as cur:
-            rows = await cur.fetchall()
+
+        async def _op():
+            async with db.execute(
+                """SELECT t.*, s.display_name AS server_display_name, s.slug AS server_slug,
+                          s.status AS server_status, s.consecutive_failures,
+                          s.circuit_open_until, s.cooldown_ms, s.endpoint_url,
+                          s.auth_type, s.auth_header_name, s.cred_ciphertext, s.cred_key_id
+                   FROM external_mcp_tools t
+                   JOIN external_mcp_servers s ON s.id = t.server_id AND s.username = t.username
+                   WHERE t.username = ? AND t.status = 'active' AND t.approved_fingerprint = t.fingerprint
+                     AND t.risk_level != 'forbidden' AND s.enabled = 1""",
+                (username,),
+            ) as cur:
+                return await cur.fetchall()
+
+        rows = await _run_with_external_tables(db, _op)
 
     now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
     catalog: list[dict] = []
@@ -687,8 +804,8 @@ async def list_active_tools_for_turn(username: str) -> tuple[list[dict], dict[st
 
 
 async def update_server_health(username: str, server_id: str, health_state: dict, error_code: str | None = None) -> None:
-    st = str((health_state or {}).get("state") or "closed")
-    srv_status = "circuit_open" if st == "open" else "active"
+    st = str((health_state or {}).get("state") or "closed").strip().lower()
+    srv_status = "circuit_open" if st in ("open", "half_open") else "active"
     fails = int((health_state or {}).get("consecutive_failures") or 0)
     cooldown_ms = int((health_state or {}).get("cooldown_ms") or 0)
     open_until_ms = (health_state or {}).get("open_until_ms")
@@ -696,16 +813,19 @@ async def update_server_health(username: str, server_id: str, health_state: dict
     if isinstance(open_until_ms, (int, float)) and open_until_ms > 0:
         open_iso = datetime.fromtimestamp(open_until_ms / 1000.0, tz=timezone.utc).isoformat()
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
-        await ensure_external_tools_tables(db)
-        await db.execute(
-            """UPDATE external_mcp_servers
-               SET status=CASE WHEN status='disabled' THEN 'disabled' ELSE ? END,
-                   consecutive_failures=?, circuit_open_until=?, cooldown_ms=?,
-                   last_error_code=?, updated_at=?
-               WHERE id=? AND username=?""",
-            (srv_status, fails, open_iso, cooldown_ms, error_code, _now_iso(), server_id, username),
-        )
-        await db.commit()
+
+        async def _op() -> None:
+            await db.execute(
+                """UPDATE external_mcp_servers
+                   SET status=CASE WHEN status='disabled' THEN 'disabled' ELSE ? END,
+                       consecutive_failures=?, circuit_open_until=?, cooldown_ms=?,
+                       last_error_code=?, updated_at=?
+                   WHERE id=? AND username=?""",
+                (srv_status, fails, open_iso, cooldown_ms, error_code, _now_iso(), server_id, username),
+            )
+            await db.commit()
+
+        await _run_with_external_tables(db, _op)
 
 
 async def create_action_card(
@@ -738,132 +858,147 @@ async def create_action_card(
     }
     summary_json = json.dumps(card_payload, ensure_ascii=False)
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        if not await _user_exists(db, owner_username):
-            await db.rollback()
-            raise ValueError("user_not_found")
-        await db.execute(
-            """INSERT INTO external_action_cards
-               (id, owner_username, conversation_id, server_id, tool_id, namespaced_name,
-                risk_level, tool_fingerprint, args_json, args_sha256, request_nonce,
-                summary_json, status, result_text, expires_at, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?)""",
-            (card_id, owner_username, conversation_id or "", tool_entry["server_id"],
-             tool_entry["id"], tool_entry["namespaced_name"], risk_level, fp,
-             args_json, args_sha, nonce, summary_json, expires_at, now, now),
-        )
-        await db.commit()
+
+        async def _op() -> None:
+            await db.execute("BEGIN IMMEDIATE")
+            if not await _user_exists(db, owner_username):
+                await db.rollback()
+                raise ValueError("user_not_found")
+            await db.execute(
+                """INSERT INTO external_action_cards
+                   (id, owner_username, conversation_id, server_id, tool_id, namespaced_name,
+                    risk_level, tool_fingerprint, args_json, args_sha256, request_nonce,
+                    summary_json, status, result_text, expires_at, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', ?, ?, ?)""",
+                (card_id, owner_username, conversation_id or "", tool_entry["server_id"],
+                 tool_entry["id"], tool_entry["namespaced_name"], risk_level, fp,
+                 args_json, args_sha, nonce, summary_json, expires_at, now, now),
+            )
+            await db.commit()
+
+        await _run_with_external_tables(db, _op)
     return card_payload
 
 
 async def get_action_card(owner_username: str, card_id: str) -> dict | None:
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        async with db.execute(
-            "SELECT * FROM external_action_cards WHERE id = ? AND owner_username = ?",
-            (card_id, owner_username),
-        ) as cur:
-            row = await cur.fetchone()
-            return dict(row) if row else None
+
+        async def _op() -> dict | None:
+            async with db.execute(
+                "SELECT * FROM external_action_cards WHERE id = ? AND owner_username = ?",
+                (card_id, owner_username),
+            ) as cur:
+                row = await cur.fetchone()
+                return dict(row) if row else None
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def claim_action_card_for_execution(owner_username: str, card_id: str) -> tuple[dict | None, str]:
     now = _now_iso()
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
         db.row_factory = aiosqlite.Row
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        async with db.execute(
-            """SELECT c.*, t.status AS tool_status, t.fingerprint AS curr_fp,
-                      t.approved_fingerprint AS appr_fp, t.raw_name, t.risk_level AS curr_risk,
-                      s.enabled AS server_enabled, s.endpoint_url, s.auth_type,
-                      s.auth_header_name, s.cred_ciphertext, s.cred_key_id
-               FROM external_action_cards c
-               JOIN external_mcp_tools t ON t.id = c.tool_id AND t.username = c.owner_username
-               JOIN external_mcp_servers s ON s.id = c.server_id AND s.username = c.owner_username
-               WHERE c.id = ? AND c.owner_username = ?""",
-            (card_id, owner_username),
-        ) as cur:
-            row = await cur.fetchone()
-        if row is None:
-            await db.rollback()
-            return None, "not_found"
-        if row["status"] != "pending":
-            await db.rollback()
-            return None, "replay"
-        if row["expires_at"] <= now:
-            await db.execute(
-                "UPDATE external_action_cards SET status='expired', updated_at=? WHERE id=? AND owner_username=? AND status='pending'",
-                (now, card_id, owner_username),
+
+        async def _op() -> tuple[dict | None, str]:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute(
+                """SELECT c.*, t.status AS tool_status, t.fingerprint AS curr_fp,
+                          t.approved_fingerprint AS appr_fp, t.raw_name, t.risk_level AS curr_risk,
+                          s.enabled AS server_enabled, s.endpoint_url, s.auth_type,
+                          s.auth_header_name, s.cred_ciphertext, s.cred_key_id
+                   FROM external_action_cards c
+                   JOIN external_mcp_tools t ON t.id = c.tool_id AND t.username = c.owner_username
+                   JOIN external_mcp_servers s ON s.id = c.server_id AND s.username = c.owner_username
+                   WHERE c.id = ? AND c.owner_username = ?""",
+                (card_id, owner_username),
+            ) as cur:
+                row = await cur.fetchone()
+            if row is None:
+                await db.rollback()
+                return None, "not_found"
+            if row["status"] != "pending":
+                await db.rollback()
+                return None, "replay"
+            if row["expires_at"] <= now:
+                await db.execute(
+                    "UPDATE external_action_cards SET status='expired', updated_at=? WHERE id=? AND owner_username=? AND status='pending'",
+                    (now, card_id, owner_username),
+                )
+                await db.commit()
+                return None, "expired"
+            if not row["server_enabled"] or row["tool_status"] != "active" or row["curr_risk"] == "forbidden":
+                await db.rollback()
+                return None, "tool_unavailable"
+            if (
+                not hmac.compare_digest(row["tool_fingerprint"], row["curr_fp"])
+                or not row["appr_fp"]
+                or not hmac.compare_digest(row["tool_fingerprint"], row["appr_fp"])
+            ):
+                await db.execute(
+                    "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE id=? AND owner_username=? AND status='pending'",
+                    (now, card_id, owner_username),
+                )
+                await db.commit()
+                return None, "rug_pull"
+            args = json.loads(row["args_json"] or "{}")
+            if not hmac.compare_digest(canonical_args_sha256(args), row["args_sha256"]):
+                await db.rollback()
+                return None, "args_mismatch"
+            upd = await db.execute(
+                """UPDATE external_action_cards SET status='executing', updated_at=?
+                   WHERE id=? AND owner_username=? AND status='pending' AND expires_at > ?
+                     AND tool_fingerprint=? AND args_sha256=? AND request_nonce=?""",
+                (now, card_id, owner_username, now, row["tool_fingerprint"], row["args_sha256"], row["request_nonce"]),
             )
+            if upd.rowcount != 1:
+                await db.rollback()
+                return None, "replay"
             await db.commit()
-            return None, "expired"
-        if not row["server_enabled"] or row["tool_status"] != "active" or row["curr_risk"] == "forbidden":
-            await db.rollback()
-            return None, "tool_unavailable"
-        if (
-            not hmac.compare_digest(row["tool_fingerprint"], row["curr_fp"])
-            or not row["appr_fp"]
-            or not hmac.compare_digest(row["tool_fingerprint"], row["appr_fp"])
-        ):
-            await db.execute(
-                "UPDATE external_action_cards SET status='invalidated', updated_at=? WHERE id=? AND owner_username=? AND status='pending'",
-                (now, card_id, owner_username),
-            )
-            await db.commit()
-            return None, "rug_pull"
-        args = json.loads(row["args_json"] or "{}")
-        if not hmac.compare_digest(canonical_args_sha256(args), row["args_sha256"]):
-            await db.rollback()
-            return None, "args_mismatch"
-        upd = await db.execute(
-            """UPDATE external_action_cards SET status='executing', updated_at=?
-               WHERE id=? AND owner_username=? AND status='pending' AND expires_at > ?
-                 AND tool_fingerprint=? AND args_sha256=? AND request_nonce=?""",
-            (now, card_id, owner_username, now, row["tool_fingerprint"], row["args_sha256"], row["request_nonce"]),
-        )
-        if upd.rowcount != 1:
-            await db.rollback()
-            return None, "replay"
-        await db.commit()
-        return dict(row), ""
+            return dict(row), ""
+
+        return await _run_with_external_tables(db, _op)
 
 
 async def finalize_action_card(owner_username: str, card_id: str, status: str, result_text: str) -> None:
     if status not in ("executed", "failed", "cancelled"):
         status = "failed"
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
-        await ensure_external_tools_tables(db)
-        await db.execute(
-            "UPDATE external_action_cards SET status=?, result_text=?, updated_at=? WHERE id=? AND owner_username=?",
-            (status, str(result_text or "")[:1800], _now_iso(), card_id, owner_username),
-        )
-        await db.commit()
+
+        async def _op() -> None:
+            await db.execute(
+                "UPDATE external_action_cards SET status=?, result_text=?, updated_at=? WHERE id=? AND owner_username=?",
+                (status, str(result_text or "")[:1800], _now_iso(), card_id, owner_username),
+            )
+            await db.commit()
+
+        await _run_with_external_tables(db, _op)
 
 
 async def cancel_action_card(owner_username: str, card_id: str) -> tuple[bool, str]:
     now = _now_iso()
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
-        await ensure_external_tools_tables(db)
-        await db.execute("BEGIN IMMEDIATE")
-        upd = await db.execute(
-            "UPDATE external_action_cards SET status='cancelled', updated_at=? WHERE id=? AND owner_username=? AND status='pending'",
-            (now, card_id, owner_username),
-        )
-        if upd.rowcount == 1:
-            await db.commit()
-            return True, "cancelled"
-        async with db.execute(
-            "SELECT status FROM external_action_cards WHERE id=? AND owner_username=?",
-            (card_id, owner_username),
-        ) as cur:
-            row = await cur.fetchone()
-        await db.rollback()
-        if row is None:
-            return False, "not_found"
-        return False, "already_resolved"
+
+        async def _op() -> tuple[bool, str]:
+            await db.execute("BEGIN IMMEDIATE")
+            upd = await db.execute(
+                "UPDATE external_action_cards SET status='cancelled', updated_at=? WHERE id=? AND owner_username=? AND status='pending'",
+                (now, card_id, owner_username),
+            )
+            if upd.rowcount == 1:
+                await db.commit()
+                return True, "cancelled"
+            async with db.execute(
+                "SELECT status FROM external_action_cards WHERE id=? AND owner_username=?",
+                (card_id, owner_username),
+            ) as cur:
+                row = await cur.fetchone()
+            await db.rollback()
+            if row is None:
+                return False, "not_found"
+            return False, "already_resolved"
+
+        return await _run_with_external_tables(db, _op)
 SEARCH_EXTERNAL_TOOLS_DESC = "按关键词搜索用户已启用的外部工具能力目录；只读，不产生副作用。"
 
 SEARCH_EXTERNAL_TOOLS_OPENAI = {
@@ -895,11 +1030,38 @@ SEARCH_EXTERNAL_TOOLS_ANTHROPIC = {
 
 
 def _strip_bold_markers(text: str, max_len: int = 500) -> str:
-    cleaned = str(text or "").replace("**", "").replace("__", "")
-    cleaned = cleaned.replace("<b>", "").replace("</b>", "")
-    cleaned = cleaned.replace("<strong>", "").replace("</strong>", "")
+    cleaned = str(text or "")
+    for _ in range(6):
+        nxt = _BOLD_TAG_RE.sub("", cleaned).replace("**", "").replace("__", "")
+        if nxt == cleaned:
+            break
+        cleaned = nxt
     cleaned = " ".join(cleaned.split())
     return cleaned[:max_len]
+
+
+def _format_external_tool_description(entry: dict) -> str:
+    raw_srv = (
+        entry.get("server_display_name")
+        or entry.get("server_name")
+        or entry.get("server_slug")
+        or "外部服务"
+    )
+    srv = _strip_bold_markers(str(raw_srv or "").replace("[", "").replace("]", ""), 32).strip()
+    if not srv:
+        srv = "外部服务"
+    risk = str(entry.get("risk_level") or entry.get("access_mode") or "").strip().lower()
+    tag = "只读" if risk == "read_only" else "写操作需确认"
+    name = str(entry.get("namespaced_name") or "")
+    body = _strip_bold_markers(entry.get("description") or entry.get("title") or name, 500)
+    prefix = f"[{srv} | {tag}]"
+    if body.startswith(prefix):
+        combined = body
+    elif body:
+        combined = f"{prefix} {body}"
+    else:
+        combined = prefix
+    return _strip_bold_markers(combined, 500)
 
 
 def normalize_ext_schema(raw) -> dict:
@@ -915,7 +1077,7 @@ def normalize_ext_schema(raw) -> dict:
 
 def openai_external_tool_schema(entry: dict) -> dict:
     name = str(entry.get("namespaced_name") or "")
-    desc = _strip_bold_markers(entry.get("description") or entry.get("title") or name, 500)
+    desc = _format_external_tool_description(entry)
     return {
         "type": "function",
         "function": {
@@ -928,7 +1090,7 @@ def openai_external_tool_schema(entry: dict) -> dict:
 
 def anthropic_external_tool_schema(entry: dict) -> dict:
     name = str(entry.get("namespaced_name") or "")
-    desc = _strip_bold_markers(entry.get("description") or entry.get("title") or name, 500)
+    desc = _format_external_tool_description(entry)
     return {
         "name": name,
         "description": desc,

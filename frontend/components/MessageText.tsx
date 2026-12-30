@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type JSX } from "react";
+import { Fragment, memo, useMemo, type JSX } from "react";
 import { parseMessageMarkdown, type MdBlock, type MdInline } from "@/lib/messageMarkdown";
 
 const CARET = (
@@ -168,7 +168,56 @@ function renderBlock(block: MdBlock, index: number, first: boolean, caret: boole
   }
 }
 
-export default function MessageText({
+const EMPTY_BLOCKS: MdBlock[] = [];
+const FENCE_LINE_RE = /^\s{0,3}```/;
+
+// Split streaming markdown at the last blank line outside fenced code blocks
+// so completed prefix blocks stay memoized and only the active tail reparses.
+function splitStreamingMarkdown(raw: string): { stablePrefix: string; activeTail: string } {
+  if (!raw || raw.indexOf("\n") === -1) {
+    return { stablePrefix: "", activeTail: raw };
+  }
+  const normalized = raw.includes("\r") ? raw.replace(/\r\n/g, "\n") : raw;
+  let inFence = false;
+  let pos = 0;
+  let lastOutsideBlankEnd = -1;
+  let committedSplit = -1;
+  const len = normalized.length;
+
+  while (pos < len) {
+    const nl = normalized.indexOf("\n", pos);
+    const lineEnd = nl === -1 ? len : nl;
+    const line = normalized.slice(pos, lineEnd);
+    const nextPos = nl === -1 ? len : nl + 1;
+
+    if (line.includes("```") && FENCE_LINE_RE.test(line)) {
+      inFence = !inFence;
+      if (lastOutsideBlankEnd !== -1) committedSplit = lastOutsideBlankEnd;
+    } else if (!inFence && line.trim() === "") {
+      if (pos > 0) {
+        lastOutsideBlankEnd = nextPos;
+      }
+    } else if (line.trim() !== "") {
+      if (lastOutsideBlankEnd !== -1) committedSplit = lastOutsideBlankEnd;
+    }
+
+    pos = nextPos;
+  }
+
+  if (committedSplit <= 0) {
+    return { stablePrefix: "", activeTail: raw };
+  }
+  const stablePrefix = normalized.slice(0, committedSplit);
+  if (stablePrefix.trim() === "") {
+    return { stablePrefix: "", activeTail: raw };
+  }
+  return {
+    stablePrefix,
+    activeTail: normalized.slice(committedSplit),
+  };
+}
+
+const MessageText = memo(function MessageText({
   text,
   typing = false,
   caret = false,
@@ -179,9 +228,38 @@ export default function MessageText({
   caret?: boolean;
   highlight?: string;
 }): JSX.Element {
-  const blocks = useMemo(() => parseMessageMarkdown(text, { typing }), [text, typing]);
-  if (blocks.length === 0) {
+  const { stablePrefix, activeTail } = useMemo(
+    () => (typing ? splitStreamingMarkdown(text) : { stablePrefix: "", activeTail: text }),
+    [text, typing],
+  );
+  const stableBlocks = useMemo(
+    () => (stablePrefix ? parseMessageMarkdown(stablePrefix, { typing: false }) : EMPTY_BLOCKS),
+    [stablePrefix],
+  );
+  const tailBlocks = useMemo(
+    () => (stablePrefix ? parseMessageMarkdown(activeTail, { typing }) : parseMessageMarkdown(text, { typing })),
+    [stablePrefix, activeTail, text, typing],
+  );
+  const stableNodes = useMemo(
+    () => stableBlocks.map((block, index) => renderBlock(block, index, index === 0, false, highlight)),
+    [stableBlocks, highlight],
+  );
+
+  if (stableBlocks.length === 0 && tailBlocks.length === 0) {
     return <>{caret ? CARET : null}</>;
   }
-  return <>{blocks.map((block, index) => renderBlock(block, index, index === 0, caret && index === blocks.length - 1, highlight))}</>;
-}
+  if (tailBlocks.length === 0) {
+    return <>{stableBlocks.map((block, index) => renderBlock(block, index, index === 0, caret && index === stableBlocks.length - 1, highlight))}</>;
+  }
+  const offset = stableBlocks.length;
+  return (
+    <>
+      {stableNodes}
+      {tailBlocks.map((block, index) =>
+        renderBlock(block, offset + index, offset === 0 && index === 0, caret && index === tailBlocks.length - 1, highlight)
+      )}
+    </>
+  );
+});
+
+export default MessageText;

@@ -15,45 +15,115 @@ import { openExternal, toSafeExternalUrl } from "@/lib/open";
 import MessageText from "@/components/MessageText";
 import { formatBeijingTime } from "@/lib/beijingTime";
 import { stripMessageMarkdown } from "@/lib/messageMarkdown";
+import { computeTypewriterStep } from "@/lib/streamFluency";
 
-// 打字机：把 target 按固定字符速率 (cps) 显示出来。
-// 历史消息首次渲染时 initial 即 target，不会重放；只有当 target 在生命周期内"增长"才动画。
-function useTypewriter(target: string, enabled: boolean, cps = 45) {
+// 打字机：基于浮点 carry 与自适应速率平滑显示流式文本；历史静止气泡绝不运行 rAF。
+function useTypewriter(target: string, enabled: boolean, isStreaming: boolean, cps = 45) {
   const [shown, setShown] = useState(target);
+  const shownRef = useRef(target);
   const targetRef = useRef(target);
+  const isStreamingRef = useRef(isStreaming);
   const cpsRef = useRef(cps);
+  const carryRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+  const lastTimeRef = useRef<number | null>(null);
 
   useEffect(() => {
     targetRef.current = target;
+    isStreamingRef.current = isStreaming;
     cpsRef.current = cps;
-  }, [target, cps]);
+
+    const stopRaf = () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      lastTimeRef.current = null;
+    };
+
+    // 非打字机模式、或已结束流式（!isStreaming）：立刻停表清零 carry，零拖尾直达全文
+    if (!enabled || !isStreaming) {
+      stopRaf();
+      carryRef.current = 0;
+      return;
+    }
+
+    // 流式中但已追平：停表等待下一块增量到来
+    if (shownRef.current === target) {
+      stopRaf();
+      carryRef.current = 0;
+      return;
+    }
+
+    // 已有 rAF 在跑则复用，保持平滑帧间隔
+    if (rafRef.current !== null) return;
+
+    const tick = (now: number) => {
+      rafRef.current = null;
+      const dt = lastTimeRef.current === null ? 16 : Math.min(Math.max(0, now - lastTimeRef.current), 250);
+      lastTimeRef.current = now;
+
+      const cur = shownRef.current;
+      const tgt = targetRef.current;
+      const streaming = isStreamingRef.current;
+
+      if (cur === tgt) {
+        carryRef.current = 0;
+        lastTimeRef.current = null;
+        return;
+      }
+
+      // 前缀失配（如 replace_text / 卡片替换）直接同步并清零 carry
+      if (!tgt.startsWith(cur)) {
+        const clamped = computeTypewriterStep(cur.length, tgt.length, dt, {
+          baseCps: cpsRef.current,
+          streamDone: true,
+          carry: carryRef.current,
+        });
+        carryRef.current = clamped.carry;
+        const synced = tgt.slice(0, clamped.nextLen);
+        shownRef.current = synced;
+        setShown(synced);
+        lastTimeRef.current = null;
+        return;
+      }
+
+      const { nextLen, carry } = computeTypewriterStep(cur.length, tgt.length, dt, {
+        baseCps: cpsRef.current,
+        streamDone: !streaming,
+        carry: carryRef.current,
+      });
+      carryRef.current = carry;
+      const nextText = tgt.slice(0, nextLen);
+      if (nextText !== cur) {
+        shownRef.current = nextText;
+        setShown(nextText);
+      }
+
+      if (nextLen < tgt.length && isStreamingRef.current) {
+        rafRef.current = requestAnimationFrame(tick);
+      } else {
+        carryRef.current = 0;
+        lastTimeRef.current = null;
+      }
+    };
+
+    lastTimeRef.current = performance.now();
+    rafRef.current = requestAnimationFrame(tick);
+  }, [enabled, target, isStreaming, cps]);
 
   useEffect(() => {
-    if (!enabled) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      const dt = now - last;
-      last = now;
-      setShown((cur) => {
-        const tgt = targetRef.current;
-        if (cur === tgt) return cur;
-        // 前缀失配（外部突然换了内容）时直接同步
-        if (!tgt.startsWith(cur)) return tgt;
-        const add = Math.max(1, Math.floor((dt / 1000) * cpsRef.current));
-        // 防止落后过多（网络突然吐一大段时加速追赶，但不秒到）
-        const lag = tgt.length - cur.length;
-        const step = lag > 60 ? add + Math.floor(lag / 20) : add;
-        const next = Math.min(tgt.length, cur.length + step);
-        return tgt.slice(0, next);
-      });
-      raf = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      lastTimeRef.current = null;
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [enabled]);
+  }, []);
 
-  return enabled ? shown : target;
+  if (!enabled || !isStreaming) return target;
+  return target.startsWith(shown) ? shown : target;
 }
 
 export interface WeatherForecastDay {
@@ -355,21 +425,45 @@ function hasCardSubtype(message: Message, subtypes: readonly string[]): boolean 
 }
 
 function areChatBubblePropsEqual(prev: ChatBubbleProps, next: ChatBubbleProps): boolean {
+  if (!Object.is(prev.message, next.message)) return false;
+  const msg = next.message;
+  if (msg.isDivider) return true;
+  const isAssistant = msg.role !== "user";
+  if (!msg.isTyping && !Object.is(prev.onDelete, next.onDelete)) return false;
   if (
-    !Object.is(prev.message, next.message)
-    || !Object.is(prev.agentName, next.agentName)
-    || !Object.is(prev.speaking, next.speaking)
-    || !Object.is(prev.speakDisabled, next.speakDisabled)
-    || !Object.is(prev.imageRetryDisabled, next.imageRetryDisabled)
-    || !Object.is(prev.onDelete, next.onDelete)
-    || !Object.is(prev.onSpeak, next.onSpeak)
-    || !Object.is(prev.onStopSpeak, next.onStopSpeak)
-    || !Object.is(prev.onConfirmTts, next.onConfirmTts)
-    || !Object.is(prev.onDeclineTts, next.onDeclineTts)
-    || !Object.is(prev.onRetryImage, next.onRetryImage)
-    || !Object.is(prev.onEditImage, next.onEditImage)
-    || !Object.is(prev.onCompose, next.onCompose)
-    || !Object.is(prev.selectedReferenceImagePaths, next.selectedReferenceImagePaths)
+    isAssistant
+    && (
+      !Object.is(prev.agentName, next.agentName)
+      || !Object.is(prev.speaking, next.speaking)
+      || !Object.is(prev.speakDisabled, next.speakDisabled)
+      || !Object.is(prev.onSpeak, next.onSpeak)
+      || !Object.is(prev.onStopSpeak, next.onStopSpeak)
+    )
+  ) {
+    return false;
+  }
+  if (
+    isAssistant
+    && msg.pendingTtsText
+    && (!Object.is(prev.onConfirmTts, next.onConfirmTts) || !Object.is(prev.onDeclineTts, next.onDeclineTts))
+  ) {
+    return false;
+  }
+  const hasImageActions = (isAssistant && Boolean(msg.imageUrl)) || Boolean(msg.imageGenerationRetry);
+  if (
+    hasImageActions
+    && (
+      !Object.is(prev.imageRetryDisabled, next.imageRetryDisabled)
+      || !Object.is(prev.onRetryImage, next.onRetryImage)
+      || !Object.is(prev.onEditImage, next.onEditImage)
+      || !Object.is(prev.selectedReferenceImagePaths, next.selectedReferenceImagePaths)
+    )
+  ) {
+    return false;
+  }
+  if (
+    (msg.cardData || (msg.cards && msg.cards.length > 0))
+    && !Object.is(prev.onCompose, next.onCompose)
   ) {
     return false;
   }
@@ -419,7 +513,7 @@ function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpe
   const copyMountedRef = useRef(true);
 
   // AI 消息走打字机，用户消息和分隔线直出
-  const shownContent = useTypewriter(message.content, !message.isDivider && !isUser);
+  const shownContent = useTypewriter(message.content, !message.isDivider && !isUser, Boolean(message.isTyping));
   const stillTyping = !isUser && shownContent !== message.content;
   const timeStr = useMemo(
     () => formatBeijingTime(message.timestamp),

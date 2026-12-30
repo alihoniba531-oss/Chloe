@@ -10,6 +10,7 @@ from io import BytesIO
 import json
 import math
 import os
+import sys
 import time
 from urllib.parse import urlsplit
 
@@ -540,6 +541,16 @@ class _AgentBudgetError(ByokTimeoutError):
     pass
 
 
+def _load_ext_intent_bridge():
+    if "services.ext_intent_bridge" in sys.modules:
+        return sys.modules["services.ext_intent_bridge"]
+    try:
+        from services import ext_intent_bridge
+        return ext_intent_bridge
+    except ImportError:
+        return None
+
+
 async def _wait_task(task, deadline, heartbeat, interval):
     try:
         while not task.done():
@@ -710,11 +721,54 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
         state._autonomy_tool_names = set(client_names)
     else:
         state._autonomy_tool_names = set()
-    task = asyncio.create_task(_agent_messages(ctx, state))
-    async with aclosing(_wait_task(task, deadline, ": thinking\n\n", chat._BYOK_HEARTBEAT_SECONDS)) as waiting:
-        async for event in waiting:
-            yield event
-    messages = task.result()
+    ext_enabled = os.getenv("CHLOE_EXTERNAL_TOOLS", "0") == "1"
+    ext_eligible = (
+        ext_enabled
+        and not crisis
+        and mode != "mirror"
+        and forbid_reason not in ("crisis", "mode_mirror")
+    )
+    ext_prefetch_task = None
+    ext_catalog = []
+    ext_health_map = {}
+    ext_override_allowed = False
+    try:
+        task = asyncio.create_task(_agent_messages(ctx, state))
+        if ext_eligible:
+            try:
+                from services import external_tools_store
+                ext_prefetch_task = asyncio.create_task(
+                    external_tools_store.list_active_tools_for_turn(ctx.user)
+                )
+            except Exception:
+                ext_prefetch_task = None
+        async with aclosing(_wait_task(task, deadline, ": thinking\n\n", chat._BYOK_HEARTBEAT_SECONDS)) as waiting:
+            async for event in waiting:
+                yield event
+        messages = task.result()
+        if ext_prefetch_task is not None:
+            try:
+                async with aclosing(_wait_task(ext_prefetch_task, deadline, ": thinking\n\n", chat._BYOK_HEARTBEAT_SECONDS)) as waiting:
+                    async for event in waiting:
+                        yield event
+                fetched = ext_prefetch_task.result()
+                if isinstance(fetched, tuple) and len(fetched) == 2:
+                    raw_cat, raw_hmap = fetched
+                    if isinstance(raw_cat, list):
+                        ext_catalog = raw_cat
+                    if isinstance(raw_hmap, dict):
+                        ext_health_map = raw_hmap
+            except (_AgentBudgetError, asyncio.CancelledError):
+                raise
+            except Exception:
+                ext_catalog = []
+                ext_health_map = {}
+    finally:
+        if ext_prefetch_task is not None:
+            if not ext_prefetch_task.done():
+                ext_prefetch_task.cancel()
+            with anyio.CancelScope(shield=True):
+                await asyncio.gather(ext_prefetch_task, return_exceptions=True)
     song_tool_names = frozenset()
     if _song_turn_enabled(ctx, state):
         from song.tools import SONG_TOOL_NAMES as song_tool_names
@@ -736,17 +790,79 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
         discuss_task_conversation_id=ctx.conversation_id,
         discuss_note_conversation_id=ctx.conversation_id,
     )
-    if os.getenv("CHLOE_EXTERNAL_TOOLS", "0") == "1" and not crisis and not forbid and mode != "mirror":
+    if ext_eligible and ext_catalog:
         try:
-            from services import ext_tool_intelligence, external_tools_store
-            ext_catalog, ext_health_map = await external_tools_store.list_active_tools_for_turn(ctx.user)
-            if ext_catalog:
+            bridge = None
+            if forbid and forbid_reason not in ("crisis", "mode_mirror"):
+                bridge = _load_ext_intent_bridge()
+                if bridge is not None:
+                    try:
+                        ov = bridge.evaluate_external_intent_override(
+                            ctx.message,
+                            ctx.history,
+                            active_catalog=ext_catalog,
+                            base_forbid=True,
+                            base_reason=forbid_reason or "",
+                            mode=mode,
+                            crisis=crisis,
+                            crisis_level=state.crisis_level,
+                        )
+                    except Exception:
+                        ov = None
+                    if isinstance(ov, dict) and ov.get("allow_override") is True:
+                        ext_override_allowed = True
+            if not forbid or ext_override_allowed:
+                from services import ext_tool_intelligence, external_tools_store
                 turn_state.ext_catalog = ext_catalog
                 turn_state.ext_health_map = ext_health_map
+                raw_pulse = (
+                    state.get("_workspace_pulse_snapshot")
+                    if isinstance(state, dict)
+                    else getattr(state, "_workspace_pulse_snapshot", None)
+                )
+                raw_habits = agent_tool_dispatch.collect_user_habits_for_external(ctx, state)
+                adapted_pulse, adapted_habits = agent_tool_dispatch.adapt_pulse_and_habits_for_external(
+                    raw_pulse,
+                    raw_habits,
+                    user=ctx.user,
+                )
+                last_tool_name = ""
+                raw_last_tool = getattr(state, "last_tool_name", None) or getattr(ctx, "last_tool_name", None)
+                if isinstance(raw_last_tool, str) and raw_last_tool.strip():
+                    last_tool_name = raw_last_tool.strip()
+                elif isinstance(adapted_pulse, dict):
+                    rec_tools = adapted_pulse.get("recent_tools")
+                    if isinstance(rec_tools, list) and rec_tools and isinstance(rec_tools[0], str):
+                        last_tool_name = rec_tools[0]
+                discovery_query = ctx.message
+                if bridge is None:
+                    bridge = _load_ext_intent_bridge()
+                if bridge is not None:
+                    try:
+                        fq = bridge.resolve_followup_intent_query(
+                            ctx.message,
+                            ctx.history,
+                            workspace_pulse=adapted_pulse,
+                            last_tool_name=last_tool_name,
+                            active_catalog=ext_catalog,
+                        )
+                        if isinstance(fq, dict):
+                            exp = fq.get("expanded_query")
+                            if isinstance(exp, str) and exp.strip():
+                                discovery_query = exp.strip()
+                    except Exception:
+                        pass
                 disc = ext_tool_intelligence.discover_relevant_tools(
-                    ctx.message, ext_catalog, history=ctx.history,
-                    health_map=ext_health_map, max_k=8,
-                    crisis=crisis, crisis_level=state.crisis_level, mode=mode,
+                    discovery_query,
+                    ext_catalog,
+                    history=ctx.history,
+                    workspace_pulse=adapted_pulse,
+                    user_habits=adapted_habits,
+                    health_map=ext_health_map,
+                    max_k=8,
+                    crisis=crisis,
+                    crisis_level=state.crisis_level,
+                    mode=mode,
                 )
                 if not (isinstance(disc.get("reasons"), dict) and "blocked" in disc["reasons"]):
                     selected = (disc.get("tools") or [])[:8]
@@ -763,6 +879,32 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                         seen_names.add("search_external_tools")
                     client_tools = list(client_tools) + extras
                     client_names = seen_names
+                    if bridge is not None:
+                        try:
+                            ext_brief = bridge.build_external_tools_prompt_brief(
+                                selected,
+                                total_active_count=len(ext_catalog),
+                            )
+                        except Exception:
+                            ext_brief = ""
+                        if isinstance(ext_brief, str) and ext_brief.strip():
+                            ext_brief_clean = agent_tool_dispatch._strip_bold_text(ext_brief).strip()
+                            if ext_brief_clean:
+                                prev_sys = state.sys_prompt_final or ""
+                                state.sys_prompt_final = (
+                                    f"{prev_sys}\n\n{ext_brief_clean}" if prev_sys else ext_brief_clean
+                                )
+                                if (
+                                    isinstance(messages, list)
+                                    and messages
+                                    and isinstance(messages[0], dict)
+                                    and messages[0].get("role") == "system"
+                                ):
+                                    cur_m0 = messages[0].get("content")
+                                    if isinstance(cur_m0, str) and cur_m0 != prev_sys and cur_m0:
+                                        messages[0]["content"] = f"{cur_m0}\n\n{ext_brief_clean}"
+                                    else:
+                                        messages[0]["content"] = state.sys_prompt_final
         except Exception:
             pass
 
@@ -910,7 +1052,7 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                 content = _assistant_content(final)
                 final_blocks = _value(final, "content", []) or []
                 _collect_sources(final_blocks, sources)
-                if sources or any(_value(b, "type") == "web_search_tool_result" for b in final_blocks):
+                if sources or any(_value(b, "type") in ("web_search_tool_result", "web_fetch_tool_result") for b in final_blocks):
                     turn_state.turn_tainted = True
                 stop = _value(final, "stop_reason", getattr(stream, "stop_reason", None)) or "end_turn"
                 refused = bool(getattr(stream, "refused", False) or stop == "refusal")
@@ -949,7 +1091,7 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                     if text:
                         yield chat._sse({"text": text})
                     break
-                if unified_autonomy:
+                if unified_autonomy or (ext_override_allowed and turn_state.turn_cards and not crisis and mode == "friend"):
                     from services import tool_autonomy
                     if (
                         tool_autonomy.autonomy_nudge_enabled()
@@ -1028,9 +1170,82 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
                             break
                     except Exception:
                         pass
+            resolved_tool_name = None
+            ext_guidance_tool = None
+            ext_guidance_msg = None
+            if (
+                tool is None
+                and os.getenv("CHLOE_EXTERNAL_TOOLS", "0") == "1"
+                and not crisis
+                and mode != "mirror"
+                and (turn_state.ext_catalog or turn_state.external_tool_map)
+            ):
+                bridge = _load_ext_intent_bridge()
+                if bridge is not None:
+                    for item in content:
+                        if item.get("type") != "tool_use":
+                            continue
+                        cand_name = item.get("name")
+                        if not isinstance(cand_name, str) or not cand_name.strip():
+                            continue
+                        try:
+                            res = bridge.resolve_external_tool_call_name(
+                                cand_name,
+                                turn_state.external_tool_map,
+                                turn_state.ext_catalog,
+                                user_message=ctx.message,
+                            )
+                        except Exception:
+                            res = None
+                        if not isinstance(res, dict):
+                            continue
+                        action = str(res.get("action") or "").strip().lower()
+                        target_name = res.get("tool_name")
+                        if (
+                            action in ("exact", "repaired")
+                            and isinstance(target_name, str)
+                            and target_name in turn_state.external_tool_map
+                            and target_name in client_names
+                        ):
+                            tool = item
+                            resolved_tool_name = target_name
+                            break
+                        if action in ("suggest_search", "ambiguous") and ext_guidance_tool is None:
+                            ext_guidance_tool = item
+                            ext_guidance_msg = agent_tool_dispatch.format_external_tool_resolution_guidance(
+                                res, cand_name
+                            )
+            if tool is None and ext_guidance_tool is not None:
+                if not labelled:
+                    yield label()
+                    labelled = True
+                if turn_state.tools_executed >= 4:
+                    guidance_result = _TOOL_LIMIT_RESULT
+                    turn_state.last_answer = True
+                else:
+                    turn_state.tools_executed += 1
+                    agent_tool_dispatch._count_tool_error(state)
+                    guidance_result = ext_guidance_msg or "工具暂时不可用"
+                    if unified_autonomy or ext_override_allowed:
+                        cand_nm = str(ext_guidance_tool.get("name") or "")
+                        turn_tool_trace.append({
+                            "tool": cand_nm,
+                            "name": cand_nm,
+                            "orig_tool": cand_nm,
+                            "repaired_to": cand_nm,
+                            "repairs": [],
+                            "args": ext_guidance_tool.get("input") if isinstance(ext_guidance_tool.get("input"), dict) else {},
+                            "ok": False,
+                            "error": guidance_result,
+                        })
+                messages.extend([
+                    {"role": "assistant", "content": content},
+                    {"role": "user", "content": [{"type": "tool_result", "tool_use_id": ext_guidance_tool.get("id"), "content": guidance_result}]},
+                ])
+                continue
             if tool is None:
                 break
-            name = tool["name"]
+            name = resolved_tool_name or tool["name"]
             if not labelled:
                 yield label()
                 labelled = True
@@ -1085,7 +1300,7 @@ async def _stream_claude_agent(ctx, state, deadline, release_user_lock):
             if turn_state.visible_chars >= 8000:
                 state.trace["agent_stop"] = "text_limit"
                 break
-            if unified_autonomy and turn_state.tools_executed > 0 and result_text != _TOOL_LIMIT_RESULT:
+            if (unified_autonomy or ext_override_allowed) and turn_state.tools_executed > 0 and result_text != _TOOL_LIMIT_RESULT:
                 if turn_state.last_tool_entry is not None:
                     turn_tool_trace.append(turn_state.last_tool_entry)
             messages.extend([{"role": "assistant", "content": content},

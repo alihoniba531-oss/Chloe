@@ -11,6 +11,10 @@ import asyncio
 from contextlib import aclosing
 from dataclasses import dataclass, field
 import json
+import math
+import os
+import re
+import sys
 import time
 
 
@@ -146,6 +150,443 @@ def _map_ext_error_kind(code: str) -> str:
     return "transient"
 
 
+_BOLD_STRIP_RE = re.compile(r"\*\*|__|</?(?:b|strong)(?:\s[^<>]*)?>", re.IGNORECASE)
+_SENSITIVE_HABIT_KEY_RE = re.compile(
+    r"(?:city|location|secret|password|token)",
+    re.IGNORECASE,
+)
+_SENSITIVE_HABIT_VAL_RE = re.compile(
+    r"(?:secret|password|token)",
+    re.IGNORECASE,
+)
+_OWNER_KEYS = ("owner", "user_id", "username", "owner_username")
+_EXT_WHISPER_MIN_INTERVAL_MS = 1200.0
+
+
+def _strip_bold_text(text: str) -> str:
+    if text is None:
+        return ""
+    out = text if isinstance(text, str) else str(text)
+    if not out:
+        return ""
+    for _ in range(16):
+        nxt = _BOLD_STRIP_RE.sub("", out)
+        if nxt == out:
+            break
+        out = nxt
+    return out
+
+
+def _is_finite_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _sub_owner_ok(obj: dict, user: str) -> bool:
+    for key in _OWNER_KEYS:
+        if key in obj and obj.get(key) != user:
+            return False
+    return True
+
+
+def _is_external_tools_enabled() -> bool:
+    if os.getenv("CHLOE_EXTERNAL_TOOLS", "0") == "1":
+        try:
+            from services import external_tools_store
+            return bool(external_tools_store.external_tools_enabled())
+        except Exception:
+            return False
+    mod = sys.modules.get("services.external_tools_store")
+    if mod is not None:
+        try:
+            return bool(mod.external_tools_enabled())
+        except Exception:
+            return False
+    return False
+
+
+def _load_ext_intent_bridge():
+    if "services.ext_intent_bridge" in sys.modules:
+        return sys.modules["services.ext_intent_bridge"]
+    try:
+        from services import ext_intent_bridge
+        return ext_intent_bridge
+    except ImportError:
+        return None
+
+
+def _load_stream_fluency_core():
+    if "services.stream_fluency_core" in sys.modules:
+        return sys.modules["services.stream_fluency_core"]
+    try:
+        from services import stream_fluency_core
+        return stream_fluency_core
+    except ImportError:
+        return None
+
+
+def _has_owner_valid_entries(items, user: str) -> bool:
+    if not isinstance(items, list) or not items:
+        return False
+    for entry in items:
+        if isinstance(entry, dict):
+            if _sub_owner_ok(entry, user) and bool(entry):
+                return True
+        elif entry:
+            return True
+    return False
+
+
+def _positive_count_or_items(val, user: str) -> bool:
+    if _is_finite_number(val):
+        return float(val) > 0.0
+    if isinstance(val, list):
+        return _has_owner_valid_entries(val, user)
+    return False
+
+
+def _has_nonempty_latest_alert(val, user: str) -> bool:
+    if isinstance(val, str):
+        return bool(val.strip())
+    if isinstance(val, dict):
+        if not _sub_owner_ok(val, user):
+            return False
+        for k, v in val.items():
+            if k in _OWNER_KEYS:
+                continue
+            if isinstance(v, str) and v.strip():
+                return True
+            if v is not None and not isinstance(v, (str, bool)) and bool(v):
+                return True
+    return False
+
+
+def adapt_pulse_and_habits_for_external(
+    pulse_snapshot,
+    user_habits,
+    *,
+    user,
+) -> tuple[dict | None, list[dict]]:
+    if not isinstance(user, str) or not user.strip():
+        return None, []
+
+    adapted_pulse: dict | None = None
+    if isinstance(pulse_snapshot, dict) and pulse_snapshot.get("owner") == user:
+        buckets: dict[str, list[str]] = {
+            "recent_tools": [],
+            "active_servers": [],
+            "active_domains": [],
+        }
+        seen_sets: dict[str, set[str]] = {k: set() for k in buckets}
+
+        def _push_item(bucket_key: str, raw_val) -> None:
+            if len(buckets[bucket_key]) >= 16:
+                return
+            if not isinstance(raw_val, str):
+                return
+            clean = _strip_bold_text(raw_val).strip()[:80]
+            if not clean or clean in seen_sets[bucket_key]:
+                return
+            seen_sets[bucket_key].add(clean)
+            buckets[bucket_key].append(clean)
+
+        def _collect_direct_fields(source: dict) -> None:
+            for field_key in ("recent_tools", "active_servers", "active_domains"):
+                vals = source.get(field_key)
+                if isinstance(vals, (list, tuple)):
+                    for item in vals:
+                        _push_item(field_key, item)
+
+        _collect_direct_fields(pulse_snapshot)
+        snap = pulse_snapshot.get("snapshot")
+        if isinstance(snap, dict) and _sub_owner_ok(snap, user):
+            _collect_direct_fields(snap)
+
+            novel_blk = snap.get("novel")
+            if isinstance(novel_blk, dict) and _sub_owner_ok(novel_blk, user):
+                if _has_owner_valid_entries(novel_blk.get("books"), user):
+                    _push_item("active_domains", "novel")
+
+            studio_blk = snap.get("studio")
+            if isinstance(studio_blk, dict) and _sub_owner_ok(studio_blk, user):
+                if _has_owner_valid_entries(studio_blk.get("projects"), user):
+                    _push_item("active_domains", "studio")
+
+            discuss_blk = snap.get("discuss")
+            if isinstance(discuss_blk, dict) and _sub_owner_ok(discuss_blk, user):
+                if _has_owner_valid_entries(discuss_blk.get("groups"), user):
+                    _push_item("active_domains", "discuss")
+
+            song_blk = snap.get("song")
+            if isinstance(song_blk, dict) and _sub_owner_ok(song_blk, user):
+                proj = song_blk.get("project")
+                if isinstance(proj, dict) and _sub_owner_ok(proj, user) and bool(proj):
+                    _push_item("active_domains", "song")
+                elif isinstance(proj, str) and proj.strip():
+                    _push_item("active_domains", "song")
+
+            lw_blk = snap.get("local_watch")
+            if isinstance(lw_blk, dict) and _sub_owner_ok(lw_blk, user):
+                if (
+                    _positive_count_or_items(lw_blk.get("active_rules"), user)
+                    or _positive_count_or_items(lw_blk.get("unread_alerts"), user)
+                    or _positive_count_or_items(lw_blk.get("capture_issues"), user)
+                    or _has_nonempty_latest_alert(lw_blk.get("latest_alert"), user)
+                ):
+                    _push_item("active_domains", "local_watch")
+
+        if any(buckets.values()):
+            adapted_pulse = buckets
+
+    adapted_habits: list[dict] = []
+    if isinstance(user_habits, list):
+        for item in user_habits:
+            if len(adapted_habits) >= 24:
+                break
+            if isinstance(item, str):
+                clean = _strip_bold_text(item).strip()[:64]
+                if clean and not _SENSITIVE_HABIT_KEY_RE.search(clean):
+                    adapted_habits.append({"domain": clean, "weight": 0.5})
+                continue
+            if not isinstance(item, dict):
+                continue
+            if not _sub_owner_ok(item, user):
+                continue
+
+            cat_raw = str(item.get("category") or "")
+            key_raw = str(item.get("key") or "")
+            dom_raw = str(item.get("domain") or "")
+            val_raw = str(item.get("value") or "")
+            if (
+                (cat_raw and _SENSITIVE_HABIT_KEY_RE.search(cat_raw))
+                or (key_raw and _SENSITIVE_HABIT_KEY_RE.search(key_raw))
+                or (dom_raw and _SENSITIVE_HABIT_KEY_RE.search(dom_raw))
+                or (val_raw and _SENSITIVE_HABIT_VAL_RE.search(val_raw))
+            ):
+                continue
+
+            raw_weight = item.get("weight")
+            if raw_weight is None:
+                raw_weight = item.get("score")
+            if raw_weight is None:
+                raw_weight = item.get("confidence")
+            if raw_weight is None:
+                weight = 0.5
+            else:
+                if isinstance(raw_weight, bool):
+                    continue
+                try:
+                    weight = float(raw_weight)
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(weight):
+                    continue
+                weight = max(0.0, min(1.0, weight))
+
+            entry: dict = {"weight": weight}
+
+            for tk in ("namespaced_name", "tool", "tool_name"):
+                v = item.get(tk)
+                if isinstance(v, str) and v.strip():
+                    clean_v = _strip_bold_text(v).strip()[:80]
+                    if clean_v:
+                        entry["namespaced_name"] = clean_v
+                        break
+
+            for sk in ("server_slug", "server", "server_name", "connector", "connector_id"):
+                v = item.get(sk)
+                if isinstance(v, str) and v.strip():
+                    clean_v = _strip_bold_text(v).strip()[:80]
+                    if clean_v:
+                        entry["server_slug"] = clean_v
+                        break
+
+            for dk in ("domain", "category"):
+                v = item.get(dk)
+                if isinstance(v, str) and v.strip():
+                    clean_v = _strip_bold_text(v).strip()[:64]
+                    if clean_v and not _SENSITIVE_HABIT_KEY_RE.search(clean_v):
+                        entry["domain"] = clean_v
+                        break
+
+            tag_val = ""
+            for gk in ("tag", "value", "key"):
+                v = item.get(gk)
+                if isinstance(v, str) and v.strip():
+                    clean_v = _strip_bold_text(v).strip()[:64]
+                    if clean_v and not _SENSITIVE_HABIT_VAL_RE.search(clean_v):
+                        tag_val = clean_v
+                        break
+            if tag_val:
+                entry["tag"] = tag_val
+
+            if len(entry) > 1:
+                adapted_habits.append(entry)
+
+    return adapted_pulse, adapted_habits
+
+
+def collect_user_habits_for_external(ctx, state) -> list:
+    try:
+        if isinstance(state, dict):
+            st_habits = state.get("_user_habits")
+        else:
+            st_habits = getattr(state, "_user_habits", None)
+        if isinstance(st_habits, list):
+            return st_habits
+    except Exception:
+        pass
+    try:
+        if isinstance(ctx, dict):
+            ctx_habits = ctx.get("user_habits")
+        else:
+            ctx_habits = getattr(ctx, "user_habits", None)
+        if isinstance(ctx_habits, list):
+            return ctx_habits
+    except Exception:
+        pass
+    try:
+        user = ctx.get("user") if isinstance(ctx, dict) else getattr(ctx, "user", None)
+        if not isinstance(user, str) or not user.strip():
+            return []
+        raw_msgs = ctx.get("messages") if isinstance(ctx, dict) else getattr(ctx, "messages", None)
+        if not isinstance(raw_msgs, list) or not raw_msgs:
+            raw_msgs = ctx.get("history") if isinstance(ctx, dict) else getattr(ctx, "history", None)
+        if not isinstance(raw_msgs, list) or not raw_msgs:
+            return []
+        from services import habit_memory
+        extracted = habit_memory.extract_habits(raw_msgs, user_id=user)
+        return extracted if isinstance(extracted, list) else []
+    except Exception:
+        return []
+
+
+def format_external_tool_resolution_guidance(
+    resolution: dict | None,
+    requested_name: str = "",
+) -> str:
+    res = resolution if isinstance(resolution, dict) else {}
+    action = str(res.get("action") or "").strip().lower()
+    clean_req = _strip_bold_text(str(requested_name or "")).strip()[:80]
+    clean_query = _strip_bold_text(str(res.get("search_query") or "")).strip()[:120]
+
+    if action == "suggest_search":
+        name_part = f"「{clean_req}」" if clean_req else "该外部工具"
+        if clean_query:
+            msg = (
+                f"当前尚未挂载外部工具{name_part}，"
+                f"请先调用 search_external_tools（query=\"{clean_query}\"）查找并挂载对应外部能力，或先向主人确认。"
+            )
+        else:
+            msg = (
+                f"当前尚未挂载外部工具{name_part}，"
+                "请先调用 search_external_tools 查找并挂载对应外部能力，或先向主人确认。"
+            )
+        return _strip_bold_text(msg)
+
+    if action == "ambiguous":
+        name_part = f"「{clean_req}」" if clean_req else "该工具名"
+        if clean_query:
+            msg = (
+                f"名称{name_part}匹配到多个名称相近的外部工具，无法直接判断应调用哪一个，"
+                f"请先调用 search_external_tools（query=\"{clean_query}\"）确认精确工具名，或向主人澄清。"
+            )
+        else:
+            msg = (
+                f"名称{name_part}匹配到多个名称相近的外部工具，无法直接判断应调用哪一个，"
+                "请先调用 search_external_tools 确认精确工具名，或向主人澄清。"
+            )
+        return _strip_bold_text(msg)
+
+    name_part = f"「{clean_req}」" if clean_req else "该外部工具"
+    return _strip_bold_text(
+        f"未找到可直接调用的外部工具{name_part}，请先调用 search_external_tools 确认可用外部能力，或向主人说明。"
+    )
+
+
+def _whisper_seen_contains(seen, value: str) -> bool:
+    if seen is None or isinstance(seen, (str, bytes)):
+        return False
+    try:
+        return value in seen
+    except TypeError:
+        return False
+
+
+def _whisper_record_seen(state: dict, key: str, value: str, seen) -> None:
+    if isinstance(seen, set):
+        seen.add(value)
+        return
+    if isinstance(seen, list):
+        seen.append(value)
+        return
+    if seen is None or isinstance(seen, (str, bytes)):
+        state[key] = {value}
+        return
+    try:
+        state[key] = set(seen) | {value}
+    except TypeError:
+        state[key] = {value}
+
+
+def _emit_external_whisper(
+    tool_name: str,
+    entry: dict | None,
+    whisper_state: dict,
+    *,
+    is_search: bool = False,
+    is_confirm_card: bool = False,
+) -> dict | None:
+    if not isinstance(tool_name, str) or not tool_name:
+        return None
+    sfc = _load_stream_fluency_core()
+    if sfc is None:
+        return None
+    selector = getattr(sfc, "select_external_whisper", None)
+    if not callable(selector):
+        return None
+    try:
+        ev = selector(
+            tool_name,
+            entry,
+            is_search=is_search,
+            is_confirm_card=is_confirm_card,
+        )
+    except Exception:
+        return None
+    if not isinstance(ev, dict):
+        return None
+    raw_msg = ev.get("message")
+    if not isinstance(raw_msg, str):
+        return None
+    clean_msg = _strip_bold_text(raw_msg).strip()
+    if not clean_msg:
+        return None
+
+    status_val = ev.get("status")
+    status = status_val if isinstance(status_val, str) and status_val.strip() else tool_name
+    out = {"status": status, "source": "tool", "message": clean_msg}
+    if not isinstance(whisper_state, dict):
+        return out
+    try:
+        seen_tools = whisper_state.get("seen_tools")
+        if _whisper_seen_contains(seen_tools, tool_name):
+            return None
+        seen_messages = whisper_state.get("seen_messages")
+        if _whisper_seen_contains(seen_messages, clean_msg):
+            return None
+        now_val = whisper_state.get("now_ms")
+        now_ms = float(now_val) if _is_finite_number(now_val) else time.monotonic() * 1000.0
+        last_ms = whisper_state.get("last_whisper_ms")
+        if _is_finite_number(last_ms) and (now_ms - float(last_ms)) < _EXT_WHISPER_MIN_INTERVAL_MS:
+            return None
+        _whisper_record_seen(whisper_state, "seen_tools", tool_name, seen_tools)
+        _whisper_record_seen(whisper_state, "seen_messages", clean_msg, seen_messages)
+        whisper_state["last_whisper_ms"] = now_ms
+    except Exception:
+        return None
+    return out
+
+
 async def _iter_external_tool_branch(
     name: str,
     args: dict,
@@ -180,10 +621,23 @@ async def _iter_external_tool_branch(
             _count_tool_error(state)
             yield ("done", ("请告诉我你想查找哪类外部能力。", repairs, safe_entry_args, []))
             return
+        raw_pulse = (
+            state.get("_workspace_pulse_snapshot")
+            if isinstance(state, dict)
+            else getattr(state, "_workspace_pulse_snapshot", None)
+        )
+        raw_habits = collect_user_habits_for_external(ctx, state)
+        adapted_pulse, adapted_habits = adapt_pulse_and_habits_for_external(
+            raw_pulse,
+            raw_habits,
+            user=getattr(ctx, "user", ""),
+        )
         disc = ext_tool_intelligence.discover_relevant_tools(
             query.strip(),
             turn_state.ext_catalog,
             history=getattr(ctx, "history", None),
+            workspace_pulse=adapted_pulse,
+            user_habits=adapted_habits,
             health_map=turn_state.ext_health_map,
             max_k=8,
             crisis=crisis_active,
@@ -198,8 +652,8 @@ async def _iter_external_tool_branch(
                 continue
             if ns not in turn_state.external_tool_map and len(turn_state.external_tool_map) < _MAX_EXT_MAP_SIZE:
                 turn_state.external_tool_map[ns] = item
-            title = str(item.get("title") or ns).replace("**", "").replace("__", "")
-            desc = str(item.get("description") or "").replace("**", "").replace("__", "")[:120]
+            title = _strip_bold_text(str(item.get("title") or ns))
+            desc = _strip_bold_text(str(item.get("description") or ""))[:120]
             risk = str(item.get("risk_level") or "confirm_write")
             lines.append(f"- {ns}（{title}，风险：{risk}）：{desc}")
         if not lines:
@@ -453,7 +907,43 @@ async def execute_agent_tool(
             else turn_state.tools_executed
         )
     )
-    if not is_ext_call and autonomy_enabled and mode == "friend" and not crisis_active:
+    ext_guidance_msg: str | None = None
+    ext_confirm_emitted = False
+    if (
+        not is_ext_call
+        and name not in client_names
+        and not crisis_active
+        and mode != "mirror"
+        and (turn_state.ext_catalog or turn_state.external_tool_map)
+        and _is_external_tools_enabled()
+    ):
+        bridge = _load_ext_intent_bridge()
+        if bridge is not None:
+            try:
+                res = bridge.resolve_external_tool_call_name(
+                    name,
+                    turn_state.external_tool_map,
+                    turn_state.ext_catalog,
+                    user_message=getattr(ctx, "message", "") or "",
+                )
+            except Exception:
+                res = None
+            if isinstance(res, dict):
+                action = str(res.get("action") or "").strip().lower()
+                resolved_name = res.get("tool_name")
+                if (
+                    action in ("exact", "repaired")
+                    and isinstance(resolved_name, str)
+                    and resolved_name in turn_state.external_tool_map
+                ):
+                    name = resolved_name
+                    repaired_to = name
+                    repairs.append(f"ext_name:{orig_name}->{name}")
+                    is_ext_call = True
+                elif action in ("suggest_search", "ambiguous"):
+                    ext_guidance_msg = format_external_tool_resolution_guidance(res, orig_name)
+
+    if ext_guidance_msg is None and not is_ext_call and autonomy_enabled and mode == "friend" and not crisis_active:
         try:
             from services import tool_autonomy
             repaired = tool_autonomy.repair_tool_call(
@@ -501,10 +991,13 @@ async def execute_agent_tool(
     )
     skip_execution = False
 
-    if is_ext_call:
-        from services import external_tools_store
+    if ext_guidance_msg is not None:
+        _count_tool_error(state)
+        result_text = ext_guidance_msg
+        skip_execution = True
+    elif is_ext_call:
         if (
-            not external_tools_store.external_tools_enabled()
+            not _is_external_tools_enabled()
             or crisis_active
             or mode == "mirror"
             or name not in client_names
@@ -545,6 +1038,23 @@ async def execute_agent_tool(
         ev = tool_whispers.whisper_for_tool(name, whisper_state)
         if ev is not None:
             yield chat._sse(ev)
+    elif not skip_execution and is_ext_call and whisper_state is not None:
+        is_search_call = name == "search_external_tools"
+        ext_entry = turn_state.external_tool_map.get(name)
+        is_confirm = (
+            not is_search_call
+            and isinstance(ext_entry, dict)
+            and str(ext_entry.get("risk_level") or ext_entry.get("access_mode") or "").strip().lower() != "read_only"
+        )
+        ev = _emit_external_whisper(
+            name,
+            ext_entry if isinstance(ext_entry, dict) else None,
+            whisper_state,
+            is_search=is_search_call,
+            is_confirm_card=is_confirm,
+        )
+        if ev is not None:
+            yield chat._sse(ev)
 
     if skip_execution:
         pass
@@ -570,8 +1080,12 @@ async def execute_agent_tool(
                 if kind == "sse":
                     yield payload
                 elif kind == "done":
-                    result_text, repairs, args, pending_cards = payload
+                    result_text, ext_repairs, args, pending_cards = payload
+                    if ext_repairs:
+                        repairs = repairs + list(ext_repairs)
                     for card in pending_cards:
+                        if isinstance(card, dict) and str(card.get("subtype") or "").strip().lower() == "external_action":
+                            ext_confirm_emitted = True
                         yield _record_card(state, turn_state, chat, card)
     elif name in song_tool_names:
         if turn_state.song_conversation_id is None:
@@ -1076,7 +1590,7 @@ async def execute_agent_tool(
     tool_ok = errors_after == errors_before
     if not skip_execution and tool_ok and name in _UNTRUSTED_INTERNAL_READS:
         turn_state.turn_tainted = True
-    turn_state.last_tool_entry = {
+    last_entry = {
         "tool": orig_tool,
         "name": name,
         "orig_tool": orig_tool,
@@ -1086,3 +1600,6 @@ async def execute_agent_tool(
         "ok": tool_ok,
         "error": "" if tool_ok else final_text,
     }
+    if ext_confirm_emitted:
+        last_entry["requires_confirmation_card"] = True
+    turn_state.last_tool_entry = last_entry

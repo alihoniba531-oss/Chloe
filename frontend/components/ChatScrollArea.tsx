@@ -17,7 +17,8 @@ interface Props {
   onLatestVisibilityChange?: (visible: boolean) => void;
 }
 
-const BOTTOM_TOLERANCE = 2;
+const BOTTOM_TOLERANCE = 16;
+const TOUCH_DEADZONE = 6;
 
 export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ children, resetKey, renderLatestButton = true, onLatestVisibilityChange }, ref) {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -26,6 +27,8 @@ export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ chi
   const frameRef = useRef<number | null>(null);
   const previousRef = useRef<{ top: number; max: number } | null>(null);
   const upwardIntentRef = useRef(false);
+  const pointerDraggingRef = useRef(false);
+  const userScrollUntilRef = useRef(0);
   const touchYRef = useRef<number | null>(null);
   const [showLatest, setShowLatest] = useState(false);
 
@@ -36,30 +39,36 @@ export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ chi
     setShowLatest(!followingRef.current && distance > BOTTOM_TOLERANCE);
   }, []);
 
+  const syncFollow = useCallback(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    if (followingRef.current && !upwardIntentRef.current) {
+      // Scroll only this viewport synchronously before paint to avoid 1-frame
+      // sawtooth jumps and the shrink-then-grow clamp race when status cards unmount.
+      viewport.scrollTop = viewport.scrollHeight;
+      previousRef.current = {
+        top: viewport.scrollTop,
+        max: Math.max(0, viewport.scrollHeight - viewport.clientHeight),
+      };
+    }
+    updateButton();
+  }, [updateButton]);
+
   const scheduleFollow = useCallback(() => {
     if (frameRef.current !== null) return;
     frameRef.current = requestAnimationFrame(() => {
       frameRef.current = null;
-      const viewport = viewportRef.current;
-      if (!viewport) return;
-      if (followingRef.current) {
-        // Scroll only this viewport. Smooth scrolling can lag behind text growth
-        // and scrollIntoView can also move the surrounding clipped panels.
-        viewport.scrollTop = viewport.scrollHeight;
-        previousRef.current = {
-          top: viewport.scrollTop,
-          max: Math.max(0, viewport.scrollHeight - viewport.clientHeight),
-        };
-      }
-      updateButton();
+      syncFollow();
     });
-  }, [updateButton]);
+  }, [syncFollow]);
 
   const scrollToLatest = useCallback(() => {
     followingRef.current = true;
     upwardIntentRef.current = false;
+    userScrollUntilRef.current = 0;
+    syncFollow();
     scheduleFollow();
-  }, [scheduleFollow]);
+  }, [syncFollow, scheduleFollow]);
 
   useImperativeHandle(ref, () => ({ scrollToLatest }), [scrollToLatest]);
 
@@ -72,26 +81,35 @@ export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ chi
     const viewport = viewportRef.current;
     const content = contentRef.current;
     if (!viewport || !content) return;
-    const observer = new ResizeObserver(scheduleFollow);
+    const observer = new ResizeObserver(syncFollow);
     // Include content padding: composer growth changes the bottom clearance
     // even when message text stays the same. Observe viewport borders too.
     observer.observe(content, { box: "border-box" });
     observer.observe(viewport, { box: "border-box" });
-    scheduleFollow();
+    const releasePointer = () => { pointerDraggingRef.current = false; };
+    window.addEventListener("pointerup", releasePointer);
+    window.addEventListener("pointercancel", releasePointer);
+    window.addEventListener("blur", releasePointer);
+    syncFollow();
     return () => {
       observer.disconnect();
+      window.removeEventListener("pointerup", releasePointer);
+      window.removeEventListener("pointercancel", releasePointer);
+      window.removeEventListener("blur", releasePointer);
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
       frameRef.current = null;
     };
-  }, [scheduleFollow]);
+  }, [syncFollow]);
 
   const noteScrollIntent = (direction: number) => {
     if (direction < 0 && (viewportRef.current?.scrollTop ?? 0) > 0) {
       upwardIntentRef.current = true;
       followingRef.current = false;
+      userScrollUntilRef.current = performance.now() + 250;
       updateButton();
     } else if (direction > 0) {
       upwardIntentRef.current = false;
+      userScrollUntilRef.current = 0;
     }
   };
 
@@ -114,6 +132,32 @@ export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ chi
     updateButton();
   };
 
+  const handleScroll = () => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const hasUserUpwardGesture =
+      upwardIntentRef.current
+      || pointerDraggingRef.current
+      || performance.now() <= userScrollUntilRef.current;
+    if (followingRef.current && !hasUserUpwardGesture) {
+      const top = viewport.scrollTop;
+      const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      const previous = previousRef.current;
+      // Guard against shrink-then-grow passive clamp races (e.g. status card unmount
+      // immediately followed by streaming text growth) when no user upward input happened.
+      if (previous && top < previous.top - BOTTOM_TOLERANCE && max - top > BOTTOM_TOLERANCE) {
+        viewport.scrollTop = viewport.scrollHeight;
+        previousRef.current = {
+          top: viewport.scrollTop,
+          max: Math.max(0, viewport.scrollHeight - viewport.clientHeight),
+        };
+        updateButton();
+        return;
+      }
+    }
+    onScroll();
+  };
+
   useEffect(() => { onLatestVisibilityChange?.(showLatest); }, [showLatest, onLatestVisibilityChange]);
 
   return (
@@ -122,13 +166,21 @@ export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ chi
         data-chat-scroll-viewport
         className="chat-scroll-viewport min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--btn)]/40"
         style={{ overflowAnchor: "none", scrollBehavior: "auto" }}
-        onScroll={onScroll}
+        onScroll={handleScroll}
+        onPointerDown={() => { pointerDraggingRef.current = true; }}
         onWheel={event => { if (!event.ctrlKey) noteScrollIntent(event.deltaY); }}
         onTouchStart={event => { touchYRef.current = event.touches[0]?.clientY ?? null; }}
         onTouchMove={event => {
           const nextY = event.touches[0]?.clientY;
-          if (nextY !== undefined && touchYRef.current !== null) noteScrollIntent(touchYRef.current - nextY);
-          touchYRef.current = nextY ?? null;
+          if (nextY === undefined) return;
+          if (touchYRef.current === null) {
+            touchYRef.current = nextY;
+            return;
+          }
+          const delta = touchYRef.current - nextY;
+          if (Math.abs(delta) < TOUCH_DEADZONE) return;
+          noteScrollIntent(delta);
+          touchYRef.current = nextY;
         }}
         onTouchEnd={() => { touchYRef.current = null; }}
         onKeyDown={event => {

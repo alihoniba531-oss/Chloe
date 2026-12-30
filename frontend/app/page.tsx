@@ -40,6 +40,7 @@ import { deskAutoOpens, deskMode, deskSubjectFromCard, readDeskPrefs, updateDesk
 import { clearDraft, createPollGovernor, draftKey, EMBED_VISIBILITY_EVENT, isImeEvent, loadDraft, postEmbedVisibility, resolveGlobalShortcut, saveDraft, shouldSubmitOnEnter } from "@/lib/ergo";
 import { getNextStepHints, reconcileReplyBubbles, stepPromptHistory } from "@/lib/habitFlow";
 import { stripMessageMarkdown } from "@/lib/messageMarkdown";
+import { createTextCoalescer } from "@/lib/streamFluency";
 import { splitTtsChunks } from "@/lib/ttsChunks";
 import { checkStudioAccess, createStudioNoticePoller, mergeStudioNotices, type StudioNotice } from "@/lib/studio";
 import { checkDiscussAccess } from "@/lib/discuss";
@@ -529,25 +530,18 @@ export default function ChatPage() {
   const restoreConversationFocusRef = useRef(true);
   const historyCloseButtonRef = useRef<HTMLButtonElement>(null);
   const restoreHistoryFocusRef = useRef(false);
-  const closeMobilePanelsFromNavigation = () => {
+  const closeMobilePanelsFromNavigation = useCallback(() => {
     restoreConversationFocusRef.current = false;
     restoreHistoryFocusRef.current = false;
     setConversationPickerOpen(false);
     if (window.matchMedia("(width < 1024px)").matches) setShowHistory(false);
-  };
+  }, []);
   const toggleDrawer = (name: Exclude<DrawerName, null>) => {
     closeMobilePanelsFromNavigation();
     if (drawer !== name && typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
       setDeskOpen(false);
     }
     setDrawer((d) => (d === name ? null : name));
-  };
-  const closeDrawer = () => {
-    setDrawer(null);
-    closeMobilePanelsFromNavigation();
-    if (typeof window !== "undefined" && window.matchMedia("(width < 768px)").matches) {
-      setDeskOpenPersisted(false);
-    }
   };
   const focusVisibleDrawerTrigger = useCallback((id: string) => {
     Array.from(document.querySelectorAll<HTMLButtonElement>(`button[aria-controls="${id}"]`))
@@ -569,15 +563,18 @@ export default function ChatPage() {
   const [novelFrameSrc, setNovelFrameSrc] = useState("/novels?embed=1");
   const novelFrameRef = useRef<HTMLIFrameElement>(null);
   const novelPanelRef = useRef<HTMLElement>(null);
-  const openNovelAt = (path: string) => {
-    if (!/^\/novels\/new\?embed=1&draft=[0-9a-f-]{36}$/.test(path)
+  const openNovelAt = useMemo(() => {
+    const openNovelAt = (path: string) => {
+      if (!/^\/novels\/new\?embed=1&draft=[0-9a-f-]{36}$/.test(path)
       && !/^\/novels\/[0-9a-f-]{36}\?embed=1$/.test(path)) return;
-    if (typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
-      setDeskOpen(false);
-    }
-    setNovelFrameSrc(path);
-    setDrawer("novel");
-  };
+      if (typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
+        setDeskOpen(false);
+      }
+      setNovelFrameSrc(path);
+      setDrawer("novel");
+    };
+    return openNovelAt;
+  }, []);
   const openStudioAt = (projectId: string | null) => {
     if (!studioAllowed) return;
     if (typeof window !== "undefined" && window.matchMedia("(width < 1200px)").matches) {
@@ -699,6 +696,13 @@ export default function ChatPage() {
     if (!username) return;
     try { updateDeskPrefs(window.localStorage, username, { open }); } catch { /* 记忆失败不影响使用 */ }
   }, [username]);
+  const closeDrawer = useCallback(() => {
+    setDrawer(null);
+    closeMobilePanelsFromNavigation();
+    if (typeof window !== "undefined" && window.matchMedia("(width < 768px)").matches) {
+      setDeskOpenPersisted(false);
+    }
+  }, [closeMobilePanelsFromNavigation, setDeskOpenPersisted]);
   useEffect(() => {
     if (!hydrated || !username) return;
     const frame = window.requestAnimationFrame(() => {
@@ -742,13 +746,16 @@ export default function ChatPage() {
       setDrawer(current => current === "discuss" ? null : current);
     });
   }, [hydrated, username, beginDiscussAccessRequest]);
-  const openDiscussAt = (path: string) => {
-    if (!discussAllowed) return;
-    if (!/^\/discuss\/new\?embed=1&task=[0-9a-f-]{36}$/.test(path)
-      && !/^\/discuss\/[0-9a-f]{32}\?embed=1$/.test(path)) return;
-    setDrawer("discuss");
-    discussFrameRef.current?.contentWindow?.location.replace(path);
-  };
+  const openDiscussAt = useMemo(() => {
+    const openDiscussAt = (path: string) => {
+      if (!discussAllowed) return;
+      if (!/^\/discuss\/new\?embed=1&task=[0-9a-f-]{36}$/.test(path)
+        && !/^\/discuss\/[0-9a-f]{32}\?embed=1$/.test(path)) return;
+      setDrawer("discuss");
+      discussFrameRef.current?.contentWindow?.location.replace(path);
+    };
+    return openDiscussAt;
+  }, [discussAllowed]);
   const {
     agent, conversations, current: currentConversation, messages, setMessages,
     loading: conversationLoading, error: conversationError, reload: reloadConversations,
@@ -2284,11 +2291,21 @@ export default function ChatPage() {
             role: "assistant",
             content: "",
             timestamp: new Date(),
+            isTyping: true,
             generationStatus: pendingImageStatus,
           }),
       );
 
       // SSE 按完整事件解析：事件之间用 \n\n 分隔，单个事件可能跨多次 reader.read()
+      const textCoalescer = createTextCoalescer();
+      const flushCoalescedText = () => {
+        if (!textCoalescer.hasPending()) return;
+        textCoalescer.flush();
+        const snapshot = reply;
+        setMessages((prev) =>
+          prev.map((m) => (m.id === replyId ? { ...m, content: snapshot, generationStatus: undefined } : m)),
+        );
+      };
       let sseBuffer = "";
       while (true) {
         const { done, value } = await reader.read();
@@ -2305,6 +2322,18 @@ export default function ChatPage() {
             data = JSON.parse(line.slice(5).trimStart());
           } catch {
             continue; // 损坏的事件跳过，不要让一条坏事件拖死整个流
+          }
+          if (
+            data.crisis === true
+            || Boolean(data.reply_model)
+            || Boolean(data.tool)
+            || data.type === "reference_images"
+            || Boolean(data.status)
+            || (data.source === "tool" && typeof data.message === "string")
+            || Boolean(data.generated_image)
+            || data.replace_text === true
+          ) {
+            flushCoalescedText();
           }
           if (data.crisis === true) {
             generatingImage = false;
@@ -2400,16 +2429,22 @@ export default function ChatPage() {
               ttsBuf += data.text;
               flushSentences();
             }
-            setMessages((prev) =>
-              prev.map((m) => (m.id === replyId ? { ...m, content: reply, generationStatus: undefined } : m)),
-            );
+            if (typeof textCoalescer !== "undefined") {
+              textCoalescer.append(data.text);
+            } else {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === replyId ? { ...m, content: reply, generationStatus: undefined } : m)),
+              );
+            }
           }
           if (data.error) {
+            if (typeof flushCoalescedText === "function") flushCoalescedText();
             await reader.cancel();
             throw new Error(data.error);
           }
           const streamedCard = data.card;
           if (streamedCard) {
+            if (typeof flushCoalescedText === "function") flushCoalescedText();
             const subject = deskSubjectFromCard(streamedCard);
             if (subject) {
               setDeskFocus({ subject, nonce: Date.now() });
@@ -2488,11 +2523,13 @@ export default function ChatPage() {
             );
           }
           if (data.done) {
+            if (typeof flushCoalescedText === "function") flushCoalescedText();
             responseComplete = true;
             streamDoneRef.current = true;
             break;
           }
         }
+        flushCoalescedText();
         // Drain to EOF after done so the server can finish saved-response accounting.
         if (done) break;
       }
@@ -2893,7 +2930,7 @@ export default function ChatPage() {
 
   // ── render ──
 
-  const lastSongCardMessageId = lastSongCardMessageIds(messages);
+  const lastSongCardMessageId = useMemo(() => lastSongCardMessageIds(messages), [messages]);
 
   const imageModelGroup = (
     <div role="group" aria-label="图片模型" className="image-model-segments flex items-center gap-1 max-md:w-full"><span className="hidden shrink-0 text-fs-12 text-[color:var(--ink2)] max-md:inline">模型</span>

@@ -1,6 +1,7 @@
 """Lightweight, read-only workspace awareness injected into chat prompts."""
 from __future__ import annotations
 
+import asyncio
 import math
 import os
 
@@ -10,6 +11,36 @@ from services.unified_tools import is_watch_rule_enabled, lookup_rule_capture_st
 
 MAX_PULSE_CHARS = 450
 _HEADER = "【工作区背景】"
+
+
+def _parse_timeout_env(raw: str | None) -> float | None:
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        parsed = float(text)
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if not math.isfinite(parsed) or parsed <= 0:
+        return None
+    return parsed
+
+
+PULSE_COLLECTOR_TIMEOUT_SECONDS = (
+    _parse_timeout_env(os.getenv("CHLOE_WORKSPACE_PULSE_TIMEOUT")) or 1.2
+)
+
+
+def _collector_timeout_seconds() -> float:
+    env_timeout = _parse_timeout_env(os.getenv("CHLOE_WORKSPACE_PULSE_TIMEOUT"))
+    if env_timeout is not None:
+        return env_timeout
+    val = PULSE_COLLECTOR_TIMEOUT_SECONDS
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val) and val > 0:
+        return float(val)
+    return 1.2
 
 
 def _get(obj, name, default=None):
@@ -472,45 +503,7 @@ def build_workspace_pulse(
     return result
 
 
-async def collect_workspace_pulse(
-    ctx,
-    state,
-    *,
-    mode="friend",
-    forbid_tools=False,
-    include_song=True,
-) -> str:
-    if mode != "friend" or forbid_tools:
-        _set_pulse_snapshot(state, None)
-        return ""
-    user = _get(ctx, "user", None)
-    if not isinstance(user, str) or not user.strip():
-        _set_pulse_snapshot(state, None)
-        return ""
-    crisis = bool(_get(state, "crisis", False))
-    crisis_level = _get(state, "crisis_level", None)
-    if crisis or crisis_level is not None:
-        _set_pulse_snapshot(state, None)
-        return ""
-    trace = _get(state, "trace", None)
-    if isinstance(trace, dict):
-        if trace.get("agent_forbid_reason"):
-            _set_pulse_snapshot(state, None)
-            return ""
-    else:
-        try:
-            reason = getattr(trace, "agent_forbid_reason", None)
-        except Exception:
-            reason = None
-        if reason:
-            _set_pulse_snapshot(state, None)
-            return ""
-
-    auth_method = _get(ctx, "auth_method", None)
-    snapshot = {}
-    permissions = {}
-
-    # Novel
+async def _collect_novel(user: str) -> dict:
     try:
         import intent_router
 
@@ -546,12 +539,16 @@ async def collect_workspace_pulse(
                             ),
                         }
                     )
-                snapshot["novel"] = {"owner": user, "books": entries}
-                permissions["novel"] = True
+                return {
+                    "snapshot": {"owner": user, "books": entries},
+                    "permission": "novel",
+                }
     except Exception:
-        pass
+        return {}
+    return {}
 
-    # Studio
+
+async def _collect_studio(user: str, auth_method, state) -> dict:
     try:
         from studio import gate as studio_gate
 
@@ -592,12 +589,16 @@ async def collect_workspace_pulse(
                             "updated_at": project.get("updated_at"),
                         }
                     )
-                snapshot["studio"] = {"owner": user, "projects": entries}
-                permissions["studio"] = True
+                return {
+                    "snapshot": {"owner": user, "projects": entries},
+                    "permission": "studio",
+                }
     except Exception:
-        pass
+        return {}
+    return {}
 
-    # Discuss
+
+async def _collect_discuss(user: str) -> dict:
     try:
         from discuss import config as discuss_config
 
@@ -626,12 +627,16 @@ async def collect_workspace_pulse(
                             "unread_done": status == "done",
                         }
                     )
-                snapshot["discuss"] = {"owner": user, "groups": entries}
-                permissions["discuss_read"] = True
+                return {
+                    "snapshot": {"owner": user, "groups": entries},
+                    "permission": "discuss_read",
+                }
     except Exception:
-        pass
+        return {}
+    return {}
 
-    # Song
+
+async def _collect_song(ctx, state, user: str, include_song: bool) -> dict:
     try:
         if include_song:
             from services import claude_agent as claude
@@ -700,12 +705,16 @@ async def collect_workspace_pulse(
                             "warnings": warnings,
                             "status": status,
                         }
-                        snapshot["song"] = {"owner": user, "project": entry}
-                        permissions["song"] = True
+                        return {
+                            "snapshot": {"owner": user, "project": entry},
+                            "permission": "song",
+                        }
     except Exception:
-        pass
+        return {}
+    return {}
 
-    # Local watch
+
+async def _collect_local_watch(user: str) -> dict:
     try:
         if (
             os.getenv("CHLOE_LOCAL_WATCH", "1") != "0"
@@ -780,19 +789,100 @@ async def collect_workspace_pulse(
                             latest_summary = summary
                     else:
                         latest_summary = summary
-            snapshot["local_watch"] = {
-                "owner": user,
-                "active_rules": active_rules,
-                "unread_alerts": unread_alerts,
-                "capture_issues": capture_issues,
-                "latest_alert": {
+            return {
+                "snapshot": {
                     "owner": user,
-                    "summary": latest_summary,
+                    "active_rules": active_rules,
+                    "unread_alerts": unread_alerts,
+                    "capture_issues": capture_issues,
+                    "latest_alert": {
+                        "owner": user,
+                        "summary": latest_summary,
+                    },
                 },
+                "permission": "local_watch",
             }
-            permissions["local_watch"] = True
     except Exception:
-        pass
+        return {}
+    return {}
+
+
+async def _run_collector_with_timeout(collector_fn, timeout: float) -> dict:
+    try:
+        result = await asyncio.wait_for(collector_fn(), timeout=timeout)
+        return result if isinstance(result, dict) else {}
+    except (TimeoutError, asyncio.TimeoutError):
+        return {}
+    except Exception:
+        return {}
+
+
+async def collect_workspace_pulse(
+    ctx,
+    state,
+    *,
+    mode="friend",
+    forbid_tools=False,
+    include_song=True,
+) -> str:
+    if mode != "friend" or forbid_tools:
+        _set_pulse_snapshot(state, None)
+        return ""
+    user = _get(ctx, "user", None)
+    if not isinstance(user, str) or not user.strip():
+        _set_pulse_snapshot(state, None)
+        return ""
+    crisis = bool(_get(state, "crisis", False))
+    crisis_level = _get(state, "crisis_level", None)
+    if crisis or crisis_level is not None:
+        _set_pulse_snapshot(state, None)
+        return ""
+    trace = _get(state, "trace", None)
+    if isinstance(trace, dict):
+        if trace.get("agent_forbid_reason"):
+            _set_pulse_snapshot(state, None)
+            return ""
+    else:
+        try:
+            reason = getattr(trace, "agent_forbid_reason", None)
+        except Exception:
+            reason = None
+        if reason:
+            _set_pulse_snapshot(state, None)
+            return ""
+
+    auth_method = _get(ctx, "auth_method", None)
+    timeout = _collector_timeout_seconds()
+    results = await asyncio.gather(
+        _run_collector_with_timeout(lambda: _collect_novel(user), timeout),
+        _run_collector_with_timeout(
+            lambda: _collect_studio(user, auth_method, state), timeout
+        ),
+        _run_collector_with_timeout(lambda: _collect_discuss(user), timeout),
+        _run_collector_with_timeout(
+            lambda: _collect_song(ctx, state, user, include_song), timeout
+        ),
+        _run_collector_with_timeout(lambda: _collect_local_watch(user), timeout),
+        return_exceptions=True,
+    )
+
+    snapshot = {}
+    permissions = {}
+    for domain_key, perm_key, res in zip(
+        ("novel", "studio", "discuss", "song", "local_watch"),
+        ("novel", "studio", "discuss_read", "song", "local_watch"),
+        results,
+    ):
+        if isinstance(res, BaseException):
+            if not isinstance(res, Exception):
+                raise res
+            continue
+        if not isinstance(res, dict) or not res:
+            continue
+        block = res.get("snapshot")
+        if isinstance(block, dict):
+            snapshot[domain_key] = block
+            permissions[res.get("permission") or perm_key] = True
 
     if not snapshot:
         _set_pulse_snapshot(state, None)

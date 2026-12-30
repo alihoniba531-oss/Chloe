@@ -427,6 +427,7 @@ async def init_db():
         await migrate_studio_schema(db)
         for watch_table_ddl in LOCAL_WATCH_TABLES_DDL:
             await db.execute(watch_table_ddl)
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_watch_devices_username ON watch_devices(username)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_watch_rules_username ON watch_rules(username)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_watch_alerts_username_id ON watch_alerts(username, id)")
         await db.execute("CREATE INDEX IF NOT EXISTS idx_watch_alerts_rule_id_id ON watch_alerts(rule_id, id)")
@@ -447,6 +448,7 @@ async def init_db():
         # owner_username 单独成列，"清空某用户全部槽位"才能写成等值匹配；
         # 绝不用 LIKE/GLOB 前缀匹配 state_key——用户名含 % _ * ? 会误删他人数据。
         await db.execute(CHAT_SLOT_STATE_DDL)
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_chat_slot_state_owner_kind ON chat_slot_state(owner_username, kind)")
         from services.runtime_evolution import ensure_evolution_table
         await ensure_evolution_table(db)
         from services.external_tools_store import ensure_external_tools_tables
@@ -476,6 +478,15 @@ async def init_db():
         # must stop startup rather than exposing a partially migrated database.
         from agent_store import migrate_avatar_schema
         await migrate_avatar_schema(db)
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_messages_user_conv_created "
+            "ON messages(username, conversation_id, created_at DESC, id DESC)"
+        )
+        await db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_messages_conv_role "
+            "ON messages(conversation_id, role)"
+        )
+        await db.commit()
         from exchange_store import migrate_exchanges_schema
         await migrate_exchanges_schema(db)
         from exchange_store import migrate_official_exchanges_schema

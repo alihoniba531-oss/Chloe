@@ -568,11 +568,21 @@ def _post_rpc_sync(
                             sse_events_seen += 1
                             if sse_events_seen > MAX_SSE_EVENTS:
                                 return {"ok": False, "error": "too_large"}
-                            data_lines = []
-                            for raw_ln in block.replace(b"\r\n", b"\n").split(b"\n"):
-                                if raw_ln.startswith(b"data:"):
-                                    data_lines.append(raw_ln[5:].lstrip(b" "))
-                            if not data_lines:
+                            data_lines: list[bytes] = []
+                            event_name = b""
+                            for raw_ln in block.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n"):
+                                if not raw_ln or raw_ln.startswith(b":"):
+                                    continue
+                                field, sep, val = raw_ln.partition(b":")
+                                if not sep:
+                                    continue
+                                if val.startswith(b" "):
+                                    val = val[1:]
+                                if field == b"data":
+                                    data_lines.append(val)
+                                elif field == b"event":
+                                    event_name = val.strip()
+                            if not data_lines or event_name not in (b"", b"message"):
                                 continue
                             payload = b"\n".join(data_lines)
                             try:
