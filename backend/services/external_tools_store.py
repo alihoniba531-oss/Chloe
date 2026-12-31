@@ -895,6 +895,72 @@ async def get_action_card(owner_username: str, card_id: str) -> dict | None:
         return await _run_with_external_tables(db, _op)
 
 
+async def list_action_cards_for_conversation(
+    owner_username: str,
+    conversation_id: str,
+    limit: int = 20,
+) -> list[dict]:
+    owner = str(owner_username or "").strip()
+    conv_id = str(conversation_id or "").strip()
+    if not owner or not conv_id:
+        return []
+    try:
+        safe_limit = int(limit)
+    except (TypeError, ValueError):
+        safe_limit = 20
+    safe_limit = max(1, min(safe_limit, 100))
+    now = _now_iso()
+    async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:
+        db.row_factory = aiosqlite.Row
+
+        async def _op() -> list[dict]:
+            async with db.execute(
+                """SELECT id, conversation_id, server_id, tool_id, namespaced_name,
+                          risk_level, summary_json, status, result_text,
+                          expires_at, created_at, updated_at
+                   FROM external_action_cards
+                   WHERE owner_username = ? AND conversation_id = ?
+                   ORDER BY created_at DESC, id DESC
+                   LIMIT ?""",
+                (owner, conv_id, safe_limit),
+            ) as cur:
+                rows = list(await cur.fetchall())
+            rows.reverse()
+            cards: list[dict] = []
+            for row in rows:
+                try:
+                    parsed = json.loads(row["summary_json"] or "{}")
+                except (TypeError, ValueError):
+                    parsed = {}
+                summary = parsed if isinstance(parsed, dict) else {}
+                live_status = str(row["status"] or "pending")
+                expires_at = str(row["expires_at"] or "")
+                if live_status == "pending" and expires_at and expires_at <= now:
+                    live_status = "expired"
+                raw_points = summary.get("points")
+                points = raw_points if isinstance(raw_points, list) else []
+                cards.append({
+                    **summary,
+                    "type": "card",
+                    "subtype": "external_action",
+                    "card_id": row["id"],
+                    "conversation_id": row["conversation_id"],
+                    "namespaced_name": row["namespaced_name"],
+                    "risk_level": summary.get("risk_level") or row["risk_level"],
+                    "source": summary.get("source") or summary.get("title") or "外部操作",
+                    "points": points,
+                    "status": live_status,
+                    "result_text": row["result_text"] or "",
+                    "expires_at": expires_at,
+                    "created_at": row["created_at"],
+                    "updated_at": row["updated_at"],
+                    "error": False,
+                })
+            return cards
+
+        return await _run_with_external_tables(db, _op)
+
+
 async def claim_action_card_for_execution(owner_username: str, card_id: str) -> tuple[dict | None, str]:
     now = _now_iso()
     async with db_txn.connect(database.DB_PATH, timeout=database.SQLITE_BUSY_TIMEOUT) as db:

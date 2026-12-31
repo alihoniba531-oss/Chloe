@@ -6,6 +6,12 @@ import { API_BASE as API } from "@/lib/config";
 import { apiJson, errorMessage, type Agent, type Conversation } from "@/lib/agents";
 import { getUsername } from "@/lib/auth";
 import { storedReferenceImagePaths } from "@/lib/generatedImages";
+import {
+  attachExternalCardsToMessages,
+  isExternalToolsUnavailableError,
+  listConversationActionCards,
+  type ExternalActionCardData,
+} from "@/lib/externalTools";
 
 interface StoredMessage {
   id: number;
@@ -90,6 +96,19 @@ function toMessages(messages: StoredMessage[]): Message[] {
   });
 }
 
+async function loadConversationActionCardsBestEffort(
+  conversationId: string,
+  signal: AbortSignal,
+): Promise<ExternalActionCardData[]> {
+  if (!conversationId) return [];
+  try {
+    return await listConversationActionCards(conversationId, signal);
+  } catch (error) {
+    if (isExternalToolsUnavailableError(error)) return [];
+    return [];
+  }
+}
+
 export function useConversations(owner: string, enabled: boolean) {
   const [state, setState] = useState<State>(EMPTY);
   const revision = useRef(0);
@@ -120,11 +139,16 @@ export function useConversations(owner: string, enabled: boolean) {
         `${API}/conversations/${encodeURIComponent(selected.id)}/messages?limit=500`, { signal: request.signal },
       ) : null;
       if (version !== revision.current) return;
+      const baseMessages = detail ? toMessages(detail.messages) : [];
+      const externalCards = detail
+        ? await loadConversationActionCardsBestEffort(detail.conversation.id, request.signal)
+        : [];
+      if (version !== revision.current) return;
       setState({
         owner, agent: detail?.agent ?? agentResult.agent,
         conversations: listResult.conversations,
         current: detail?.conversation ?? null,
-        messages: detail ? toMessages(detail.messages) : [], loading: false, error: "",
+        messages: attachExternalCardsToMessages(baseMessages, externalCards), loading: false, error: "",
         hasMoreMessages: detail?.has_more ?? false,
       });
       remember(owner, detail?.conversation.id ?? null);
@@ -159,9 +183,12 @@ export function useConversations(owner: string, enabled: boolean) {
         `${API}/conversations/${encodeURIComponent(id)}/messages?limit=500`, { signal: request.signal },
       );
       if (version !== revision.current) return;
+      const baseMessages = toMessages(detail.messages);
+      const externalCards = await loadConversationActionCardsBestEffort(detail.conversation.id, request.signal);
+      if (version !== revision.current) return;
       setState(previous => ({
         ...previous, owner, current: detail.conversation, agent: detail.agent,
-        messages: toMessages(detail.messages), loading: false, error: "",
+        messages: attachExternalCardsToMessages(baseMessages, externalCards), loading: false, error: "",
         hasMoreMessages: detail.has_more ?? false,
       }));
       remember(owner, detail.conversation.id);

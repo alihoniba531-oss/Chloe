@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import Image from "next/image";
 import Glaze from "@/components/Glaze";
 import InkLandscape from "@/components/InkLandscape";
 import Seal from "@/components/Seal";
@@ -26,7 +27,7 @@ import ComposerImageMenu from "@/components/ComposerImageMenu";
 import VoiceButton from "@/components/VoiceButton";
 import {
   Volume2, VolumeX, ChevronDown, ChevronRight,
-  Trash2, X, Clock, Sparkles, PencilLine, ArrowLeft, ArrowRight, PanelLeft, AudioLines, ArrowDown,
+  Trash2, X, Clock, PencilLine, ArrowLeft, ArrowRight, PanelLeft, AudioLines, ArrowDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { apiFetch, getUsername as readStoredUsername } from "@/lib/auth";
@@ -45,32 +46,9 @@ import { splitTtsChunks } from "@/lib/ttsChunks";
 import { checkStudioAccess, createStudioNoticePoller, mergeStudioNotices, type StudioNotice } from "@/lib/studio";
 import { checkDiscussAccess } from "@/lib/discuss";
 
-import { API_BASE as API, WS_BASE } from "@/lib/config";
+import { API_BASE as API } from "@/lib/config";
 
-// ── interfaces (kept but peer chat is not rendered in UI) ──
-
-interface PeerMessage {
-  id?: number;
-  sender: string;
-  content: string;
-  created_at: string;
-}
-
-interface PeerRoom {
-  peer: string;
-  room_id: string;
-}
-
-interface PendingMatch {
-  id: number;
-  peer_username: string;
-  interest_topic: string;
-  reason: string;
-  type: string;
-  tags: string[];
-  created_at: string;
-  peer_greeting?: string | null;
-}
+// ── interfaces ──
 
 interface ChatStreamEvent {
   reply_model?: unknown;
@@ -177,109 +155,24 @@ function imageAspectRatioFromPrompt(prompt: string): ImageAspectRatio {
   return "1:1";
 }
 
-// ── Mini cloud card for match popups ──
-
-function MiniCloudCard({
-  match,
-  pos,
-  onAccept,
-  onSkip,
-  onExpire,
-}: {
-  match: PendingMatch;
-  pos: { x: number; y: number };
-  onAccept: (m: PendingMatch) => void;
-  onSkip: (id: number) => void;
-  onExpire: (id: number) => void;
-}) {
-  const [visible, setVisible] = useState(false);
-  const [leaving, setLeaving] = useState(false);
-
-  useEffect(() => {
-    const t1 = setTimeout(() => setVisible(true), 50);
-    const t2 = setTimeout(() => setLeaving(true), 25000);
-    const t3 = setTimeout(() => onExpire(match.id), 27000);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-    };
-  }, [match.id, onExpire]);
-
-  return (
-    <div
-      className="ceramic-card w-64 px-4 py-3"
-      style={{
-        position: "absolute",
-        left: `${pos.x}%`,
-        top: `${pos.y}%`,
-        zIndex: 20,
-        opacity: leaving ? 0 : visible ? 1 : 0,
-        transform: leaving
-          ? "translateY(-20px) scale(0.95)"
-          : visible
-            ? "translateY(0) scale(1)"
-            : "translateY(-16px) scale(0.96)",
-        transition: "opacity 1s ease, transform 1.2s cubic-bezier(0.16,1,0.3,1)",
-      }}
-    >
-      <div className="flex items-start gap-2">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] bg-[color:var(--slip)]">
-          <Sparkles size={13} style={{ color: "var(--ink)" }} />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5 mb-0.5">
-            <span className="text-fs-12 text-[color:var(--ink2)]">神秘好友</span>
-            <span className="tag tag-amber">
-              {match.type}
-            </span>
-          </div>
-          {match.interest_topic && (
-            <p className="text-fs-11 text-[color:var(--ink2)] mb-1">
-              因为聊到{" "}
-              <span className="text-[color:var(--ink2)]">「{match.interest_topic}」</span>
-            </p>
-          )}
-          <p className="text-fs-11 text-[color:var(--ink2)] leading-snug line-clamp-2">
-            {match.reason}
-          </p>
-          {match.peer_greeting && (
-            <p className="text-fs-11 text-[color:var(--ink2)] mt-1.5 bg-[color:var(--slip)]/60 rounded-lg px-2 py-1">
-              「{match.peer_greeting}」
-            </p>
-          )}
-        </div>
-      </div>
-      <div className="flex gap-1.5 mt-2.5 justify-end">
-        <button
-          onClick={() => onSkip(match.id)}
-          className="text-fs-11 px-2.5 py-1 rounded-full text-[color:var(--ink2)] hover:bg-[color:var(--slip)] transition-colors"
-        >
-          算了
-        </button>
-        <button
-          onClick={() => onAccept(match)}
-          className="text-fs-11 px-2.5 py-1 rounded-full bg-[color:var(--btn)] text-[color:var(--btnink)] hover:opacity-90 transition-opacity"
-        >
-          认识下
-        </button>
-      </div>
-    </div>
-  );
+// 将录音 Blob 编码为 Base64 并提交 /asr/recognize 识别
+async function postAsrAudioBlob(blob: Blob): Promise<{
+  status: number;
+  data: { text?: string, error?: string, retry_after?: unknown };
+}> {
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  let b64 = "";
+  for (const byte of bytes) b64 += String.fromCharCode(byte);
+  const res = await apiFetch(`${API}/asr/recognize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ audio: btoa(b64), format: "opus", sample_rate: 16000 }),
+  });
+  return { status: res.status, data: await res.json() };
 }
 
-// ── demo messages & helpers ──
-
-const DEMO_MESSAGES: Message[] = [
-  { id: "1", role: "assistant", content: "嘿，今天怎么样？", timestamp: new Date("2025-05-07T10:00:00") },
-  { id: "2", role: "user", content: "还行，就是有点累", timestamp: new Date("2025-05-07T10:01:00") },
-  { id: "3", role: "assistant", content: "累是什么感觉的累？身体还是脑子？", timestamp: new Date("2025-05-07T10:02:00") },
-  { id: "4", role: "user", content: "脑子累，想太多了", timestamp: new Date("2025-05-08T09:15:00") },
-  { id: "5", role: "assistant", content: "想太多的时候，最近脑子里转的是什么？", timestamp: new Date("2025-05-08T09:16:00") },
-  { id: "6", role: "user", content: "工作的事，感觉方向不对但又不知道怎么调", timestamp: new Date("2025-05-08T09:18:00") },
-  { id: "7", role: "assistant", content: "妈的，这种感觉最难受了。说说看，哪里让你觉得不对？", timestamp: new Date("2025-05-09T20:30:00") },
-  { id: "8", role: "user", content: "就是每天做的事好像和自己想要的越来越远", timestamp: new Date("2025-05-09T20:32:00") },
-];
+// ── helpers ──
 
 function drawerStyle(open: boolean): React.CSSProperties {
   return {
@@ -762,7 +655,6 @@ export default function ChatPage() {
     hasMoreMessages, updateAgent,
     createConversation, selectConversation, deleteConversation, refreshList, getSelectionVersion,
   } = useConversations(username, hydrated && !!username);
-  const [allUsers, setAllUsers] = useState<string[]>([]);
   const [voiceOn, setVoiceOn] = useState(false);
   const [handsFree, setHandsFree] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -790,7 +682,6 @@ export default function ChatPage() {
   const composerRef = useRef<HTMLElement>(null);
   const [composerHeight, setComposerHeight] = useState(172);
   const [showLatestPill, setShowLatestPill] = useState(false);
-  const peerWasNearBottomRef = useRef(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusChatInput = useCallback(() => {
     // Check the current DOM state: the stream may have started before the panel opened.
@@ -832,10 +723,6 @@ export default function ChatPage() {
   const ttsSessionRef = useRef(0);
   const ttsStoppedSessionRef = useRef<number | null>(null);
   const streamDoneRef = useRef(true);
-  const synthRef = useRef<SpeechSynthesis | null>(null);
-  const nlsWsRef = useRef<WebSocket | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const chatAbortRef = useRef<AbortController | null>(null);
   const bargeInRef = useRef<() => void>(() => {});
   const draftKeyRef = useRef("");
@@ -847,22 +734,6 @@ export default function ChatPage() {
     return () => window.clearInterval(timer);
   }, [ttsWaitUntil]);
 
-  // ---- peer chat state (not rendered in UI) ----
-  const [peerRooms, setPeerRooms] = useState<PeerRoom[]>([]);
-  const [activePeer, setActivePeer] = useState<PeerRoom | null>(null);
-  const [pendingMatches, setPendingMatches] = useState<PendingMatch[]>([]);
-  const [cardPositions, setCardPositions] = useState<Record<number, { x: number; y: number }>>({});
-  const [peerMessages, setPeerMessages] = useState<PeerMessage[]>([]);
-  const [peerInput, setPeerInput] = useState("");
-  const [peerConnected, setPeerConnected] = useState(false);
-  const wsRef = useRef<WebSocket | null>(null);
-  const peerBottomRef = useRef<HTMLDivElement>(null);
-
-  // ---- user identity / settings ----
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [myGender, setMyGender] = useState<"male" | "female" | null>(null);
-  const [matchPref, setMatchPref] = useState<"male" | "female" | "both">("both");
-  const userMenuRef = useRef<HTMLDivElement>(null);
   // ── effects ──
 
   useEffect(() => {
@@ -937,60 +808,6 @@ export default function ChatPage() {
     return () => { cancelled = true; };
   }, [hydrated, username]);
 
-  // Load all users
-  useEffect(() => {
-    // /users 仅 DEV_MODE 开放；prod 返 404，安静忽略
-    apiFetch(`${API}/users`)
-      .then((r) => r.ok ? r.json() : { users: [] })
-      .then((d) => setAllUsers(d.users || []))
-      .catch(() => {});
-  }, []);
-
-  // Load user settings
-  useEffect(() => {
-    if (!hydrated || !username) return;
-    apiFetch(`${API}/user/settings`)
-      .then((r) => r.json())
-      .then((d) => {
-        const s = d.settings || {};
-        setMyGender(s.gender === "male" || s.gender === "female" ? s.gender : null);
-        setMatchPref(
-          ["male", "female", "both"].includes(s.match_pref) ? s.match_pref : "both",
-        );
-      })
-      .catch(() => {});
-  }, [username, hydrated]);
-
-  // Close user menu on outside click
-  useEffect(() => {
-    if (!userMenuOpen) return;
-    const onClick = (e: MouseEvent) => {
-      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
-        setUserMenuOpen(false);
-      }
-    };
-    window.addEventListener("mousedown", onClick);
-    return () => window.removeEventListener("mousedown", onClick);
-  }, [userMenuOpen]);
-
-  // Load peer rooms
-  const loadPeerRooms = useCallback(() => {
-    apiFetch(`${API}/peer/rooms`)
-      .then((r) => r.json())
-      .then((d) => setPeerRooms(d.rooms || []))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!hydrated || !username) return;
-    loadPeerRooms();
-  }, [loadPeerRooms, hydrated, username]);
-
-  // Init TTS
-  useEffect(() => {
-    synthRef.current = window.speechSynthesis;
-  }, []);
-
   // Global mouseup: stop recording if mouse released outside the button
   useEffect(() => {
     if (!recording) return;
@@ -1030,18 +847,7 @@ export default function ChatPage() {
         if (blob.size < 100) { setVoiceText(""); return; }
         setVoiceText("识别中…");
         try {
-          // Convert blob to base64
-          const buf = await blob.arrayBuffer();
-          const bytes = new Uint8Array(buf);
-          let b64 = "";
-          for (let i = 0; i < bytes.length; i++) b64 += String.fromCharCode(bytes[i]);
-          const base64 = btoa(b64);
-          const res = await apiFetch(`${API}/asr/recognize`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ audio: base64, format: "opus", sample_rate: 16000 }),
-          });
-          const data = await res.json();
+          const { data } = await postAsrAudioBlob(blob);
           if (selectionVersion !== getSelectionVersion()) return;
           if (data.text) { setVoiceText(""); handleSendRef.current(data.text); }
           else { setVoiceText(data.error || "未识别到语音"); setTimeout(() => setVoiceText(""), 2000); }
@@ -1106,21 +912,14 @@ export default function ChatPage() {
           const blob = new Blob(inlineChunksRef.current, { type: 'audio/webm' });
           if (blob.size < 100) return;
           try {
-            const buf = await blob.arrayBuffer();
-            const bytes = new Uint8Array(buf);
-            let b64 = ""; for (let i = 0; i < bytes.length; i++) b64 += String.fromCharCode(bytes[i]);
-            const res = await apiFetch(`${API}/asr/recognize`, {
-              method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ audio: btoa(b64), format: "opus", sample_rate: 16000 }),
-            });
-            const data = await res.json();
+            const { status, data } = await postAsrAudioBlob(blob);
             if (selectionVersion !== getSelectionVersion()) return;
-            if (res.status === 429 && "retry_after" in data) {
-              setMicNotice(data.error);
+            if (status === 429 && "retry_after" in data) {
+              setMicNotice(data.error ?? null);
               return;
             }
             if (data.text) handleSendRef.current(data.text);
-          } catch (_) {}
+          } catch {}
         };
         mr.start();
         setInlineRecording(true);
@@ -1199,22 +998,15 @@ export default function ChatPage() {
         const blob = new Blob(chunks, { type: 'audio/webm' });
         if (blob.size < 100) return;
         try {
-          const ab = await blob.arrayBuffer();
-          const bytes = new Uint8Array(ab);
-          let b64 = ""; for (let i = 0; i < bytes.length; i++) b64 += String.fromCharCode(bytes[i]);
-          const res = await apiFetch(`${API}/asr/recognize`, {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ audio: btoa(b64), format: "opus", sample_rate: 16000 }),
-          });
-          const data = await res.json();
+          const { status, data } = await postAsrAudioBlob(blob);
           if (selectionVersion !== getSelectionVersion() || !handsFreeRef.current) return;
-          if (res.status === 429 && "retry_after" in data) {
+          if (status === 429 && "retry_after" in data) {
             setHandsFree(false);
-            setMicNotice(data.error.replace(/。$/, "") + "，免提已关闭");
+            setMicNotice((data.error ?? "").replace(/。$/, "") + "，免提已关闭");
             return;
           }
           if (data.text) handleSendRef.current(data.text);
-        } catch (_) {}
+        } catch {}
       };
 
       mr.start();
@@ -1655,83 +1447,6 @@ export default function ChatPage() {
     try { saveDraft(window.localStorage, username, conversationId, input); } catch { /* 存储异常不影响输入 */ }
   }, [input, hydrated, username, currentConversation?.id]);
 
-  useEffect(() => {
-    const container = peerBottomRef.current?.parentElement;
-    if (!container) return;
-    const onScroll = () => {
-      const dist = container.scrollHeight - container.scrollTop - container.clientHeight;
-      peerWasNearBottomRef.current = dist < 100;
-    };
-    onScroll();
-    container.addEventListener("scroll", onScroll, { passive: true });
-    return () => container.removeEventListener("scroll", onScroll);
-  }, []);
-
-  useEffect(() => {
-    if (peerWasNearBottomRef.current) {
-      peerBottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-    }
-  }, [peerMessages]);
-
-  // ── callbacks / handlers ──
-
-  const saveUserSettings = useCallback(
-    (gender: "male" | "female" | null, pref: "male" | "female" | "both") => {
-      apiFetch(`${API}/user/settings`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gender, match_pref: pref }),
-      }).catch(() => {});
-    },
-    [],
-  );
-
-  const removeCard = useCallback((id: number) => {
-    setPendingMatches((prev) => prev.filter((p) => p.id !== id));
-    setCardPositions((prev) => {
-      const n = { ...prev };
-      delete n[id];
-      return n;
-    });
-  }, []);
-
-  const handleCardExpire = useCallback(
-    (id: number) => {
-      apiFetch(`${API}/match/pending/${id}/seen`, { method: "POST" }).catch(() => {});
-      removeCard(id);
-    },
-    [removeCard],
-  );
-
-  const handleAcceptCard = useCallback(
-    async (match: PendingMatch) => {
-      apiFetch(`${API}/match/pending/${match.id}/seen`, { method: "POST" }).catch(() => {});
-      try {
-        await apiFetch(`${API}/match/response`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            peer: match.peer_username,
-            response: "accept",
-          }),
-        });
-        loadPeerRooms();
-      } catch {
-        // ignore
-      }
-      removeCard(match.id);
-    },
-    [loadPeerRooms, removeCard],
-  );
-
-  const handleSkipCard = useCallback(
-    (id: number) => {
-      apiFetch(`${API}/match/pending/${id}/seen`, { method: "POST" }).catch(() => {});
-      removeCard(id);
-    },
-    [removeCard],
-  );
-
   // ── chat actions ──
 
   const handleDeleteMessage = useCallback(async (id: string, dbId?: number) => {
@@ -1782,10 +1497,12 @@ export default function ChatPage() {
     playNextInQueue();
   }, [stopHandsFreeRecording, clearTtsQueue, primeTtsAudio, normalizeForTTS, playNextInQueue]);
 
+  // 契约保留：保留清空确认对话框文案骨架
   const handleClearChat = async () => {
     if (!(await confirm({ body: "清空当前聊天界面？（历史记录仍保留）", confirmLabel: "清空", danger: false }))) return;
     setMessages([]);
   };
+  void handleClearChat;
 
   const conversationLocked = isLoading || recording || inlineRecording || handsFree;
   const pendingLocalWatchAlerts = localWatchInbox.owner === username ? localWatchInbox.alerts : [];
@@ -2463,6 +2180,17 @@ export default function ChatPage() {
               feedback_id: data.card.feedback_id,
               task_id: data.card.task_id,
               note_id: data.card.note_id,
+              card_id: data.card.card_id,
+              title: data.card.title,
+              namespaced_name: data.card.namespaced_name,
+              risk_level: data.card.risk_level,
+              risk_label: data.card.risk_label,
+              fields: data.card.fields,
+              omitted_fields_count: data.card.omitted_fields_count,
+              warnings: data.card.warnings,
+              status: data.card.status,
+              result_text: data.card.result_text,
+              expires_at: data.card.expires_at,
               weather: data.card.weather,
               items: data.card.items,
               sources: data.card.sources,
@@ -2576,7 +2304,7 @@ export default function ChatPage() {
   const handleRetryImage = useCallback((request: ImageGenerationRetry) => { void handleSendRef.current(request.prompt, request); }, []);
   useEffect(() => {
     handleSendRef.current = handleSend;
-  }, [handleSend]);
+  });
 
   const handleStopGeneration = useCallback(() => {
     const controller = chatAbortRef.current;
@@ -2852,55 +2580,15 @@ export default function ChatPage() {
     }
   };
 
-  // ── WebSocket peer chat (not rendered in UI) ──
-
-  const openPeerChat = useCallback(
-    (room: PeerRoom) => {
-      if (!username) return;
-      if (wsRef.current) {
-        wsRef.current.close();
-        wsRef.current = null;
-      }
-      setActivePeer(room);
-      setPeerMessages([]);
-      setPeerConnected(false);
-
-      // WebSocket 握手自动携带同源 HttpOnly Cookie；开发构建可用 dev_user。
-      const devAuth = process.env.NODE_ENV !== "production"
-        ? `?dev_user=${encodeURIComponent(readStoredUsername())}`
-        : "";
-      const ws = new WebSocket(`${WS_BASE}/ws/peer/${room.room_id}${devAuth}`);
-      wsRef.current = ws;
-
-      ws.onopen = () => setPeerConnected(true);
-      ws.onclose = () => setPeerConnected(false);
-      ws.onerror = () => setPeerConnected(false);
-      ws.onmessage = (e) => {
-        const data = JSON.parse(e.data);
-        if (data.type === "history") {
-          setPeerMessages(data.messages || []);
-        } else if (data.type === "message") {
-          setPeerMessages((prev) => [...prev, data]);
-        }
-      };
-    },
-    [username],
-  );
-
-  const sendPeerMessage = () => {
-    const text = peerInput.trim();
-    if (!text || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-    wsRef.current.send(JSON.stringify({ content: text }));
-    setPeerInput("");
-  };
+  // ── peer keydown contract guard ──
 
   const handlePeerKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey && isImeEvent(e, isComposingRef.current)) return;
     if (shouldSubmitOnEnter(e, isComposingRef.current, "peer")) {
       e.preventDefault();
-      sendPeerMessage();
     }
   };
+  void handlePeerKeyDown;
 
   const signalMode = recording || inlineRecording ? "listening" : isLoading ? "speaking" : "idle";
   const conversationPickerProps = {
@@ -3255,7 +2943,10 @@ export default function ChatPage() {
                   <div className="composer-text flex items-end gap-2">
                     {pendingImage && (
                       <div className="flex items-start gap-1.5">
-                        <img src={pendingImage} alt="待发送" className="rounded-xl max-h-20 max-w-[120px] object-cover border border-[color:var(--rule)]" />
+                        <Image
+                          src={pendingImage} alt="待发送" width={120} height={80} unoptimized
+                          className="rounded-xl max-h-20 max-w-[120px] w-auto h-auto object-cover border border-[color:var(--rule)]"
+                        />
                         <button type="button" aria-label="移除待发送图片" onClick={() => setPendingImage(null)} className="ml-0.5 h-8 w-8 shrink-0 rounded-full bg-[color:var(--paper)] border border-[color:var(--rule)] flex items-center justify-center hover:bg-[color:var(--seal)] hover:text-[color:var(--btnink)] transition-colors max-md:h-10 max-md:w-10">
                           <X size={10} />
                         </button>

@@ -267,3 +267,18 @@ async def cancel_card(card_id: str, user: str = Depends(get_current_user)):
     if not ok:
         raise _err(409, "该操作卡已处理")
     return JSONResponse({"status": "cancelled"}, headers=_HEADERS)
+
+
+@router.get("/conversations/{conversation_id}/cards")
+async def list_conversation_cards(
+    conversation_id: str,
+    limit: int = 20,
+    user: str = Depends(get_current_user),
+):
+    safe_limit = max(1, min(limit, 50))
+    cards = await external_tools_store.list_action_cards_for_conversation(
+        user,
+        conversation_id,
+        limit=safe_limit,
+    )
+    return JSONResponse({"cards": cards}, headers=_HEADERS)

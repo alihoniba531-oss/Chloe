@@ -204,16 +204,6 @@ def _is_external_tools_enabled() -> bool:
     return False
 
 
-def _load_ext_intent_bridge():
-    if "services.ext_intent_bridge" in sys.modules:
-        return sys.modules["services.ext_intent_bridge"]
-    try:
-        from services import ext_intent_bridge
-        return ext_intent_bridge
-    except ImportError:
-        return None
-
-
 def _load_stream_fluency_core():
     if "services.stream_fluency_core" in sys.modules:
         return sys.modules["services.stream_fluency_core"]
@@ -917,7 +907,8 @@ async def execute_agent_tool(
         and (turn_state.ext_catalog or turn_state.external_tool_map)
         and _is_external_tools_enabled()
     ):
-        bridge = _load_ext_intent_bridge()
+        from services import agent_turn_common
+        bridge = agent_turn_common.load_ext_intent_bridge()
         if bridge is not None:
             try:
                 res = bridge.resolve_external_tool_call_name(
@@ -1056,6 +1047,59 @@ async def execute_agent_tool(
         if ev is not None:
             yield chat._sse(ev)
 
+    async def _run_readonly_intent(parser, default_parser_attr: str, intents: dict[str, str], fallback_error: str, out: dict):
+        try:
+            active_parser = parser if parser is not None else getattr(_claude_module(), default_parser_attr)
+            parsed = active_parser(name, args)
+            params, error = parsed if isinstance(parsed, tuple) and len(parsed) == 2 else (parsed, None)
+        except Exception:
+            params, error = None, fallback_error
+        if error:
+            out["result_text"] = error
+            _count_tool_error(state)
+            return
+        task = asyncio.create_task(chat.run_slow(
+            chat.execute_intent, intents[name], params,
+            username=ctx.user, auth_method=getattr(ctx, "auth_method", None),
+        ))
+        try:
+            async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
+                async for event in waiting:
+                    yield event
+            result = task.result()
+        except propagate_exc:
+            raise
+        except Exception:
+            result = fallback_error
+            _count_tool_error(state)
+        if isinstance(result, dict) and result.get("type") == "card":
+            out["result_text"] = _card_text(result)
+            if result.get("error"):
+                _count_tool_error(state)
+            yield _record_card(state, turn_state, chat, result)
+        else:
+            out["result_text"] = result.get("model_text", result.get("text", "")) if isinstance(result, dict) else result
+            if isinstance(result, dict) and not result.get("success"):
+                _count_tool_error(state)
+
+    async def _run_card_task(billable_key: str, task, out: dict):
+        try:
+            async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
+                async for event in waiting:
+                    yield event
+            card = task.result()
+        except propagate_exc:
+            raise
+        except Exception:
+            card = {"type": "card", "source": name, "points": [], "error": True, "message": "工具暂时不可用，请稍后再试"}
+        formatter = tool_result_text if tool_result_text is not None else _claude_module()._tool_result_text
+        out["result_text"] = formatter(name, card)
+        if isinstance(card, dict) and card.get("error"):
+            _count_tool_error(state)
+        if isinstance(card, dict) and card.get("type") == "card":
+            turn_state.billable_pending = turn_state.billable_pending or chat._tool_billable(billable_key, card)
+            yield _record_card(state, turn_state, chat, card)
+
     if skip_execution:
         pass
     elif is_ext_call:
@@ -1113,48 +1157,14 @@ async def execute_agent_tool(
                     turn_state.touched_song_project = song_context["project_id"]
     elif name in (novel_intents if novel_intents is not None else _claude_module()._NOVEL_CLIENT_INTENTS):
         try:
-            try:
-                parser = novel_tool_params
-                if parser is None:
-                    parser = _claude_module()._novel_tool_params
-                parsed = parser(name, args)
-                if isinstance(parsed, tuple) and len(parsed) == 2:
-                    params, error = parsed
-                else:
-                    params, error = parsed, None
-            except Exception:
-                params, error = None, "小说暂时无法读取，请稍后再试。"
-            if error:
-                result_text = error
-                _count_tool_error(state)
-            else:
-                intent = (novel_intents if novel_intents is not None else _claude_module()._NOVEL_CLIENT_INTENTS)[name]
-                task = asyncio.create_task(chat.run_slow(
-                    chat.execute_intent, intent, params,
-                    username=ctx.user, auth_method=getattr(ctx, "auth_method", None),
-                ))
-                try:
-                    async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
-                        async for event in waiting:
-                            yield event
-                    result = task.result()
-                except propagate_exc:
-                    raise
-                except Exception:
-                    result = "小说暂时无法读取，请稍后再试。"
-                    _count_tool_error(state)
-                if isinstance(result, dict) and result.get("type") == "card":
-                    result_text = _card_text(result)
-                    if result.get("error"):
-                        _count_tool_error(state)
-                    yield _record_card(state, turn_state, chat, result)
-                else:
-                    result_text = (
-                        result.get("model_text", result.get("text", ""))
-                        if isinstance(result, dict) else result
-                    )
-                    if isinstance(result, dict) and not result.get("success"):
-                        _count_tool_error(state)
+            readonly_out = {}
+            intents = novel_intents if novel_intents is not None else _claude_module()._NOVEL_CLIENT_INTENTS
+            async with aclosing(_run_readonly_intent(
+                novel_tool_params, "_novel_tool_params", intents, "小说暂时无法读取，请稍后再试。", readonly_out,
+            )) as events:
+                async for event in events:
+                    yield event
+            result_text = readonly_out["result_text"]
         finally:
             if name == "start_film":
                 try:
@@ -1165,48 +1175,14 @@ async def execute_agent_tool(
                 except Exception:
                     pass
     elif name in (discuss_intents if discuss_intents is not None else _claude_module()._DISCUSS_CLIENT_INTENTS):
-        try:
-            parser = discuss_tool_params
-            if parser is None:
-                parser = _claude_module()._discuss_tool_params
-            parsed = parser(name, args)
-            if isinstance(parsed, tuple) and len(parsed) == 2:
-                params, error = parsed
-            else:
-                params, error = parsed, None
-        except Exception:
-            params, error = None, "讨论群暂时无法读取，请稍后再试。"
-        if error:
-            result_text = error
-            _count_tool_error(state)
-        else:
-            intent = (discuss_intents if discuss_intents is not None else _claude_module()._DISCUSS_CLIENT_INTENTS)[name]
-            task = asyncio.create_task(chat.run_slow(
-                chat.execute_intent, intent, params,
-                username=ctx.user, auth_method=getattr(ctx, "auth_method", None),
-            ))
-            try:
-                async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
-                    async for event in waiting:
-                        yield event
-                result = task.result()
-            except propagate_exc:
-                raise
-            except Exception:
-                result = "讨论群暂时无法读取，请稍后再试。"
-                _count_tool_error(state)
-            if isinstance(result, dict) and result.get("type") == "card":
-                result_text = _card_text(result)
-                if result.get("error"):
-                    _count_tool_error(state)
-                yield _record_card(state, turn_state, chat, result)
-            else:
-                result_text = (
-                    result.get("model_text", result.get("text", ""))
-                    if isinstance(result, dict) else result
-                )
-                if isinstance(result, dict) and not result.get("success"):
-                    _count_tool_error(state)
+        readonly_out = {}
+        intents = discuss_intents if discuss_intents is not None else _claude_module()._DISCUSS_CLIENT_INTENTS
+        async with aclosing(_run_readonly_intent(
+            discuss_tool_params, "_discuss_tool_params", intents, "讨论群暂时无法读取，请稍后再试。", readonly_out,
+        )) as events:
+            async for event in events:
+                yield event
+        result_text = readonly_out["result_text"]
     elif name == "draft_novel":
         if turn_state.draft_written:
             result_text = "本轮已写过一份草稿，请直接回答主人"
@@ -1509,25 +1485,12 @@ async def execute_agent_tool(
                 _count_tool_error(state)
             else:
                 function = resolve_web_tool(name)
+                card_out = {}
                 task = asyncio.create_task(chat.run_slow(function, query.strip()))
-                try:
-                    async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
-                        async for event in waiting:
-                            yield event
-                    card = task.result()
-                except propagate_exc:
-                    raise
-                except Exception:
-                    card = {"type": "card", "source": name, "points": [], "error": True, "message": "工具暂时不可用，请稍后再试"}
-                formatter = tool_result_text
-                if formatter is None:
-                    formatter = _claude_module()._tool_result_text
-                result_text = formatter(name, card)
-                if isinstance(card, dict) and card.get("error"):
-                    _count_tool_error(state)
-                if isinstance(card, dict) and card.get("type") == "card":
-                    turn_state.billable_pending = turn_state.billable_pending or chat._tool_billable(name, card)
-                    yield _record_card(state, turn_state, chat, card)
+                async with aclosing(_run_card_task(name, task, card_out)) as events:
+                    async for event in events:
+                        yield event
+                result_text = card_out["result_text"]
     else:
         intents = client_intents if client_intents is not None else _claude_module()._CLIENT_INTENTS
         required = required_fields if required_fields is not None else _DEFAULT_REQUIRED_FIELDS
@@ -1564,25 +1527,12 @@ async def execute_agent_tool(
                     _count_tool_error(state)
                 else:
                     intent = intents[name]
+                    card_out = {}
                     task = asyncio.create_task(chat.run_slow(chat.execute_intent, intent, params))
-                    try:
-                        async with aclosing(wait_task(task, deadline, ": tool\n\n", heartbeat_seconds)) as waiting:
-                            async for event in waiting:
-                                yield event
-                        card = task.result()
-                    except propagate_exc:
-                        raise
-                    except Exception:
-                        card = {"type": "card", "source": name, "points": [], "error": True, "message": "工具暂时不可用，请稍后再试"}
-                    formatter = tool_result_text
-                    if formatter is None:
-                        formatter = _claude_module()._tool_result_text
-                    result_text = formatter(name, card)
-                    if isinstance(card, dict) and card.get("error"):
-                        _count_tool_error(state)
-                    if isinstance(card, dict) and card.get("type") == "card":
-                        turn_state.billable_pending = turn_state.billable_pending or chat._tool_billable(intent, card)
-                        yield _record_card(state, turn_state, chat, card)
+                    async with aclosing(_run_card_task(intent, task, card_out)) as events:
+                        async for event in events:
+                            yield event
+                    result_text = card_out["result_text"]
 
     final_text = str(result_text) if result_text is not None else ""
     turn_state.last_result_text = final_text

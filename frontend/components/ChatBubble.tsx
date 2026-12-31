@@ -9,6 +9,7 @@ import NovelDraftCard from "@/components/NovelDraftCard";
 import NovelFeedbackCard from "@/components/NovelFeedbackCard";
 import DiscussTaskCard from "@/components/DiscussTaskCard";
 import DiscussNoteCard from "@/components/DiscussNoteCard";
+import ExternalActionCard from "@/components/ExternalActionCard";
 import { generatedImagePath, referenceImagePath, storedReferenceImagePaths, isLocalReferenceDataUrl, type ReferenceImageInput } from "@/lib/generatedImages";
 import { API_BASE as API } from "@/lib/config";
 import { openExternal, toSafeExternalUrl } from "@/lib/open";
@@ -172,6 +173,17 @@ export interface CardData {
   feedback_id?: string;  // "novel_feedback" = 修改意见卡
   task_id?: string;  // "discuss_task" = 讨论群任务卡
   note_id?: string;  // "discuss_note" = 讨论群意见卡
+  card_id?: string;  // "external_action" = 外部操作确认卡
+  title?: string;
+  namespaced_name?: string;
+  risk_level?: string;
+  risk_label?: string;
+  fields?: { key: string; value: string }[];
+  omitted_fields_count?: number;
+  warnings?: string[];
+  status?: string;
+  result_text?: string;
+  expires_at?: string;
   weather?: WeatherData;
   items?: { title: string; url?: string }[];
   sources?: { title: string; url: string; site_name?: string; index?: number }[];
@@ -202,6 +214,9 @@ export function ChatCard(props: ChatCardProps) {
   if (card.subtype === "discuss_note") {
     if (!card.note_id) return null;
     return <DiscussNoteCard noteId={card.note_id} onOpenDiscuss={onOpenDiscuss} />;
+  }
+  if (card.subtype === "external_action") {
+    return <ExternalActionCard key={card.card_id || "pending"} card={card} />;
   }
   if (card.subtype === "song_project") {
     const projectId = card.project_id;
@@ -408,6 +423,16 @@ interface ChatBubbleProps {
   songCardCompact?: (projectId: string) => boolean;
 }
 
+function collectExternalActionCardKeys(message: Message): string[] {
+  const keys: string[] = [];
+  for (const card of [message.cardData, ...(message.cards ?? [])]) {
+    if (card?.subtype === "external_action") {
+      keys.push(`${card.card_id ?? ""}:${card.status ?? ""}:${card.result_text ?? ""}`);
+    }
+  }
+  return keys;
+}
+
 function collectSongProjectIds(message: Message): string[] {
   const ids = new Set<string>();
   for (const card of [message.cardData, ...(message.cards ?? [])]) {
@@ -479,6 +504,11 @@ function areChatBubblePropsEqual(prev: ChatBubbleProps, next: ChatBubbleProps): 
       || hasCardSubtype(next.message, ["discuss_task", "discuss_note"]))
     && !Object.is(prev.onOpenDiscuss, next.onOpenDiscuss)
   ) {
+    return false;
+  }
+  const prevExtKeys = collectExternalActionCardKeys(prev.message);
+  const nextExtKeys = collectExternalActionCardKeys(next.message);
+  if (prevExtKeys.length !== nextExtKeys.length || prevExtKeys.some((key, index) => key !== nextExtKeys[index])) {
     return false;
   }
   const prevIds = collectSongProjectIds(prev.message);

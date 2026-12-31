@@ -1203,6 +1203,32 @@ def plan_autonomous_execution(
     }
 
 
+def _reject_tool_call(
+    tool_name: str,
+    error_message: str,
+    *,
+    repaired_from: str = "",
+    arguments: dict | None = None,
+    repairs_applied: list[str] | None = None,
+    recoverable: bool = False,
+    retry_suggested: bool = False,
+    recovery_hint: str = "",
+    requires_confirmation_card: bool = False,
+) -> dict:
+    return {
+        "accepted": False,
+        "tool_name": tool_name,
+        "repaired_from": repaired_from,
+        "arguments": {} if arguments is None else arguments,
+        "repairs_applied": [] if repairs_applied is None else repairs_applied,
+        "recoverable": recoverable,
+        "retry_suggested": retry_suggested,
+        "error_message": error_message,
+        "recovery_hint": recovery_hint,
+        "requires_confirmation_card": requires_confirmation_card,
+    }
+
+
 def repair_tool_call(
     tool_name: str,
     arguments: dict | str | None,
@@ -1239,75 +1265,29 @@ def repair_tool_call(
         args = {}
 
     if is_runtime_exception:
-        return {
-            "accepted": False,
-            "tool_name": raw_name,
-            "repaired_from": "",
-            "arguments": _scrub_arg_value(args),
-            "repairs_applied": [],
-            "recoverable": False,
-            "retry_suggested": False,
-            "error_message": _C1_RUNTIME_ERROR,
-            "recovery_hint": "",
-            "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-        }
+        return _reject_tool_call(
+            raw_name, _C1_RUNTIME_ERROR, arguments=_scrub_arg_value(args),
+            requires_confirmation_card=canonical in _CONFIRM_CARD_TOOLS,
+        )
 
     if is_crisis:
-        return {
-            "accepted": False,
-            "tool_name": raw_name,
-            "repaired_from": "",
-            "arguments": {},
-            "repairs_applied": [],
-            "recoverable": False,
-            "retry_suggested": False,
-            "error_message": "当前处于危机支持轮，已暂停工具调用",
-            "recovery_hint": "",
-            "requires_confirmation_card": False,
-        }
+        return _reject_tool_call(raw_name, "当前处于危机支持轮，已暂停工具调用")
 
     if _norm_mode(mode) != "friend":
-        return {
-            "accepted": False,
-            "tool_name": raw_name,
-            "repaired_from": "",
-            "arguments": {},
-            "repairs_applied": [],
-            "recoverable": False,
-            "retry_suggested": False,
-            "error_message": "当前模式不调用工具",
-            "recovery_hint": "",
-            "requires_confirmation_card": False,
-        }
+        return _reject_tool_call(raw_name, "当前模式不调用工具")
 
     # Strict default-deny permission check MUST run BEFORE client_names check.
     if canonical and not _has_perm_strict(canonical, permissions):
-        return {
-            "accepted": False,
-            "tool_name": raw_name,
-            "repaired_from": "",
-            "arguments": {},
-            "repairs_applied": [],
-            "recoverable": False,
-            "retry_suggested": False,
-            "error_message": "当前未授权使用该工具",
-            "recovery_hint": _safe_hint("该工具未获授权，请勿重试或绕过权限，如实向用户说明。"),
-            "requires_confirmation_card": False,
-        }
+        return _reject_tool_call(
+            raw_name, "当前未授权使用该工具",
+            recovery_hint=_safe_hint("该工具未获授权，请勿重试或绕过权限，如实向用户说明。"),
+        )
 
     if not canonical and (not isinstance(permissions, dict) or not any(v is True for v in permissions.values())):
-        return {
-            "accepted": False,
-            "tool_name": raw_name,
-            "repaired_from": "",
-            "arguments": {},
-            "repairs_applied": [],
-            "recoverable": False,
-            "retry_suggested": False,
-            "error_message": "当前未授权使用工具",
-            "recovery_hint": _safe_hint("当前未授予任何工具权限，请勿重试，如实向用户说明。"),
-            "requires_confirmation_card": False,
-        }
+        return _reject_tool_call(
+            raw_name, "当前未授权使用工具",
+            recovery_hint=_safe_hint("当前未授予任何工具权限，请勿重试，如实向用户说明。"),
+        )
 
     allowed_client = set(client_names) if client_names is not None else set(_ALL_TOOL_NAMES)
     if not canonical or canonical not in allowed_client:
@@ -1323,18 +1303,10 @@ def repair_tool_call(
             hint = "当前工具不可用且没有已开放的授权替代工具，请如实说明限制。"
             recoverable = bool(canonical)
             retry = bool(canonical)
-        return {
-            "accepted": False,
-            "tool_name": raw_name,
-            "repaired_from": "",
-            "arguments": _scrub_arg_value(args),
-            "repairs_applied": [],
-            "recoverable": recoverable,
-            "retry_suggested": retry,
-            "error_message": "工具暂时不可用",
-            "recovery_hint": _safe_hint(hint),
-            "requires_confirmation_card": False,
-        }
+        return _reject_tool_call(
+            raw_name, "工具暂时不可用", arguments=_scrub_arg_value(args),
+            recoverable=recoverable, retry_suggested=retry, recovery_hint=_safe_hint(hint),
+        )
 
     repairs: list[str] = []
     repaired_from = raw_name if canonical != raw_name else ""
@@ -1346,19 +1318,40 @@ def repair_tool_call(
         repairs.append("sanitized_args")
     args = scrubbed_args
 
+    def _reject_canonical(
+        error_message: str, hint: str, *, call_args: dict | None = None,
+        retry: bool = True, confirm: bool = False,
+    ) -> dict:
+        return _reject_tool_call(
+            canonical, error_message, repaired_from=repaired_from,
+            arguments=args if call_args is None else call_args, repairs_applied=repairs,
+            recoverable=True, retry_suggested=retry, recovery_hint=_safe_hint(hint),
+            requires_confirmation_card=confirm,
+        )
+
+    def _norm_enum_arg(field: str, aliases: dict, valid_vals, err_msg: str, *, strip_ws: bool = False):
+        raw = args.get(field)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            return None
+        if not isinstance(raw, str):
+            mapped = None
+        else:
+            key = re.sub(r"\s+", "", raw).lower() if strip_ws else raw.strip().lower()
+            mapped = aliases.get(key)
+        if not mapped:
+            return _reject_canonical(
+                err_msg, f"请将 {field} 改为以下有效值之一：{'、'.join(valid_vals)}，然后重试。",
+            )
+        if mapped != raw:
+            args[field] = mapped
+            repairs.append(f"norm_{field}:{raw}->{mapped}")
+        return None
+
     if json_bad:
-        return {
-            "accepted": False,
-            "tool_name": canonical,
-            "repaired_from": repaired_from,
-            "arguments": {},
-            "repairs_applied": repairs,
-            "recoverable": True,
-            "retry_suggested": True,
-            "error_message": "工具参数 JSON 格式无效",
-            "recovery_hint": _safe_hint("请重新输出合法的 JSON 对象参数后重试。"),
-            "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-        }
+        return _reject_canonical(
+            "工具参数 JSON 格式无效", "请重新输出合法的 JSON 对象参数后重试。",
+            call_args={}, confirm=canonical in _CONFIRM_CARD_TOOLS,
+        )
 
     # Normalize title brackets, integer strings (rejecting bools/invalid ints), boolean strings.
     for key in list(args.keys()):
@@ -1370,18 +1363,10 @@ def repair_tool_call(
                 repairs.append(f"strip_brackets:{key}")
         elif key in _INT_KEYS:
             if isinstance(val, bool):
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "工具参数类型无效",
-                    "recovery_hint": _safe_hint(f"参数 {key} 必须为整数，不能传布尔值，请修正后重试。"),
-                    "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-                }
+                return _reject_canonical(
+                    "工具参数类型无效", f"参数 {key} 必须为整数，不能传布尔值，请修正后重试。",
+                    confirm=canonical in _CONFIRM_CARD_TOOLS,
+                )
             if val is None or (isinstance(val, str) and not val.strip()):
                 continue
             if type(val) is int:
@@ -1389,63 +1374,31 @@ def repair_tool_call(
             else:
                 coerced = _coerce_int(val)
                 if coerced is None:
-                    return {
-                        "accepted": False,
-                        "tool_name": canonical,
-                        "repaired_from": repaired_from,
-                        "arguments": args,
-                        "repairs_applied": repairs,
-                        "recoverable": True,
-                        "retry_suggested": True,
-                        "error_message": "工具参数类型无效",
-                        "recovery_hint": _safe_hint(f"参数 {key} 必须为有效整数，请修正后重试。"),
-                        "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-                    }
+                    return _reject_canonical(
+                        "工具参数类型无效", f"参数 {key} 必须为有效整数，请修正后重试。",
+                        confirm=canonical in _CONFIRM_CARD_TOOLS,
+                    )
                 args[key] = coerced
                 repairs.append(f"coerce_int:{key}")
             if key in _POSITIVE_INT_KEYS and coerced <= 0:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "工具参数超出范围",
-                    "recovery_hint": _safe_hint(f"参数 {key} 必须为正整数，请修正后重试。"),
-                    "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-                }
+                return _reject_canonical(
+                    "工具参数超出范围", f"参数 {key} 必须为正整数，请修正后重试。",
+                    confirm=canonical in _CONFIRM_CARD_TOOLS,
+                )
             if key == "offset" and coerced < 0:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "工具参数超出范围",
-                    "recovery_hint": _safe_hint("参数 offset 不能为负数，请修正后重试。"),
-                    "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-                }
+                return _reject_canonical(
+                    "工具参数超出范围", "参数 offset 不能为负数，请修正后重试。",
+                    confirm=canonical in _CONFIRM_CARD_TOOLS,
+                )
         elif key in _BOOL_KEYS and not isinstance(val, bool):
             if val is None or (isinstance(val, str) and not val.strip()):
                 continue
             coerced_b = _coerce_bool(val)
             if coerced_b is None:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "工具参数类型无效",
-                    "recovery_hint": _safe_hint(f"参数 {key} 必须为布尔值 true 或 false，请修正后重试。"),
-                    "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-                }
+                return _reject_canonical(
+                    "工具参数类型无效", f"参数 {key} 必须为布尔值 true 或 false，请修正后重试。",
+                    confirm=canonical in _CONFIRM_CARD_TOOLS,
+                )
             args[key] = coerced_b
             repairs.append(f"coerce_bool:{key}")
 
@@ -1453,18 +1406,9 @@ def repair_tool_call(
         sc_val = args.get("start_chapter")
         ec_val = args.get("end_chapter")
         if type(sc_val) is int and type(ec_val) is int and ec_val < sc_val:
-            return {
-                "accepted": False,
-                "tool_name": canonical,
-                "repaired_from": repaired_from,
-                "arguments": args,
-                "repairs_applied": repairs,
-                "recoverable": True,
-                "retry_suggested": True,
-                "error_message": "章节范围无效",
-                "recovery_hint": _safe_hint("end_chapter 不能小于 start_chapter，请调整章节范围后重试。"),
-                "requires_confirmation_card": False,
-            }
+            return _reject_canonical(
+                "章节范围无效", "end_chapter 不能小于 start_chapter，请调整章节范围后重试。",
+            )
 
     # Strict tool-specific enum normalizations (reject unknown non-empty values).
     if canonical == "get_hot_topics":
@@ -1481,160 +1425,43 @@ def repair_tool_call(
                     args["source"] = mapped
                     repairs.append(f"norm_source:{src_raw}->{mapped}")
             else:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "不支持该热榜平台",
-                    "recovery_hint": _safe_hint(
-                        f"请将 source 改为以下有效平台之一：{'、'.join(_VALID_HOT_SOURCES)}，然后重试。"
-                    ),
-                    "requires_confirmation_card": False,
-                }
+                return _reject_canonical(
+                    "不支持该热榜平台",
+                    f"请将 source 改为以下有效平台之一：{'、'.join(_VALID_HOT_SOURCES)}，然后重试。",
+                )
         else:
-            return {
-                "accepted": False,
-                "tool_name": canonical,
-                "repaired_from": repaired_from,
-                "arguments": args,
-                "repairs_applied": repairs,
-                "recoverable": True,
-                "retry_suggested": True,
-                "error_message": "缺少热榜平台参数",
-                "recovery_hint": _safe_hint(
-                    f"请补充 source 参数，可选平台为：{'、'.join(_VALID_HOT_SOURCES)}。"
-                ),
-                "requires_confirmation_card": False,
-            }
+            return _reject_canonical(
+                "缺少热榜平台参数",
+                f"请补充 source 参数，可选平台为：{'、'.join(_VALID_HOT_SOURCES)}。",
+            )
 
     if canonical == "generate_image":
-        ar_raw = args.get("aspect_ratio")
-        if ar_raw is not None and not (isinstance(ar_raw, str) and not ar_raw.strip()):
-            if not isinstance(ar_raw, str):
-                mapped_ar = None
-            else:
-                ar_key = re.sub(r"\s+", "", ar_raw).lower()
-                mapped_ar = _ASPECT_RATIO_ALIASES.get(ar_key)
-            if not mapped_ar:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "画幅比例参数不支持",
-                    "recovery_hint": _safe_hint(
-                        f"请将 aspect_ratio 改为以下有效值之一：{'、'.join(_VALID_ASPECT_RATIOS)}，然后重试。"
-                    ),
-                    "requires_confirmation_card": False,
-                }
-            if mapped_ar != ar_raw:
-                args["aspect_ratio"] = mapped_ar
-                repairs.append(f"norm_aspect_ratio:{ar_raw}->{mapped_ar}")
-
-        m_raw = args.get("model")
-        if m_raw is not None and not (isinstance(m_raw, str) and not m_raw.strip()):
-            if not isinstance(m_raw, str):
-                mapped_m = None
-            else:
-                m_key = m_raw.strip().lower()
-                mapped_m = _IMAGE_MODEL_ALIASES.get(m_key)
-            if not mapped_m:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "生图模型参数不支持",
-                    "recovery_hint": _safe_hint(
-                        f"请将 model 改为以下有效值之一：{'、'.join(_VALID_IMAGE_MODELS)}，然后重试。"
-                    ),
-                    "requires_confirmation_card": False,
-                }
-            if mapped_m != m_raw:
-                args["model"] = mapped_m
-                repairs.append(f"norm_model:{m_raw}->{mapped_m}")
+        err = _norm_enum_arg(
+            "aspect_ratio", _ASPECT_RATIO_ALIASES, _VALID_ASPECT_RATIOS, "画幅比例参数不支持", strip_ws=True,
+        ) or _norm_enum_arg("model", _IMAGE_MODEL_ALIASES, _VALID_IMAGE_MODELS, "生图模型参数不支持")
+        if err is not None:
+            return err
 
     if canonical == "read_studio_project":
-        d_raw = args.get("detail")
-        if d_raw is not None and not (isinstance(d_raw, str) and not d_raw.strip()):
-            if not isinstance(d_raw, str):
-                mapped_d = None
-            else:
-                d_key = d_raw.strip().lower()
-                mapped_d = _STUDIO_DETAIL_ALIASES.get(d_key)
-            if not mapped_d:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "项目详情类型参数不支持",
-                    "recovery_hint": _safe_hint(
-                        f"请将 detail 改为以下有效值之一：{'、'.join(_VALID_STUDIO_DETAILS)}，然后重试。"
-                    ),
-                    "requires_confirmation_card": False,
-                }
-            if mapped_d != d_raw:
-                args["detail"] = mapped_d
-                repairs.append(f"norm_detail:{d_raw}->{mapped_d}")
+        err = _norm_enum_arg("detail", _STUDIO_DETAIL_ALIASES, _VALID_STUDIO_DETAILS, "项目详情类型参数不支持")
+        if err is not None:
+            return err
 
     if canonical == "read_discuss_group":
-        p_raw = args.get("part")
-        if p_raw is not None and not (isinstance(p_raw, str) and not p_raw.strip()):
-            if not isinstance(p_raw, str):
-                mapped_p = None
-            else:
-                p_key = p_raw.strip().lower()
-                mapped_p = _DISCUSS_PART_ALIASES.get(p_key)
-            if not mapped_p:
-                return {
-                    "accepted": False,
-                    "tool_name": canonical,
-                    "repaired_from": repaired_from,
-                    "arguments": args,
-                    "repairs_applied": repairs,
-                    "recoverable": True,
-                    "retry_suggested": True,
-                    "error_message": "讨论群分块参数不支持",
-                    "recovery_hint": _safe_hint(
-                        f"请将 part 改为以下有效值之一：{'、'.join(_VALID_DISCUSS_PARTS)}，然后重试。"
-                    ),
-                    "requires_confirmation_card": False,
-                }
-            if mapped_p != p_raw:
-                args["part"] = mapped_p
-                repairs.append(f"norm_part:{p_raw}->{mapped_p}")
+        err = _norm_enum_arg("part", _DISCUSS_PART_ALIASES, _VALID_DISCUSS_PARTS, "讨论群分块参数不支持")
+        if err is not None:
+            return err
 
     # Three-layer anti-fabrication guard for get_weather city.
     if canonical == "get_weather":
         city = str(args.get("city") or "").strip()
         if not city or not _weather_city_validated(user_message, history, city):
             args.pop("city", None)
-            return {
-                "accepted": False,
-                "tool_name": canonical,
-                "repaired_from": repaired_from,
-                "arguments": args,
-                "repairs_applied": repairs,
-                "recoverable": True,
-                "retry_suggested": False,
-                "error_message": "主人没有说过这个城市，请先问主人想查哪个城市",
-                "recovery_hint": _safe_hint("请先向用户询问想查询的具体城市，不要猜测或从记忆中填入城市。"),
-                "requires_confirmation_card": False,
-            }
+            return _reject_canonical(
+                "主人没有说过这个城市，请先问主人想查哪个城市",
+                "请先向用户询问想查询的具体城市，不要猜测或从记忆中填入城市。",
+                retry=False,
+            )
 
     # Check required fields (read_novel accepts either book or book_title without renaming).
     spec = _TOOL_SPEC_BY_NAME[canonical]
@@ -1651,33 +1478,18 @@ def repair_tool_call(
         if val is None or (isinstance(val, str) and not val.strip()):
             missing_req.append(req)
     if missing_req:
-        return {
-            "accepted": False,
-            "tool_name": canonical,
-            "repaired_from": repaired_from,
-            "arguments": args,
-            "repairs_applied": repairs,
-            "recoverable": True,
-            "retry_suggested": True,
-            "error_message": "工具参数不完整，请先向主人询问",
-            "recovery_hint": _safe_hint(f"请补充缺失参数：{', '.join(missing_req)}，然后重试调用 {canonical}。"),
-            "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-        }
+        return _reject_canonical(
+            "工具参数不完整，请先向主人询问",
+            f"请补充缺失参数：{', '.join(missing_req)}，然后重试调用 {canonical}。",
+            confirm=canonical in _CONFIRM_CARD_TOOLS,
+        )
 
     if tool_error:
         sanitized_err = _safe_hint(tool_envelope.sanitize_tool_error(canonical, tool_error), limit=120)
-        return {
-            "accepted": False,
-            "tool_name": canonical,
-            "repaired_from": repaired_from,
-            "arguments": args,
-            "repairs_applied": repairs,
-            "recoverable": True,
-            "retry_suggested": True,
-            "error_message": sanitized_err,
-            "recovery_hint": _safe_hint(f"{sanitized_err} 可检查参数或稍后重试。"),
-            "requires_confirmation_card": canonical in _CONFIRM_CARD_TOOLS,
-        }
+        return _reject_canonical(
+            sanitized_err, f"{sanitized_err} 可检查参数或稍后重试。",
+            confirm=canonical in _CONFIRM_CARD_TOOLS,
+        )
 
     return {
         "accepted": True,
@@ -1883,11 +1695,6 @@ def evaluate_completion_quality(
 # ───────────────────────── Runtime Integration Wrappers ─────────────────────────
 
 AUTONOMY_NUDGE_ENV = "CHLOE_AGENT_AUTONOMY_NUDGE"
-HIGH_CONFIDENCE_NUDGE_ISSUES = frozenset({
-    "confirm_card_overclaim",
-    "stopped_at_list",
-    "fake_refusal",
-})
 
 
 def autonomy_nudge_enabled() -> bool:

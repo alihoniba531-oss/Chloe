@@ -12,6 +12,8 @@ import { apiFetch, clearAuth, getUsername, setAuth } from "@/lib/auth";
 import { useAccountIdentity } from "@/lib/useAccountIdentity";
 import ChatModelSection from "@/components/ChatModelSection";
 import LocalWatchSection from "@/components/LocalWatchSection";
+import ExternalToolsSection from "@/components/ExternalToolsSection";
+import EvolutionMemorySection from "@/components/EvolutionMemorySection";
 import { useConfirm, useNotice } from "@/components/ConfirmDialog";
 
 import { API_BASE as API } from "@/lib/config";
@@ -165,7 +167,7 @@ function SettingsContent() {
           <Glaze variant="panel" fur className="relative z-[1] box-border min-h-full w-full max-w-[712px] self-start rounded-[18px] px-12 pb-8 pt-7 mobile:px-6 mobile:pb-6 mobile:pt-5">
             <header>
               <h1 className={`mt-[18px] text-fs-30 tracking-[0.24em]${embedded ? " sr-only" : ""}`}>设置</h1>
-              <p className="mt-2 text-fs-15 tracking-[0.04em] text-[color:var(--ink2)]">账号、外观、模型与数据。</p>
+              <p className="mt-2 text-fs-15 tracking-[0.04em] text-[color:var(--ink2)]">账号、外观、模型、外部工具、记忆与数据。</p>
             </header>
 
             <section className={`${sectionClass} mt-7`}>
@@ -288,6 +290,10 @@ function SettingsContent() {
             <ChatModelSection key={`chat-model:${username}`} username={username} sectionClass={sectionClass} headingClass={headingClass} />
 
             <LocalWatchSection key={`local-watch:${username}`} username={username} sectionClass={sectionClass} headingClass={headingClass} />
+
+            <ExternalToolsSection key={`external-tools:${username}`} username={username} sectionClass={sectionClass} headingClass={headingClass} />
+
+            <EvolutionMemorySection key={`evolution-memory:${username}`} username={username} sectionClass={sectionClass} headingClass={headingClass} />
 
             <section className={sectionClass}>
               <h2 className={headingClass}>数据管理</h2>

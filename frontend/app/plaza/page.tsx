@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState, useEffect, useRef, useCallback, type CSSProperties } from "react";
+import Image from "next/image";
 import { useSearchParams } from "next/navigation";
 import Sidebar from "@/components/Sidebar";
 import Glaze from "@/components/Glaze";
@@ -600,7 +601,7 @@ function PlazaContent() {
               <div className="aspect-square bg-[color:var(--slip)]">
                 {previewType === "video"
                   ? <video src={preview} className="w-full h-full object-cover" controls />
-                  : <img src={preview} alt="" className="w-full h-full object-cover" />}
+                  : <Image src={preview} alt="" width={400} height={400} unoptimized className="h-full w-full object-cover" />}
               </div>
             )}
 
