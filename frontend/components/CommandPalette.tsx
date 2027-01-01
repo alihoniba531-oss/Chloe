@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isImeEvent } from "@/lib/ergo";
 import {
   loadPaletteFrecency,
@@ -78,11 +78,81 @@ function CommandPaletteDialog({
   const [activeIndex, setActiveIndex] = useState(0);
   const [frecency, setFrecency] = useState(() => loadPaletteFrecency(readStorage(), username));
   const [openedAt] = useState(() => Date.now());
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const closedRef = useRef(false);
+  const executedRef = useRef(false);
+  const unmountingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const isComposingRef = useRef(false);
 
+  const restoreOpenerFocus = useCallback(() => {
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener?.isConnected && opener !== document.activeElement) {
+      opener.focus();
+    }
+  }, []);
+
+  const handleDialogClose = useCallback(() => {
+    if (dialogRef.current?.open || unmountingRef.current || closedRef.current) return;
+    closedRef.current = true;
+    if (!executedRef.current) restoreOpenerFocus();
+    onClose();
+  }, [onClose, restoreOpenerFocus]);
+
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    unmountingRef.current = false;
+    closedRef.current = false;
+    if (!dialog.open) {
+      if (openerRef.current === null && document.activeElement instanceof HTMLElement) {
+        openerRef.current = document.activeElement;
+      }
+      dialog.showModal();
+    }
     inputRef.current?.focus();
+    return () => {
+      unmountingRef.current = true;
+      if (dialog.open) dialog.close();
+      if (!executedRef.current) restoreOpenerFocus();
+    };
+  }, [restoreOpenerFocus]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    const isOutside = (event: PointerEvent) => {
+      if (event.target !== dialog) return false;
+      const rect = dialog.getBoundingClientRect();
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      );
+    };
+    let pointerDownOutside = false;
+    const onPointerDown = (event: PointerEvent) => {
+      pointerDownOutside = isOutside(event);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const shouldClose = pointerDownOutside && isOutside(event);
+      pointerDownOutside = false;
+      if (shouldClose && dialog.open) dialog.close();
+    };
+    const onPointerCancel = () => {
+      pointerDownOutside = false;
+    };
+    dialog.addEventListener("pointerdown", onPointerDown);
+    dialog.addEventListener("pointerup", onPointerUp);
+    dialog.addEventListener("pointercancel", onPointerCancel);
+    return () => {
+      dialog.removeEventListener("pointerdown", onPointerDown);
+      dialog.removeEventListener("pointerup", onPointerUp);
+      dialog.removeEventListener("pointercancel", onPointerCancel);
+    };
   }, []);
 
   const items = useMemo<PaletteActionItem[]>(() => {
@@ -209,15 +279,20 @@ function CommandPaletteDialog({
       const next = recordPaletteUsage(readStorage(), username, item.key);
       setFrecency(next);
     }
+    executedRef.current = true;
+    closedRef.current = true;
+    if (dialogRef.current?.open) dialogRef.current.close();
     onClose();
     item.run();
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDialogElement>) => {
     if (event.key === "Escape") {
+      if (isImeEvent(event, isComposingRef.current)) return;
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      if (dialogRef.current?.open) dialogRef.current.close();
+      else handleDialogClose();
       return;
     }
     if (event.key === "ArrowDown") {
@@ -240,19 +315,19 @@ function CommandPaletteDialog({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-start justify-center bg-[color:var(--scrim)] px-4 pt-[12vh]"
-      onClick={onClose}
+    <dialog
+      ref={dialogRef}
+      closedby="any"
+      aria-label="快切面板"
+      className="palette-dialog scrim-dialog"
+      onCancel={(event) => {
+        if (isImeEvent({ key: "Escape" }, isComposingRef.current)) event.preventDefault();
+      }}
+      onClose={handleDialogClose}
+      onKeyDown={handleKeyDown}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="快切面板"
-        className="w-full max-w-[560px] overflow-hidden rounded-[14px] border border-[color:var(--rule)] bg-[color:var(--paper)] text-[color:var(--ink)] shadow-[0_18px_48px_var(--scrim)]"
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={handleKeyDown}
-      >
-        <div className="border-b border-[color:var(--rule)] px-4 py-3">
+      <div className="bg-[color:var(--paper)] text-[color:var(--ink)]">
+        <div className="border-b border-[color:var(--carve)] px-4 py-3">
           <input
             ref={inputRef}
             value={query}
@@ -267,7 +342,7 @@ function CommandPaletteDialog({
             className="w-full bg-transparent text-fs-15 text-[color:var(--ink)] outline-none placeholder:text-[color:var(--ink2)]"
           />
         </div>
-        <div role="listbox" aria-label="快切选项" className="max-h-[52vh] overflow-y-auto p-1.5">
+        <div role="listbox" aria-label="快切选项" className="max-h-[52vh] overflow-y-auto overscroll-contain p-1.5">
           {ranked.length === 0 ? (
             <p className="px-3 py-4 text-fs-12 text-[color:var(--ink2)]">没有匹配的命令</p>
           ) : ranked.map((entry, index) => {
@@ -289,10 +364,10 @@ function CommandPaletteDialog({
                   aria-selected={active}
                   onMouseEnter={() => setActiveIndex(index)}
                   onClick={() => executeItem(entry.key)}
-                  className={`flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[8px] px-3 py-2 text-left ${
+                  className={`flex min-h-11 w-full flex-col items-start gap-0.5 rounded-[8px] border-l-2 px-3 py-2 text-left transition-colors ${
                     active
-                      ? "bg-[color:var(--hi)] text-[color:var(--ink)]"
-                      : "text-[color:var(--ink2)] hover:bg-[color:var(--hi)]"
+                      ? "border-l-[color:var(--ink)] bg-[color:var(--hi)] text-[color:var(--ink)]"
+                      : "border-l-transparent text-[color:var(--ink2)] hover:bg-[color:var(--hi)]"
                   }`}
                 >
                   <span className="block text-fs-15 text-[color:var(--ink)]">{entry.label}</span>
@@ -302,11 +377,13 @@ function CommandPaletteDialog({
             );
           })}
         </div>
-        <div className="flex items-center justify-between border-t border-[color:var(--rule)] px-4 py-2 text-fs-11 text-[color:var(--ink2)]">
+        <div
+          className="flex items-center justify-between border-t border-[color:var(--carve)] px-4 py-2 text-fs-11 text-[color:var(--ink2)]"
+        >
           <span>↑↓ 选择 · Enter 打开</span>
           <span>Esc 关闭</span>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

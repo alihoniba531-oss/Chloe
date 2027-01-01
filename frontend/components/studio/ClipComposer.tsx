@@ -121,7 +121,18 @@ function Composer({ projectId, owner, busy = false, refill, onQuote, onBusyChang
         <fieldset disabled={disabled} className="min-w-0"><legend className="mb-2 text-fs-16.5">分辨率</legend><div className="flex flex-wrap gap-2" role="group" aria-label="分辨率">{["480P", "720P", "1080P"].map(value => <button key={value} type="button" aria-pressed={resolution === value} className={`chip min-h-10 px-3 ${resolution === value ? "chip-on" : ""}`} onClick={() => setResolution(value)}>{value}</button>)}</div></fieldset>
         <div className="min-w-0"><label htmlFor="studio-duration" className="mb-2 block text-fs-16.5">时长（秒）</label><input id="studio-duration" type="number" step={1} value={duration} disabled={disabled} className={novelFieldClass} onChange={event => setDuration(event.target.value)} aria-describedby="studio-duration-hint" /><p id="studio-duration-hint" className="mt-2 text-fs-13 leading-relaxed text-[color:var(--ink2)]">{durationRange ? <>本次报价时长范围 <span className="readout">{durationRange.min}–{durationRange.max}</span> 秒。</> : "输入整数秒；报价后显示后端校验的时长范围。"}</p></div>
       </div>
-      <label className="flex min-h-10 w-fit items-center gap-3 text-fs-16.5"><input type="checkbox" role="switch" checked={audio} disabled={disabled} onChange={event => setAudio(event.target.checked)} className="h-5 w-5 accent-[color:var(--ink)]" />生成音频</label>
+      <label className="flex min-h-10 w-fit items-center gap-3 text-fs-16.5">
+        <input
+          type="checkbox"
+          {...({ switch: "" } as Record<string, string>)}
+          role="switch"
+          checked={audio}
+          disabled={disabled}
+          onChange={event => setAudio(event.target.checked)}
+          className="h-5 min-w-5 w-auto accent-[color:var(--ink)]"
+        />
+        生成音频
+      </label>
       {error && <ErrorNotice message={error} />}
       {working === "upload" && <LoadingState>正在上传首帧…</LoadingState>}
       <button type="submit" className="btn btn-primary min-h-10" disabled={disabled || !assetId || !prompt.trim() || promptLength > 2000}>{working === "quote" ? "报价中…" : "报价"}</button>

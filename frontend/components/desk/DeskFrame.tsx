@@ -81,7 +81,6 @@ export default function DeskFrame({
   const motionStyle: CSSProperties | undefined = mode === "dock" ? undefined : {
     transform: entered ? "translateX(0)" : "translateX(105%)",
     transition: "transform 360ms cubic-bezier(.22,.61,.36,1)",
-    willChange: "transform",
   };
 
   const panelStyle: CSSProperties | undefined = mode === "drawer"
@@ -153,8 +152,8 @@ export default function DeskFrame({
     ? "shrink-0 px-4 pb-2.5 pt-4"
     : "shrink-0 border-b border-[color:var(--rule)] px-5 pb-2.5 pt-4";
   const contentClass = mode === "sheet"
-    ? "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5"
-    : "flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-5";
+    ? "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-5"
+    : "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-5 pb-5";
 
   const verticalTabs = (
     <nav role="tablist" aria-label="创作阶段" aria-orientation="vertical" className="pointer-events-auto flex shrink-0 flex-col gap-2 pt-[72px]">
@@ -266,7 +265,7 @@ export default function DeskFrame({
           </div>
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 className="min-w-0 break-words text-fs-22 leading-[1.3]">{bookLabel}</h2>
+          <h2 className="min-w-0 break-words text-balance text-fs-22 leading-[1.3]">{bookLabel}</h2>
           {books && books.length > 1 && (
             <select
               aria-label="作品"

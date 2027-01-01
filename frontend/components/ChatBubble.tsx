@@ -224,9 +224,11 @@ export function ChatCard(props: ChatCardProps) {
     if (songCardCompact?.(projectId)) {
       const firstPoint = typeof card.points?.[0] === "string" ? card.points[0] : "";
       const title = firstPoint.match(/《([^》]+)》/)?.[1]?.trim();
-      return <p className="ceramic-card w-full max-w-[600px] break-words px-4 py-3 text-fs-12 text-[color:var(--ink2)]">
+      return (
+        <p className="ceramic-card w-full max-w-[600px] break-words px-4 py-3 text-fs-12 text-[color:var(--ink2)] text-pretty">
         {title ? `写歌《${title}》已更新，见下方最新卡片` : "写歌已更新，见下方最新卡片"}
-      </p>;
+        </p>
+      );
     }
     return <SongProjectCard projectId={projectId} onCompose={onCompose} />;
   }
@@ -238,7 +240,11 @@ export function ChatCard(props: ChatCardProps) {
         <span className="card-glaze-dot" aria-hidden="true" />
         <span>{card.source || "短片工作室"}</span>
       </div>
-      <ul className="space-y-2 px-4 py-3 text-fs-15">{card.points.map((point, index) => <li key={index} className="break-words">{point}</li>)}</ul>
+      <ul className="space-y-2 px-4 py-3 text-fs-15">
+        {card.points.map((point, index) => (
+          <li key={index} className="break-words text-pretty">{point}</li>
+        ))}
+      </ul>
       {safeUrl && <div className="px-4 pb-4"><a href={safeUrl} className="btn btn-primary min-h-10">打开工作室</a></div>}
     </div>;
   }
@@ -340,7 +346,7 @@ export function ChatCard(props: ChatCardProps) {
           </div>
           {cardData.subtype !== "web_sources" && <ul className="px-4 py-3 space-y-1.5">
             {cardData.points.map((point, i) => (
-              <li key={i} className="text-fs-15 text-[color:var(--ink)] leading-relaxed flex gap-2">
+              <li key={i} className="flex gap-2 text-fs-15 leading-relaxed text-[color:var(--ink)] text-pretty">
                 <span className="mt-1 shrink-0" style={{ color: "var(--ink)" }}>•</span>
                 <span className="max-md:min-w-0 max-md:break-words">{point}</span>
               </li>
@@ -354,7 +360,10 @@ export function ChatCard(props: ChatCardProps) {
                   <button key={`${i}:${url}`} type="button"
                     onClick={() => void openExternal(url)}
                     aria-label={`打开来源：${label}`}
-                    className="flex w-full items-start gap-1.5 py-1 text-left text-fs-12 text-[color:var(--ink2)] hover:text-[color:var(--ink)] hover:underline max-md:min-h-10">
+                    className={cn(
+                      "flex w-full items-start gap-1.5 py-1 text-left text-fs-12 text-[color:var(--ink2)]",
+                      "transition-colors hover:text-[color:var(--ink)] hover:underline max-md:min-h-10",
+                    )}>
                     <ArrowUpRight size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{label}</span>
@@ -595,7 +604,7 @@ function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpe
         isUser ? "ml-auto max-w-[72%] justify-end max-md:max-w-[82%]" : "w-full max-w-[600px] max-md:max-w-full"
       )}
     >
-      <div className={cn("flex min-w-0 flex-col gap-2", isUser ? "items-end" : "w-full")}>
+      <div className={cn("flex min-w-0 flex-col gap-2.5", isUser ? "items-end" : "w-full")}>
         {!isUser && <div className="flex items-center gap-2 text-fs-13 tracking-[0.1em] text-[color:var(--ink2)]" title={`${agentName}（AI 分身）`}>
           {agentName}
           {message.replyModelLabel && <>
@@ -617,22 +626,33 @@ function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpe
           <img
             src={message.imageUrl}
             alt="图片"
-            className="max-h-[260px] max-w-[260px] cursor-pointer rounded-[10px] object-cover transition hover:opacity-95 max-md:max-w-full"
+            className={cn(
+              "max-h-[260px] max-w-[260px] cursor-pointer rounded-[10px] object-cover",
+              "transition-opacity hover:opacity-95 max-md:max-w-full",
+            )}
             onClick={() => window.open(message.imageUrl, "_blank", "noopener,noreferrer")}
           />
         )}
 
-        {message.generationStatus && <div role="status" className="ceramic-card flex items-center gap-2 px-4 py-3 text-fs-13 text-[color:var(--ink2)]">
-          <LoaderCircle size={16} className="shrink-0 animate-spin" />{message.generationStatus}
-        </div>}
+        {message.generationStatus && (
+          <div
+            role="status"
+            className="ceramic-card flex items-center gap-2 px-4 py-3 text-fs-13 text-[color:var(--ink2)] text-pretty"
+          >
+            <LoaderCircle size={16} className="shrink-0 animate-spin" />
+            {message.generationStatus}
+          </div>
+        )}
 
         {/* 文字气泡（如果有内容或正在打字，且不是卡片） */}
         {(message.content || (message.isTyping && !message.generationStatus)) && message.content !== "[发了一张图片]" && (
           <div
             className={cn(
-              "break-words",
-              isUser ? "whitespace-pre-wrap bubble-user max-w-full" : "bubble-ai w-full max-w-[600px] max-md:max-w-full",
-              isUser && (message.isTyping || stillTyping) && "typing-cursor"
+              "break-words text-pretty",
+              isUser
+                ? "bubble-user max-w-full whitespace-pre-wrap"
+                : "bubble-ai w-full max-w-[600px] max-md:max-w-full",
+              isUser && (message.isTyping || stillTyping) && "typing-cursor",
             )}
           >
             {isUser ? message.content : <MessageText text={shownContent || (message.isTyping ? "" : "…")} typing={!!(message.isTyping || stillTyping)} caret={!!(message.isTyping || stillTyping)} />}
@@ -670,7 +690,7 @@ function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpe
         )}
 
         {/* Meta row */}
-        <div className="flex min-h-8 items-center gap-3 text-fs-12 text-[color:var(--ink2)] max-md:min-h-10">
+        <div className="flex min-h-8 items-center gap-2.5 pt-0.5 text-fs-12 text-[color:var(--ink2)] max-md:min-h-10">
           <span className="readout text-fs-12 text-[color:var(--ink2)]">{timeStr}</span>
           {!isUser && onSpeak && !message.isTyping && hasTextContent && (
             <button
@@ -695,7 +715,7 @@ function ChatBubble({ message, agentName = "Chloe", onDelete, onSpeak, onStopSpe
             <button
               type="button"
               onClick={() => onDelete(message.id, message.dbId)}
-              className="btn btn-quiet h-7 px-1.5 text-fs-12 hover:text-[color:var(--seal)]"
+              className="btn btn-quiet h-7 px-1.5 text-fs-12 transition-colors hover:text-[color:var(--seal)]"
             >
               {"删除"}
             </button>

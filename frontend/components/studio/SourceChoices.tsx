@@ -18,7 +18,7 @@ export function sourceProjectCreatedDate(value: string): string {
 }
 export function ExistingSourceProjects({ projects, embedded, primary = false, chaptersDone }: { projects: StudioNovelCandidate["projects"]; embedded: boolean; primary?: boolean; chaptersDone?: number }) {
   if (!projects.length) return null;
-  const ordered = [...projects].sort((left, right) => right.created_at.localeCompare(left.created_at));
+  const ordered = projects.toSorted((left, right) => right.created_at.localeCompare(left.created_at));
   return <div className="mt-2 space-y-2 text-fs-13"><p className="text-[color:var(--ink2)]">已有工作室项目</p>{ordered.map((project, index) => { const snapshotChapters = project.snapshot_chapters; const behind = typeof snapshotChapters === "number" && Number.isInteger(snapshotChapters) && chaptersDone != null && snapshotChapters < chaptersDone; return <div key={project.id} className="flex min-w-0 flex-wrap items-center gap-2"><span className="min-w-0 break-words">{project.title} · <time dateTime={project.created_at} suppressHydrationWarning>{sourceProjectCreatedDate(project.created_at)}</time> · 快照第 {project.snapshot_no ?? 0} 版</span>{behind && <span className="min-w-0 break-words text-[color:var(--ink2)]" data-serial="">快照到第 {snapshotChapters!} 章，到来源面板同步后可以续拆</span>}<Link className={`btn ${primary && index === 0 ? "btn-primary" : "btn-quiet"} min-h-10`} href={studioHref(`/studio/${encodeURIComponent(project.id)}`, embedded)}>打开</Link></div>; })}</div>;
 }
 export function SerialSourceHints({ book }: { book: StudioNovelCandidate }) {

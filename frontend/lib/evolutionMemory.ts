@@ -149,7 +149,7 @@ const STATUS_ORDER: Record<string, number> = {
 };
 
 export function sortEvolutionLessons(lessons: readonly EvolutionLesson[]): EvolutionLesson[] {
-  return [...lessons].sort((a, b) => {
+  return lessons.toSorted((a, b) => {
     const aPinned = Boolean(a.pinned) && a.status === "active" ? 1 : 0;
     const bPinned = Boolean(b.pinned) && b.status === "active" ? 1 : 0;
     if (aPinned !== bPinned) return bPinned - aPinned;

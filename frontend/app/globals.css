@@ -314,6 +314,8 @@
   }
   button, input, textarea, select { font-family: inherit; }
   button, a { -webkit-tap-highlight-color: transparent; }
+  h1, h2, h3, h4, h5, h6 { text-wrap: balance; }
+  p, blockquote { text-wrap: pretty; }
 }
 @layer components {
   .glaze { position: relative; z-index: 0; border-radius: 18px; box-shadow: 0 1px 2px var(--drop),0 28px 56px -36px var(--drop); }
@@ -653,10 +655,78 @@ html, * {
   .image-preview-dialog { background:var(--hi); box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 0 var(--lip),inset 0 -1px 0 var(--lipdk),0 1px 2px var(--drop),0 26px 48px -34px var(--drop); }
   .confirm-dialog { width:min(420px,calc(100vw - 32px)); max-width:none; margin:auto; border-radius:12px; padding:0; background:var(--hi); color:var(--ink); border:1px solid var(--carve); box-shadow:inset 0 0 0 1px var(--rim),inset 0 1px 0 var(--lip),inset 0 -1px 0 var(--lipdk),0 1px 2px var(--drop),0 26px 48px -34px var(--drop); }
   /* 所有 <dialog> 共用：Safari 17.4 之前 ::backdrop 取不到 :root 上的变量，var() 带上原来的遮罩色作兜底 */
-  .scrim-dialog::backdrop { background:var(--scrim, rgba(31,41,38,.18)); }
-  .dark .scrim-dialog::backdrop { background:var(--scrim, rgba(0,0,0,.45)); }
+  .scrim-dialog {
+    --scrim-opacity: 0;
+    opacity: 0;
+    overscroll-behavior: contain;
+    transition-property: opacity, transform, overlay, display;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateY(6px) scale(0.985);
+    }
+  }
+  .scrim-dialog[open] {
+    --scrim-opacity: 1;
+    opacity: 1;
+    @starting-style {
+      --scrim-opacity: 0;
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      transform: translateY(0) scale(1);
+      @starting-style {
+        transform: translateY(6px) scale(0.985);
+      }
+    }
+  }
+  .scrim-dialog::backdrop {
+    background: var(--scrim, rgba(31,41,38,.18));
+    overflow: hidden;
+    overscroll-behavior: contain;
+    opacity: var(--scrim-opacity, 1);
+    transition-property: opacity, background-color, overlay, display;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+    @starting-style {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 0.01ms;
+    }
+  }
+  .dark .scrim-dialog::backdrop {
+    background: var(--scrim, rgba(0,0,0,.45));
+  }
   @keyframes glaze-slide-in { from { transform:translateX(-100%); } to { transform:translateX(0); } }
   .glaze-slide-in { animation:glaze-slide-in 300ms cubic-bezier(.22,.61,.36,1); }
+  .palette-dialog {
+    width: min(560px, calc(100vw - 32px));
+    max-width: none;
+    margin: 12vh auto auto;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 14px;
+    border: 1px solid var(--carve);
+    background: var(--hi);
+    color: var(--ink);
+    box-shadow:
+      inset 0 0 0 1px var(--rim),
+      inset 0 1px 0 var(--lip),
+      inset 0 -1px 0 var(--lipdk),
+      0 1px 2px var(--drop),
+      0 26px 48px -34px var(--drop);
+  }
+  .cv-auto-item {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 88px;
+  }
+  .cv-auto-day {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
 
   /* Share the focus-safe reading insets with the scroll content. The single mask
      fades text out before either framework lens can sample it. */
@@ -748,6 +818,10 @@ html, * {
 }
 @media (prefers-reduced-motion:reduce) {
   header.glaze-strip .glaze-lens,.glaze-slab .glaze-lens { display:none; }
+  .scrim-dialog {
+    transform: none !important;
+    transition-duration: 0.01ms !important;
+  }
   *,*::before,*::after {
     animation:none !important;
     scroll-behavior:auto !important;

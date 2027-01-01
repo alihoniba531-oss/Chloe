@@ -8,10 +8,11 @@ export async function readLocalReferenceImage(file: File, signal: AbortSignal): 
   if (!file.size || file.size > MAX_REFERENCE_FILE_BYTES) throw new Error("每张参考图需大于 0 字节且不超过 5MB。");
   const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
   signal.throwIfAborted();
+  const ascii = new TextDecoder();
   const matchesFormat = file.type === "image/png"
     ? [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => header[index] === byte)
     : file.type === "image/jpeg" ? header[0] === 255 && header[1] === 216 && header[2] === 255
-    : String.fromCharCode(...header.slice(0, 4)) === "RIFF" && String.fromCharCode(...header.slice(8, 12)) === "WEBP";
+    : ascii.decode(header.subarray(0, 4)) === "RIFF" && ascii.decode(header.subarray(8, 12)) === "WEBP";
   if (!matchesFormat) throw new Error("图片内容与文件格式不符，请选择有效的 PNG、JPEG 或 WebP 图片。");
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

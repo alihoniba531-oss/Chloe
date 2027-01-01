@@ -62,7 +62,7 @@ function HistoryForAccount({ username }: { username: string }) {
       const day = beijingDateKey(parseUtcTimestamp(m.created_at));
       map[day] = (map[day] || 0) + 1;
     });
-    return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0]));
+    return Object.entries(map).toSorted((a, b) => b[0].localeCompare(a[0]));
   }, [allMsgs]);
 
   // 快捷日期范围
@@ -114,13 +114,11 @@ function HistoryForAccount({ username }: { username: string }) {
 
   // 按日期分组
   const groups = useMemo(() => {
-    const map: Record<string, Msg[]> = {};
-    filtered.forEach(m => {
-      const day = beijingDateKey(parseUtcTimestamp(m.created_at));
-      if (!map[day]) map[day] = [];
-      map[day].push(m);
-    });
-    return Object.entries(map).sort((a, b) => b[0].localeCompare(a[0]));
+    const grouped = Object.groupBy(filtered, (m) => beijingDateKey(parseUtcTimestamp(m.created_at)));
+    return Object.entries(grouped)
+      .map(([day, items]): [string, Msg[]] => [day, items ?? []])
+      .filter(([, items]) => items.length > 0)
+      .toSorted((a, b) => b[0].localeCompare(a[0]));
   }, [filtered]);
 
   const handleExport = () => {
@@ -152,7 +150,7 @@ function HistoryForAccount({ username }: { username: string }) {
       <Glaze as="header" variant="strip" className="sticky top-3 z-20 m-3 flex items-center gap-4 rounded-[16px] px-[22px] py-3 max-md:flex-wrap max-md:gap-2 max-md:px-4">
         <div className="flex shrink-0 items-center gap-2 max-md:min-w-0 max-md:max-w-[60vw]">
           <div className="max-md:min-w-0">
-            <p className="text-fs-18 leading-tight tracking-[0.08em]">历史记录</p>
+            <p className="text-balance text-fs-18 leading-tight tracking-[0.08em]">历史记录</p>
             <p className="mt-0.5 text-fs-12 text-[color:var(--ink2)] max-md:truncate">
               {username} <span aria-hidden="true" className="mx-1 inline-block h-2.5 w-px bg-[color:var(--rule2)]" /> <span className="readout"><span className="text-[color:var(--ink)]">{loading ? "…" : allMsgs.length}</span> 条</span>
             </p>
@@ -283,7 +281,14 @@ function HistoryForAccount({ username }: { username: string }) {
           </div>
 
           {/* 日期列表 */}
-          <div className="flex-1 overflow-y-auto border-t px-3 pb-4 pt-3 max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-2 max-md:pt-2 mobile-scrollbar-none" style={{ borderColor: "var(--carve)" }}>
+          <div
+            className={
+              "flex-1 overflow-y-auto overscroll-contain border-t px-3 pb-4 pt-3 " +
+              "max-md:flex-none max-md:overflow-x-auto max-md:overflow-y-hidden max-md:pb-2 max-md:pt-2 " +
+              "mobile-scrollbar-none"
+            }
+            style={{ borderColor: "var(--carve)" }}
+          >
             <p className="mb-2 px-1 text-fs-12 text-[color:var(--ink2)]">按日期跳转</p>
             <div className="flex flex-col gap-0.5 max-md:flex-row max-md:gap-1">
               {dateStats.map(([day, count]) => {
@@ -307,7 +312,7 @@ function HistoryForAccount({ username }: { username: string }) {
         </Glaze>
 
         {/* 右侧：消息内容 */}
-        <main className="min-w-0 flex-1 overflow-y-auto px-8 py-5 max-md:overflow-visible max-md:px-[18px] max-md:py-4">
+        <main className="min-w-0 flex-1 overflow-y-auto overscroll-contain px-8 py-5 max-md:overflow-visible max-md:px-[18px] max-md:py-4">
           <div className="mx-auto w-full max-w-[760px] space-y-7">
           {/* 筛选结果摘要 */}
           {(query || dateFrom || dateTo) && (
@@ -326,7 +331,7 @@ function HistoryForAccount({ username }: { username: string }) {
             <div className="flex justify-center pt-20 text-fs-13 text-[color:var(--ink2)]">加载中…</div>
           ) : groups.length === 0 ? (
             <div className="flex flex-col items-center pt-24 gap-2 text-center">
-              <p className="text-fs-13 text-[color:var(--ink2)]">
+              <p className="text-balance text-fs-13 text-[color:var(--ink2)]">
                 {query || dateFrom || dateTo ? "没有符合条件的记录" : "还没有聊天记录"}
               </p>
               {(query || dateFrom || dateTo) && (
@@ -338,10 +343,10 @@ function HistoryForAccount({ username }: { username: string }) {
                 </button>
               )}
             </div>
-          ) : groups.map(([day, msgs]) => {
+          ) : groups.map(([day, msgs], groupIndex) => {
             const open = !collapsed[day];
             return (
-              <section key={day} className="min-w-0">
+              <section key={day} className={cn("min-w-0", groupIndex > 0 && "cv-auto-day")}>
                 <button
                   onClick={() => setCollapsed(p => ({ ...p, [day]: !p[day] }))}
                   aria-expanded={open}
@@ -359,7 +364,7 @@ function HistoryForAccount({ username }: { username: string }) {
 
                 {open && (
                   <div className="space-y-7 pt-5">
-                    {msgs.map(msg => {
+                    {msgs.map((msg, msgIndex) => {
                       const isUser = msg.role === "user";
                       const generatedPath = generatedImagePath(msg.image_path ?? undefined);
                       const referencePaths = isUser ? storedReferenceImagePaths(msg.reference_image_paths, msg.image_path) : [];
@@ -377,7 +382,14 @@ function HistoryForAccount({ username }: { username: string }) {
                         );
                       };
                       return (
-                        <div key={msg.id} className={cn("flex min-w-0", isUser ? "justify-end" : "justify-start")}>
+                        <div
+                          key={msg.id}
+                          className={cn(
+                            "flex min-w-0",
+                            isUser ? "justify-end" : "justify-start",
+                            (groupIndex > 0 || msgIndex >= 6) && "cv-auto-item",
+                          )}
+                        >
                           <div className={cn("flex min-w-0 flex-col gap-2", isUser ? "max-w-[72%] items-end max-md:max-w-[82%]" : "w-full max-w-[600px] items-start")}>
                             {!isUser && (
                               <div className="text-fs-13 tracking-[0.1em] text-[color:var(--ink2)]">

@@ -500,7 +500,7 @@ export default function AssemblyStage({
   const episodes = overview?.episodes ?? [];
   const storyboard = detail?.storyboard ?? null;
   const shots = storyboard && Array.isArray(storyboard.shots) ? storyboard.shots : [];
-  const sortedShots = shots.slice().sort((left, right) => numberOrZero(left.shot_no) - numberOrZero(right.shot_no));
+  const sortedShots = shots.toSorted((left, right) => numberOrZero(left.shot_no) - numberOrZero(right.shot_no));
   const missingVideoShots = Array.isArray(detail?.missing_video_shots) ? detail.missing_video_shots : [];
   const missingVoices = Array.isArray(detail?.missing_voice_characters) ? detail.missing_voice_characters : [];
   const missingVoiceNames = Array.from(new Set(
@@ -770,8 +770,7 @@ export default function AssemblyStage({
                   const text = typeof line.text === "string" ? line.text.trim() : "";
                   const lineDubs = shotDubs
                     .filter(dub => numberOrZero(dub.line_index) === lineIndex)
-                    .slice()
-                    .sort((left, right) => numberOrZero(left.version_no) - numberOrZero(right.version_no));
+                    .toSorted((left, right) => numberOrZero(left.version_no) - numberOrZero(right.version_no));
                   const selectedDub = lineDubs.find(dubSelected) ?? null;
                   const lineJobs = shotJobs.filter(job => jobLineIndex(job) === lineIndex);
                   return <li key={`${shot.id}-line-${lineIndex}`} className="min-w-0 space-y-2 border-t border-[color:var(--carve)] pt-2 text-fs-13">

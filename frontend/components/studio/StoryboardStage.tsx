@@ -303,7 +303,7 @@ function renderReview(review: StoryboardReview | null | undefined) {
   const issues = Array.isArray(review.issues)
     ? review.issues.filter((issue): issue is StoryboardReviewIssue => !!issue && typeof issue === "object")
     : [];
-  const sorted = issues.slice().sort((left, right) => severityRank(left.severity) - severityRank(right.severity));
+  const sorted = issues.toSorted((left, right) => severityRank(left.severity) - severityRank(right.severity));
   return <div className="min-w-0 space-y-3">
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       {review.provider && <span className="tag">{storyboardProviderLabel(review.provider)}</span>}

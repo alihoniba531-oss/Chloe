@@ -7,7 +7,7 @@ import Sidebar from "@/components/Sidebar";
 import Glaze from "@/components/Glaze";
 import InkLandscape from "@/components/InkLandscape";
 import StarChart from "@/components/StarChart";
-import { Plus, Heart, Video, X, Check, Flame, RefreshCw } from "lucide-react";
+import { Plus, Heart, X, Check, Flame, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatBeijingDateTime, formatBeijingTime } from "@/lib/beijingTime";
 import { apiFetch } from "@/lib/auth";
@@ -41,11 +41,17 @@ function timeAgo(ts: string) {
 }
 
 // ─────────────────── 帖子卡 ───────────────────
-function PostCard({ post }: { post: Post }) {
+function PostCard({ post, index }: { post: Post; index: number }) {
   const [liked, setLiked] = useState(false);
   const [likes, setLikes] = useState(post.likes);
   const [burst, setBurst] = useState(0);
   const burstTimer = useRef<number | null>(null);
+  const isBelowFold = index >= 4;
+  const shownTags = post.tags.slice(0, 3);
+  const extraTagCount = Math.max(0, post.tags.length - shownTags.length);
+  const isHot = post.likes >= 5;
+  const isVideo = post.media_type === "video";
+  const hasMeta = isHot || isVideo || shownTags.length > 0;
 
   const handleLike = async () => {
     if (liked) return;
@@ -60,64 +66,75 @@ function PostCard({ post }: { post: Post }) {
   };
 
   return (
-    <div className="ceramic-card group overflow-hidden">
-      <div className="relative aspect-square bg-[color:var(--slip)] overflow-hidden">
-        {post.media_type === "video" ? (
+    <div
+      className={cn(
+        "ceramic-card group flex flex-col overflow-hidden",
+        isBelowFold && "[content-visibility:auto] [contain-intrinsic-size:auto_320px]",
+      )}
+    >
+      <div className="relative aspect-square shrink-0 overflow-hidden bg-[color:var(--slip)]">
+        {isVideo ? (
           <video
             src={`${API}${post.media_path}`}
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-            muted loop playsInline
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+            preload={isBelowFold ? "none" : "metadata"}
+            muted
+            loop
+            playsInline
             onMouseEnter={(e) => (e.currentTarget as HTMLVideoElement).play()}
-            onMouseLeave={(e) => { const v = e.currentTarget as HTMLVideoElement; v.pause(); v.currentTime = 0; }}
+            onMouseLeave={(e) => {
+              const v = e.currentTarget as HTMLVideoElement;
+              v.pause();
+              v.currentTime = 0;
+            }}
           />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={`${API}${post.media_path}`}
             alt=""
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+            loading={isBelowFold ? "lazy" : undefined}
+            decoding={isBelowFold ? "async" : undefined}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
           />
         )}
-
-        <div className="absolute top-2 right-2 flex flex-col items-end gap-1">
-          {post.media_type === "video" && (
-            <div className="rounded-[6px] border bg-[color:var(--mount)] p-1" style={{ borderColor: "var(--rule)" }}>
-              <Video size={10} style={{ color: "var(--ink)" }} />
-            </div>
-          )}
-          {post.likes >= 5 && (
-            <div className="tag tag-amber gap-0.5">
-              <Flame size={9} />
-              <span>热门</span>
-            </div>
-          )}
-        </div>
-
-        {post.tags.length > 0 && (
-          <div className="absolute bottom-2 left-2 flex flex-wrap gap-1 max-w-[80%]">
-            {post.tags.slice(0, 2).map((t) => (
-              <span key={t} className="tag border bg-[color:var(--mount)] text-fs-11 text-[color:var(--ink)]" style={{ borderColor: "var(--rule)" }}>
-                #{t}
-              </span>
-            ))}
-            {post.tags.length > 2 && (
-              <span className="tag border bg-[color:var(--mount)] text-fs-11 text-[color:var(--ink2)]" style={{ borderColor: "var(--rule)" }}>
-                +{post.tags.length - 2}
-              </span>
-            )}
-          </div>
-        )}
-
       </div>
 
-      <div className="px-3 py-2.5">
-        {post.caption && (
-          <p className="text-fs-12 text-[color:var(--ink)] leading-relaxed mb-1.5 line-clamp-2">{post.caption}</p>
-        )}
-        <div className="flex items-center justify-between">
+      <div
+        className={[
+          "flex flex-1 flex-col justify-between gap-2.5 border-t border-[color:var(--rule)]",
+          "bg-[color:var(--hi)] px-3.5 py-3",
+        ].join(" ")}
+      >
+        <div className="space-y-1.5">
+          {post.caption && (
+            <p className="line-clamp-2 text-fs-13 leading-[1.6] text-[color:var(--ink)] text-pretty">
+              {post.caption}
+            </p>
+          )}
+          {hasMeta && (
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-fs-12 text-[color:var(--ink2)]">
+              {isHot && <span className="text-[color:var(--seal)]">热门</span>}
+              {isHot && (isVideo || shownTags.length > 0) && <span aria-hidden="true">·</span>}
+              {isVideo && <span>视频</span>}
+              {isVideo && shownTags.length > 0 && <span aria-hidden="true">·</span>}
+              {shownTags.map((tag, tagIndex) => (
+                <span key={tag}>
+                  {tagIndex > 0 ? "· " : ""}#{tag}
+                </span>
+              ))}
+              {extraTagCount > 0 && (
+                <span className="readout text-fs-12">+{extraTagCount}</span>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-between pt-0.5">
           <div className="flex items-center gap-1.5 mobile:min-w-0">
             <div className="grid h-6 w-6 place-items-center rounded-[6px] bg-[color:var(--slip)]">
-              <span className="text-fs-11 text-[color:var(--ink2)]">{(post.anon_id || "?")[0].toUpperCase()}</span>
+              <span className="text-fs-11 text-[color:var(--ink2)]">
+                {(post.anon_id || "?")[0].toUpperCase()}
+              </span>
             </div>
             <span className="readout text-fs-11 mobile:truncate">{post.anon_id}</span>
           </div>
@@ -127,10 +144,22 @@ function PostCard({ post }: { post: Post }) {
               onClick={handleLike}
               aria-label="点赞"
               aria-pressed={liked}
-              className={cn("relative flex items-center gap-1 transition-colors mobile:min-h-10 mobile:min-w-10 mobile:justify-center", liked ? "text-[color:var(--seal)]" : "text-[color:var(--ink2)] hover:text-[color:var(--seal)]")}
+              className={cn(
+                "relative flex items-center gap-1 transition-colors mobile:min-h-10 mobile:min-w-10 mobile:justify-center",
+                liked ? "text-[color:var(--seal)]" : "text-[color:var(--ink2)] hover:text-[color:var(--seal)]",
+              )}
             >
-              <Heart size={13} fill={liked ? "currentColor" : "none"} className={burst ? "porcelain-like-burst" : undefined} />
-              <span className="readout text-fs-11" style={liked ? { color: "var(--seal)" } : undefined}>{likes}</span>
+              <Heart
+                size={13}
+                fill={liked ? "currentColor" : "none"}
+                className={burst ? "porcelain-like-burst" : undefined}
+              />
+              <span
+                className="readout text-fs-11"
+                style={liked ? { color: "var(--seal)" } : undefined}
+              >
+                {likes}
+              </span>
               {burst > 0 && <span key={burst} className="porcelain-like-pop">+1</span>}
             </button>
           </div>
@@ -161,7 +190,7 @@ function CategoryCard({
   return (
     <section className="min-w-0 pointer-events-auto">
       <div className="flex items-baseline justify-between gap-2 border-b border-[color:var(--carve)] pb-2 shadow-[0_1px_0_var(--etch)]">
-        <h2 className="text-fs-15 tracking-[.16em]">{title}</h2>
+        <h2 className="text-fs-15 tracking-[.16em] text-balance">{title}</h2>
         <button
           type="button"
           onClick={() => void feed.refresh()}
@@ -378,7 +407,7 @@ function PlazaContent() {
               className="relative z-20 flex w-[var(--world-panel-w)] shrink-0 flex-col rounded-[18px] mobile:w-full mobile:shrink-0"
               style={{ "--glaze-lens-filter": "url(#yqw-lens-chart)", "--glaze-edge-x": "28px" } as CSSProperties}
             >
-              <div className="flex min-h-0 flex-col gap-6 overflow-y-auto px-9 py-5 mobile:overflow-visible mobile:px-5">
+              <div className="flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain px-9 py-5 mobile:overflow-visible mobile:px-5">
                 <CategoryCard title="今日热点" items={hotFeed.data} feed={hotFeed} onItemClick={openTopic} />
                 <CategoryCard title="娱乐" items={cats["娱乐"] || []} feed={categoryFeed} onItemClick={openTopic} />
                 <CategoryCard title="经济" items={cats["经济"] || []} feed={categoryFeed} onItemClick={openTopic} />
@@ -397,7 +426,7 @@ function PlazaContent() {
               className="relative z-20 flex w-[var(--world-panel-w)] shrink-0 flex-col rounded-[18px] mobile:mt-3 mobile:w-full mobile:shrink-0"
               style={{ "--glaze-lens-filter": "url(#yqw-lens-chart)", "--glaze-edge-x": "28px" } as CSSProperties}
             >
-              <div className="flex min-h-0 flex-col gap-6 overflow-y-auto px-9 py-5 mobile:overflow-visible mobile:px-5">
+              <div className="flex min-h-0 flex-col gap-6 overflow-y-auto overscroll-contain px-9 py-5 mobile:overflow-visible mobile:px-5">
                 <CategoryCard title="潮流" items={trendingFeed.data} feed={trendingFeed} onItemClick={openTopic} />
                 <CategoryCard title="科技" items={cats["科技"] || []} feed={categoryFeed} onItemClick={openTopic} />
                 <CategoryCard title="文化" items={cats["文化"] || []} feed={categoryFeed} onItemClick={openTopic} />
@@ -406,14 +435,17 @@ function PlazaContent() {
 
             {/* 保留帖子流；有内容时铺在星图前，清釉装裱不做背景模糊。 */}
             <div
-              className="absolute z-10 overflow-y-auto px-3 py-5 mobile:static! mobile:mt-3 mobile:flex-none mobile:overflow-visible mobile:px-0 mobile:py-0"
+              className={cn(
+                "absolute z-10 overflow-y-auto overscroll-contain px-3 py-5",
+                "mobile:static! mobile:mt-3 mobile:flex-none mobile:overflow-visible mobile:px-0 mobile:py-0",
+              )}
               style={{ left: "calc(var(--world-panel-w) + 12px)", right: "calc(var(--world-panel-w) + 12px)", top: 12, bottom: 12 }}
             >
               <div
                 className="grid gap-3 max-w-2xl mx-auto mobile:grid-cols-1!"
                 style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}
               >
-                {posts.map((p) => <PostCard key={p.id} post={p} />)}
+                {posts.map((p, index) => <PostCard key={p.id} post={p} index={index} />)}
               </div>
             </div>
           </div>
@@ -452,7 +484,7 @@ function PlazaContent() {
               </div>
 
               {/* 内容区 */}
-              <div className="flex-1 overflow-y-auto px-6 py-5 text-fs-15 leading-relaxed space-y-4 mobile:px-4">
+              <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-6 py-5 text-fs-15 leading-relaxed mobile:px-4">
                 {expanding && (
                   <div className="flex items-center gap-2 text-fs-12 text-[color:var(--ink2)]">
                     加载中…
@@ -462,18 +494,18 @@ function PlazaContent() {
                   <div className="text-fs-12 text-[color:var(--seal)]">拉取失败：{expanded.error}</div>
                 )}
                 {expanded.summary && (
-                  <div className="text-[color:var(--ink)] text-fs-15 leading-relaxed">{expanded.summary}</div>
+                  <div className="text-fs-15 leading-relaxed text-[color:var(--ink)] text-pretty">{expanded.summary}</div>
                 )}
                 {expanded.whats_happening && (
                   <div>
                     <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">发生了什么</div>
-                    <div className="text-[color:var(--ink)]">{expanded.whats_happening}</div>
+                    <div className="text-[color:var(--ink)] text-pretty">{expanded.whats_happening}</div>
                   </div>
                 )}
                 {expanded.why_trending && (
                   <div>
                     <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">为什么上热搜</div>
-                    <div className="text-[color:var(--ink)]">{expanded.why_trending}</div>
+                    <div className="text-[color:var(--ink)] text-pretty">{expanded.why_trending}</div>
                   </div>
                 )}
                 {expanded.key_facts && expanded.key_facts.length > 0 && (
@@ -492,7 +524,7 @@ function PlazaContent() {
                 {expanded.background && (
                   <div>
                     <div className="mb-1.5 text-fs-12 text-[color:var(--ink2)]">背景</div>
-                    <div className="text-[color:var(--ink2)] text-fs-13">{expanded.background}</div>
+                    <div className="text-fs-13 text-[color:var(--ink2)] text-pretty">{expanded.background}</div>
                   </div>
                 )}
                 {expanded.sources && expanded.sources.length > 0 && (

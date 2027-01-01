@@ -13,10 +13,44 @@ export type ImageMenuItem = {
   onSelect: () => void;
 };
 
-export default function ComposerImageMenu({ items, disabled = false, active = false }: { items: ImageMenuItem[]; disabled?: boolean; active?: boolean }): JSX.Element {
+type MenuPlacement = {
+  flipDown: boolean;
+  alignRight: boolean;
+};
+
+function computeMenuPlacement(
+  trigger: HTMLButtonElement | null,
+  menu: HTMLDivElement | null,
+  itemCount: number,
+): MenuPlacement | null {
+  if (typeof window === "undefined" || !trigger || typeof trigger.getBoundingClientRect !== "function") {
+    return null;
+  }
+  const rect = trigger.getBoundingClientRect();
+  const menuRect = menu?.getBoundingClientRect();
+  const menuWidth = menuRect?.width || Math.min(280, window.innerWidth - 32);
+  const menuHeight = menuRect?.height || itemCount * 64 + 24;
+  const margin = 12;
+  return {
+    flipDown: rect.top < menuHeight + margin && window.innerHeight - rect.bottom > rect.top,
+    alignRight: rect.left + menuWidth > window.innerWidth - margin && rect.right >= menuWidth,
+  };
+}
+
+export default function ComposerImageMenu({
+  items,
+  disabled = false,
+  active = false,
+}: {
+  items: ImageMenuItem[];
+  disabled?: boolean;
+  active?: boolean;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<MenuPlacement>({ flipDown: false, alignRight: false });
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const allDisabled = items.every((item) => item.disabled);
   const triggerDisabled = disabled || allDisabled;
@@ -42,9 +76,17 @@ export default function ComposerImageMenu({ items, disabled = false, active = fa
         setOpen(false);
       }
     };
+    const handleResize = () => {
+      const next = computeMenuPlacement(triggerRef.current, menuRef.current, items.length);
+      if (next) setPlacement(next);
+    };
     document.addEventListener("pointerdown", handlePointerDown);
-    return () => document.removeEventListener("pointerdown", handlePointerDown);
-  }, [isOpen]);
+    window.addEventListener("resize", handleResize);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [isOpen, items.length]);
 
   const focusEnabledItem = (step: 1 | -1) => {
     const enabledItems = itemRefs.current.filter((item): item is HTMLButtonElement => !!item && !item.disabled);
@@ -91,16 +133,28 @@ export default function ComposerImageMenu({ items, disabled = false, active = fa
         aria-expanded={isOpen}
         aria-label="图片：发图给 Chloe 看、生成图片或改一张图"
         className={cn("btn btn-quiet h-8 px-2 text-fs-12 max-md:h-10", active && "text-[color:var(--ink)]")}
-        onClick={() => setOpen((previous) => !previous)}
+        onClick={() => {
+          if (!isOpen) {
+            const next = computeMenuPlacement(triggerRef.current, menuRef.current, items.length);
+            if (next) setPlacement(next);
+          }
+          setOpen((previous) => !previous);
+        }}
       >
         <ImagePlus size={14} aria-hidden="true" />
         <span>图片</span>
       </button>
       {isOpen && (
         <div
+          ref={menuRef}
           role="menu"
           aria-label="图片操作"
-          className="ceramic-card absolute bottom-full left-0 z-[60] mb-2 w-[min(280px,calc(100vw-32px))] p-1.5"
+          className={cn(
+            "ceramic-card absolute bottom-full left-0 z-[60] mb-2",
+            "w-[min(280px,calc(100vw-32px))] max-h-[min(60dvh,320px)] overflow-y-auto overscroll-contain p-1.5",
+            placement?.flipDown && "bottom-auto top-full mb-0 mt-2",
+            placement?.alignRight && "left-auto right-0",
+          )}
           style={{ backdropFilter: "var(--bd)", WebkitBackdropFilter: "var(--bd)" }}
         >
           {items.map((item, index) => (

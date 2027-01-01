@@ -164,7 +164,10 @@ export default forwardRef<ChatScrollHandle, Props>(function ChatScrollArea({ chi
     <div className="relative flex min-h-0 flex-1 flex-col" data-chat-scroll-area>
       <div ref={viewportRef} role="region" aria-label="聊天消息" tabIndex={0}
         data-chat-scroll-viewport
-        className="chat-scroll-viewport min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--btn)]/40"
+        className={
+          "chat-scroll-viewport min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none " +
+          "focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[color:var(--btn)]/40"
+        }
         style={{ overflowAnchor: "none", scrollBehavior: "auto" }}
         onScroll={handleScroll}
         onPointerDown={() => { pointerDraggingRef.current = true; }}

@@ -133,8 +133,7 @@ export default function StoryboardShotCard({
   const allKeyframes = Array.isArray(shot.keyframes) ? shot.keyframes.filter(item => item && typeof item === "object") : [];
   const versions = allKeyframes
     .filter(item => !item.archived)
-    .slice()
-    .sort((left, right) => (left.version_no ?? 0) - (right.version_no ?? 0));
+    .toSorted((left, right) => (left.version_no ?? 0) - (right.version_no ?? 0));
   const keyframeAssetId = shot.keyframe_asset_id || versions[0]?.id || "";
   const selectedKeyframe = versions.find(item => item.id === keyframeAssetId) ?? allKeyframes.find(item => item.id === keyframeAssetId) ?? null;
   const frameQc = shot.frame_qc ?? selectedKeyframe?.meta?.frame_qc ?? null;

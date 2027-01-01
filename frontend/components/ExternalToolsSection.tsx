@@ -27,9 +27,12 @@ import {
   type ExternalMcpTool,
 } from "@/lib/externalTools";
 
-const inputClass =
-  "h-[42px] w-full rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3 text-fs-15 shadow-[inset_0_1px_2px_var(--pool)] outline-none placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50";
-const noteClass = "text-fs-13 leading-[1.85] text-[color:var(--ink2)]";
+const inputClass = [
+  "h-[42px] w-full rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3",
+  "text-fs-15 shadow-[inset_0_1px_2px_var(--pool)] outline-none placeholder:text-[color:var(--ink2)]",
+  "transition-colors focus:border-[color:var(--ink)] disabled:opacity-50",
+].join(" ");
+const noteClass = "max-w-[65ch] text-fs-13 leading-[1.85] text-[color:var(--ink2)] text-pretty";
 const buttonClass = "btn min-h-10 px-3 text-fs-13 disabled:opacity-50";
 
 const AUTH_OPTIONS: readonly { value: ExternalAuthType; label: string }[] = [
@@ -38,10 +41,10 @@ const AUTH_OPTIONS: readonly { value: ExternalAuthType; label: string }[] = [
   { value: "api_key_header", label: "自定义请求头" },
 ];
 
-function tagClassForTone(tone: BadgeTone): string {
-  if (tone === "danger") return "tag tag-rec";
-  if (tone === "amber") return "tag tag-amber";
-  return "tag";
+function statusToneClass(tone: BadgeTone): string {
+  if (tone === "danger") return "text-[color:var(--seal)]";
+  if (tone === "amber") return "text-[color:var(--ink)]";
+  return "text-[color:var(--ink2)]";
 }
 
 function formatIsoTime(value: string | null | undefined): string {
@@ -434,7 +437,10 @@ export default function ExternalToolsSection({
         {loading && <p role="status" className={noteClass}>正在加载外部工具服务…</p>}
 
         {!loading && !available && (
-          <div role="status" className="ceramic-card px-4 py-3 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">
+          <div
+            role="status"
+            className="ceramic-card px-4 py-3 text-fs-13 leading-[1.85] text-[color:var(--ink2)] text-pretty"
+          >
             外部工具服务暂未开启。如需接入自定义 MCP 工具，请联系管理员在运行环境中开启该功能。
           </div>
         )}
@@ -456,10 +462,10 @@ export default function ExternalToolsSection({
               <span className="readout text-fs-12 text-[color:var(--ink2)]">
                 已配置 {servers.length} 个服务
               </span>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  className={buttonClass}
+                  className="btn btn-quiet h-9 px-2.5 text-fs-13 mobile:min-h-10 disabled:opacity-50"
                   disabled={disabled}
                   onClick={() => void refreshServers()}
                 >
@@ -467,7 +473,11 @@ export default function ExternalToolsSection({
                 </button>
                 <button
                   type="button"
-                  className="btn btn-primary min-h-10 px-3 text-fs-13 disabled:opacity-50"
+                  className={
+                    formOpen
+                      ? "btn min-h-10 px-3.5 text-fs-13 disabled:opacity-50"
+                      : "btn btn-primary min-h-10 px-3.5 text-fs-13 disabled:opacity-50"
+                  }
                   disabled={disabled}
                   onClick={openCreateForm}
                 >
@@ -597,7 +607,7 @@ export default function ExternalToolsSection({
             )}
 
             {servers.length === 0 && !formOpen ? (
-              <div className="ceramic-card px-4 py-3 text-fs-13 leading-[1.85] text-[color:var(--ink2)]">
+              <div className="ceramic-card px-4 py-3 text-fs-13 leading-[1.85] text-[color:var(--ink2)] text-pretty">
                 尚未添加外部 MCP 服务。点击「添加服务」配置公网 HTTPS 地址，随后可发现能力并按需审批。
               </div>
             ) : (
@@ -610,90 +620,122 @@ export default function ExternalToolsSection({
                   const discoverNotice = discoverNotices[server.id];
                   const lastSync = formatIsoTime(server.last_sync_at);
                   const circuitUntil = formatIsoTime(server.circuit_open_until);
+                  const dotClass =
+                    statusInfo.tone === "danger"
+                      ? "card-glaze-dot card-glaze-dot-seal"
+                      : "card-glaze-dot";
 
                   return (
                     <li key={server.id} className="ceramic-card space-y-3 p-4">
                       <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="card-glaze-dot" aria-hidden="true" />
-                          <span className="min-w-0 break-all text-fs-15 text-[color:var(--ink)]">
-                            {server.display_name}
-                          </span>
-                          <span className={tagClassForTone(statusInfo.tone)}>
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className={dotClass} aria-hidden="true" />
+                            <span className="min-w-0 break-all text-fs-15 text-[color:var(--ink)]">
+                              {server.display_name}
+                            </span>
+                          </div>
+                          <span className={`shrink-0 text-fs-12 ${statusToneClass(statusInfo.tone)}`}>
                             {statusInfo.label}
+                            {!server.enabled ? " · 已关闭" : ""}
                           </span>
-                          {!server.enabled && <span className="tag">已关闭</span>}
                         </div>
                         <p className="break-all text-fs-12 text-[color:var(--ink2)]">
                           {server.endpoint_url}
                         </p>
                         <p className="text-fs-12 text-[color:var(--ink2)]">
                           {externalAuthTypeLabel(server.auth_type, server.auth_header_name)}
-                          {server.has_credential && server.cred_last4 ? ` · 尾号 ${server.cred_last4}` : ""}
-                          {lastSync ? ` · 最近同步 ${lastSync}` : ""}
+                          {server.has_credential && server.cred_last4 && (
+                            <>
+                              {" · 尾号 "}
+                              <span className="readout">{server.cred_last4}</span>
+                            </>
+                          )}
+                          {lastSync && (
+                            <>
+                              {" · 最近同步 "}
+                              <span className="readout">{lastSync}</span>
+                            </>
+                          )}
                         </p>
                         {statusInfo.circuitOpen && (
-                          <p role="status" className="text-fs-12 leading-[1.7] text-[color:var(--seal)]">
-                            该服务连续请求失败，当前处于熔断冷却中{circuitUntil ? `（预计恢复：${circuitUntil}）` : ""}。
+                          <p
+                            role="status"
+                            className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty"
+                          >
+                            该服务连续请求失败，当前处于熔断冷却中
+                            {circuitUntil ? `（预计恢复：${circuitUntil}）` : ""}。
                           </p>
                         )}
                         {statusInfo.needsReentry && (
-                          <p role="status" className="text-fs-12 leading-[1.7] text-[color:var(--seal)]">
+                          <p
+                            role="status"
+                            className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty"
+                          >
                             原有访问密钥已不可用，请点击「编辑」重新填写密钥。
                           </p>
                         )}
                       </div>
 
-                      <div className="flex flex-wrap gap-2 border-t border-[color:var(--carve)] pt-3 shadow-[inset_0_1px_0_var(--etch)]">
-                        <button
-                          type="button"
-                          className="btn btn-primary min-h-9 px-3 text-fs-12 disabled:opacity-50"
-                          disabled={disabled}
-                          onClick={() => void handleDiscover(server)}
-                        >
-                          {busyKey === `discover:${server.id}` ? "正在发现…" : "发现能力"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn min-h-9 px-3 text-fs-12 disabled:opacity-50"
-                          disabled={loading || !username || !available}
-                          onClick={() => void handleToggleToolsPanel(server)}
-                        >
-                          {isExpanded ? "收起能力" : "查看能力"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn min-h-9 px-3 text-fs-12 disabled:opacity-50"
-                          disabled={disabled}
-                          onClick={() => void handleToggleServer(server)}
-                        >
-                          {server.enabled ? "停用" : "启用"}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn min-h-9 px-3 text-fs-12 disabled:opacity-50"
-                          disabled={disabled}
-                          onClick={() => openEditForm(server)}
-                        >
-                          编辑
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger min-h-9 px-3 text-fs-12 disabled:opacity-50"
-                          disabled={disabled}
-                          onClick={() => void handleDeleteServer(server)}
-                        >
-                          删除
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-[color:var(--rule)] pt-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            className="btn h-8 px-3 text-fs-12 mobile:min-h-10 disabled:opacity-50"
+                            disabled={disabled}
+                            onClick={() => void handleDiscover(server)}
+                          >
+                            {busyKey === `discover:${server.id}` ? "正在发现…" : "发现能力"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-quiet h-8 px-2 text-fs-12 mobile:min-h-10 disabled:opacity-50"
+                            disabled={loading || !username || !available}
+                            onClick={() => void handleToggleToolsPanel(server)}
+                          >
+                            {isExpanded ? "收起能力" : "查看能力"}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-quiet h-8 px-2 text-fs-12 mobile:min-h-10 disabled:opacity-50"
+                            disabled={disabled}
+                            onClick={() => void handleToggleServer(server)}
+                          >
+                            {server.enabled ? "停用" : "启用"}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-quiet h-8 px-2 text-fs-12 mobile:min-h-10 disabled:opacity-50"
+                            disabled={disabled}
+                            onClick={() => openEditForm(server)}
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger h-8 px-2 text-fs-12 mobile:min-h-10 disabled:opacity-50"
+                            disabled={disabled}
+                            onClick={() => void handleDeleteServer(server)}
+                          >
+                            删除
+                          </button>
+                        </div>
                       </div>
 
                       {isExpanded && (
-                        <div className="space-y-2.5 border-t border-[color:var(--carve)] pt-3">
+                        <div className="space-y-3 border-t border-[color:var(--rule)] pt-3">
                           {discoverNotice &&
                             (discoverNotice.rug_pulled.length > 0 ||
                               discoverNotice.poison_detected ||
                               discoverNotice.warnings.length > 0) && (
-                              <div className="rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] px-3 py-2 text-fs-12 leading-[1.7] text-[color:var(--seal)]">
+                              <div
+                                className={[
+                                  "space-y-1 rounded-[8px] bg-[color:var(--mount)] px-3.5 py-2.5",
+                                  "text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty",
+                                ].join(" ")}
+                              >
                                 {discoverNotice.rug_pulled.length > 0 && (
                                   <p>
                                     检测到 {discoverNotice.rug_pulled.length} 项能力定义发生变更，已自动隔离暂停使用，请审阅后再决定是否重新开启。
@@ -715,7 +757,10 @@ export default function ExternalToolsSection({
                               尚未同步到任何能力，请点击「发现能力」从服务端拉取清单。
                             </p>
                           ) : (
-                            <ul className="space-y-2" aria-label={`${server.display_name} 能力列表`}>
+                            <ul
+                              className="rounded-[8px] bg-[color:var(--mount)] px-3.5"
+                              aria-label={`${server.display_name} 能力列表`}
+                            >
                               {tools.map(tool => {
                                 const risk = externalToolRiskBadge(tool.risk_level);
                                 const tStatus = externalToolStatusInfo(tool.status);
@@ -734,29 +779,31 @@ export default function ExternalToolsSection({
                                 return (
                                   <li
                                     key={tool.id}
-                                    className="rounded-[8px] border border-[color:var(--rule2)] bg-[color:var(--mount)] p-3 space-y-2"
+                                    className="space-y-1.5 border-t border-[color:var(--rule)] py-3 first:border-t-0"
                                   >
                                     <div className="flex flex-wrap items-start justify-between gap-2">
-                                      <div className="min-w-0 flex-1 space-y-1">
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          <span className="break-all text-fs-13 text-[color:var(--ink)]">
-                                            {tool.title || tool.raw_name}
-                                          </span>
-                                          <span className={tagClassForTone(risk.tone)}>
+                                      <div className="min-w-0 flex-1 space-y-0.5">
+                                        <p className="break-all text-fs-13 text-[color:var(--ink)]">
+                                          {tool.title || tool.raw_name}
+                                        </p>
+                                        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-fs-12 text-[color:var(--ink2)]">
+                                          <span className={statusToneClass(risk.tone)}>
                                             {risk.label}
                                           </span>
-                                          <span className={tagClassForTone(tStatus.tone)}>
+                                          <span aria-hidden="true">·</span>
+                                          <span className={statusToneClass(tStatus.tone)}>
                                             {tStatus.label}
                                           </span>
-                                        </div>
-                                        <p className="readout break-all text-fs-11 text-[color:var(--ink2)]">
-                                          {tool.raw_name}
+                                          <span aria-hidden="true">·</span>
+                                          <span className="readout break-all text-fs-11 text-[color:var(--ink2)]">
+                                            {tool.raw_name}
+                                          </span>
                                         </p>
                                       </div>
 
                                       <button
                                         type="button"
-                                        className={`btn min-h-9 shrink-0 px-3 text-fs-12 disabled:opacity-50 ${isActive ? "" : "btn-primary"}`}
+                                        className="btn h-8 shrink-0 px-3 text-fs-12 mobile:min-h-10 disabled:opacity-50"
                                         disabled={toggleDisabled}
                                         onClick={() => void handleApproveTool(server, tool)}
                                       >
@@ -765,18 +812,18 @@ export default function ExternalToolsSection({
                                     </div>
 
                                     {tool.description && (
-                                      <p className="break-words text-fs-12 leading-[1.7] text-[color:var(--ink2)]">
+                                      <p className="break-words text-fs-12 leading-[1.7] text-[color:var(--ink2)] text-pretty">
                                         {tool.description}
                                       </p>
                                     )}
 
                                     {tool.status === "quarantined_rug_pull" && (
-                                      <p className="text-fs-12 leading-[1.7] text-[color:var(--seal)]">
+                                      <p className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty">
                                         该能力描述或参数已变更，已自动隔离；核对安全后可重新审批开启。
                                       </p>
                                     )}
                                     {(tool.status === "quarantined_poison" || risk.forbidden) && (
-                                      <p className="text-fs-12 leading-[1.7] text-[color:var(--seal)]">
+                                      <p className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty">
                                         该能力涉及高敏感权限或疑似安全风险，已禁止开启。
                                       </p>
                                     )}

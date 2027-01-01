@@ -33,7 +33,7 @@ export default function DeskChaptersView({ book, busy, gateError, onAction, onAd
   const [noteBusy, setNoteBusy] = useState(false);
   const [feedback, setFeedback] = useState<NoteFeedback>(null);
 
-  const chapters = useMemo(() => [...book.chapters].sort((left, right) => left.chapter - right.chapter), [book.chapters]);
+  const chapters = useMemo(() => book.chapters.toSorted((left, right) => left.chapter - right.chapter), [book.chapters]);
   const summaries = useMemo(() => {
     const map = new Map<number, string>();
     for (const item of book.bible?.dynamic.chapter_summaries ?? []) {
@@ -91,8 +91,8 @@ export default function DeskChaptersView({ book, busy, gateError, onAction, onAd
         <EmptyState>第一章写好后会出现在这里。</EmptyState>
       </div>
     ) : (
-    <div className="min-h-0 flex-1 overflow-y-auto" role="list" aria-label="章回">
-      {chapters.map(chapter => {
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" role="list" aria-label="章回">
+      {chapters.map((chapter, index) => {
         const title = displayNovelChapterTitle(chapter.title) || "待定章名";
         const summary = summaries.get(chapter.chapter);
         const tag = chapterTag(chapter, book.chapters_done);
@@ -104,7 +104,10 @@ export default function DeskChaptersView({ book, busy, gateError, onAction, onAd
             if (node) rowRefs.current.set(chapter.chapter, node);
             else rowRefs.current.delete(chapter.chapter);
           }}
-          className="grid grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-3 border-b border-[color:var(--rule)] py-3 last:border-b-0"
+          className={
+            "grid grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-3 border-b " +
+            `border-[color:var(--rule)] py-3 last:border-b-0${index >= 8 ? " cv-auto-item" : ""}`
+          }
         >
           <span aria-hidden="true" className="readout text-fs-18 text-[color:var(--ink2)]">{chapter.chapter}</span>
           <div className="min-w-0">

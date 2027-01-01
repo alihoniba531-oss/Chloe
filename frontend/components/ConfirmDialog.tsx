@@ -79,6 +79,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
   const [active, setActive] = useState<QueueItem | null>(null);
   const queueRef = useRef<QueueItem[]>([]);
   const activeRef = useRef<QueueItem | null>(null);
+  const openedItemRef = useRef<QueueItem | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -111,6 +112,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
     const item = activeRef.current;
     if (!item) return;
     activeRef.current = null;
+    openedItemRef.current = null;
     const dialog = dialogRef.current;
     if (dialog?.open) dialog.close();
     setActive(null);
@@ -130,15 +132,53 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
       }
       dialog.showModal();
     }
+    openedItemRef.current = active;
     (active.kind === "confirm" ? cancelRef.current : okRef.current)?.focus();
     return () => {
+      openedItemRef.current = null;
       if (dialog.open) dialog.close();
     };
   }, [active]);
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog || "closedBy" in HTMLDialogElement.prototype) return;
+    const isOutside = (event: PointerEvent) => {
+      if (event.target !== dialog) return false;
+      const rect = dialog.getBoundingClientRect();
+      return (
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom
+      );
+    };
+    let pointerDownOutside = false;
+    const onPointerDown = (event: PointerEvent) => {
+      pointerDownOutside = isOutside(event);
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const shouldClose = pointerDownOutside && isOutside(event);
+      pointerDownOutside = false;
+      if (shouldClose && dialog.open) settle(false);
+    };
+    const onPointerCancel = () => {
+      pointerDownOutside = false;
+    };
+    dialog.addEventListener("pointerdown", onPointerDown);
+    dialog.addEventListener("pointerup", onPointerUp);
+    dialog.addEventListener("pointercancel", onPointerCancel);
+    return () => {
+      dialog.removeEventListener("pointerdown", onPointerDown);
+      dialog.removeEventListener("pointerup", onPointerUp);
+      dialog.removeEventListener("pointercancel", onPointerCancel);
+    };
+  }, [settle]);
+
   const dialog = (
     <dialog
       ref={dialogRef}
+      closedby="any"
       className="confirm-dialog scrim-dialog"
       role={active?.kind === "confirm" ? "alertdialog" : undefined}
       aria-labelledby={active?.title ? titleId : undefined}
@@ -147,8 +187,10 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
         event.preventDefault();
         settle(false);
       }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) settle(false);
+      onClose={() => {
+        if (!dialogRef.current?.open && activeRef.current && openedItemRef.current === activeRef.current) {
+          settle(false);
+        }
       }}
     >
       {active && (

@@ -145,18 +145,23 @@ export default function LoginPage() {
         <section className="w-[440px] max-w-full">
           <div>
             <div className="flex items-center gap-3.5">
-              <Seal variant="brand" size={48} />
-              <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
-                <circle cx="14" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.3" />
-                <circle cx="22" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.3" />
-              </svg>
+              <Seal variant="brand" size={44} />
+              <span aria-hidden="true" className="h-6 w-px bg-[color:var(--carve)]" />
               <div className="flex flex-col gap-0.5 text-fs-12 tracking-[0.16em] text-[color:var(--ink2)]">
                 <span>天青建盏</span>
                 <span>静默同行</span>
               </div>
             </div>
-            <h1 className="mt-8 text-fs-76 font-light leading-none tracking-[0.01em] max-md:mt-6 max-md:text-fs-46">Chloe</h1>
-            <p className="mt-[18px] text-fs-22 leading-[1.6] tracking-[0.16em] text-[color:var(--ink2)] max-md:text-fs-18">每个人自己的分身。</p>
+            <h1
+              className="mt-8 text-fs-76 font-light leading-none tracking-[0.01em] text-balance max-md:mt-6 max-md:text-fs-46"
+            >
+              Chloe
+            </h1>
+            <p
+              className="mt-[18px] text-fs-22 leading-[1.6] tracking-[0.16em] text-[color:var(--ink2)] text-balance max-md:text-fs-18"
+            >
+              每个人自己的分身。
+            </p>
             <Signal mode="idle" className="my-3.5 h-[22px]" />
           </div>
 
@@ -174,12 +179,21 @@ export default function LoginPage() {
                     onCompositionStart={() => { isComposingRef.current = true; }}
                     onCompositionEnd={() => { isComposingRef.current = false; }}
                     onKeyDown={e => { if (e.key === "Enter" && !isImeEvent(e, isComposingRef.current)) handleRedeem(); }}
-                    className="readout h-[52px] w-full rounded-none border-0 border-b border-[color:var(--rule2)] bg-transparent p-0 text-fs-22 shadow-[0_1px_0_var(--etch)] tracking-[0.12em] text-[color:var(--ink)] outline-none placeholder:tracking-normal placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50"
+                    className={[
+                      "readout h-[52px] w-full rounded-none border-0 border-b border-[color:var(--rule2)]",
+                      "bg-transparent p-0 text-fs-22 shadow-[0_1px_0_var(--etch)] tracking-[0.12em]",
+                      "text-[color:var(--ink)] outline-none transition-colors placeholder:tracking-normal",
+                      "placeholder:text-[color:var(--ink2)] focus:border-[color:var(--ink)] disabled:opacity-50",
+                    ].join(" ")}
                     autoFocus
                   />
                 </label>
 
-                {err && <p role="alert" className="text-fs-12 text-[color:var(--seal)]">{err}</p>}
+                {err && (
+                  <p role="alert" className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty">
+                    {err}
+                  </p>
+                )}
 
                 <button
                   onClick={handleRedeem}
@@ -210,7 +224,11 @@ export default function LoginPage() {
                   </div>
                 </label>
 
-                {err && <p role="alert" className="text-fs-12 text-[color:var(--seal)]">{err}</p>}
+                {err && (
+                  <p role="alert" className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty">
+                    {err}
+                  </p>
+                )}
 
                 <button
                   onClick={handleSendOtp}
@@ -243,7 +261,11 @@ export default function LoginPage() {
                   />
                 </label>
 
-                {err && <p role="alert" className="text-fs-12 text-[color:var(--seal)]">{err}</p>}
+                {err && (
+                  <p role="alert" className="text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty">
+                    {err}
+                  </p>
+                )}
 
                 <button
                   onClick={handleVerify}
@@ -262,7 +284,12 @@ export default function LoginPage() {
               </>
             )}
 
-            <p className="-mt-1 text-fs-13 leading-[1.9] tracking-normal text-[color:var(--ink2)]">内测阶段凭邀请码进入。登录即同意用户协议，新用户赠送 <span className="readout">200</span> 颗草莓。</p>
+            <p className="-mt-1 text-fs-13 leading-[1.85] tracking-normal text-[color:var(--ink2)] text-pretty">
+              内测阶段凭邀请码进入。登录即同意用户协议，
+              <span className="whitespace-nowrap">
+                新用户赠送 <span className="readout text-fs-13">200</span> 颗草莓。
+              </span>
+            </p>
           </div>
           </Glaze>
 
@@ -301,7 +328,24 @@ export default function LoginPage() {
           )}
         </section>
 
-        <aside aria-hidden="true" className="hidden pb-[60px] text-fs-15 leading-[2.4] tracking-[0.42em] text-[color:var(--ink2)] [writing-mode:vertical-rl] md:block">气韵生动 · 器为神用</aside>
+        <aside
+          aria-hidden="true"
+          className="hidden flex-col items-center gap-4 pb-[60px] md:flex"
+        >
+          <span className="text-fs-15 leading-[2.4] tracking-[0.42em] text-[color:var(--ink2)] [writing-mode:vertical-rl]">
+            气韵生动 · 器为神用
+          </span>
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 36 36"
+            aria-hidden="true"
+            className="shrink-0 opacity-45"
+          >
+            <circle cx="14" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.2" />
+            <circle cx="22" cy="18" r="8" fill="none" stroke="var(--ink)" strokeWidth="1.2" />
+          </svg>
+        </aside>
       </div>
     </main>
   );

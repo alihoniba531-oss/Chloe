@@ -16,13 +16,17 @@ const flagLabels: Record<string, { icon: LucideIcon; label: string }> = {
 export default function ChapterList({ chapters, selectedChapter, writingChapter, onSelect }: {
   chapters: NovelChapterSummary[]; selectedChapter: number | null; writingChapter?: number | null; onSelect: (chapter: number) => void;
 }) {
-  return <div className="min-w-0"><h2 className="mb-4 tracking-[.24em]">目录</h2>
+  return <div className="min-w-0"><h2 className="mb-4 text-balance tracking-[.24em]">目录</h2>
     {!chapters.length && <EmptyState>第一章写好后会出现在这里。</EmptyState>}
-    <ol className="space-y-1">{chapters.map(chapter => {
+    <ol className="space-y-1 overscroll-contain">{chapters.map((chapter, index) => {
       const flags = new Set(chapter.flags ?? []);
       if (chapter.status === "stale") flags.add("stale");
       if (chapter.edited_by_user) flags.add("edited_by_user");
-      return <li key={chapter.chapter}><button type="button" onClick={() => onSelect(chapter.chapter)} aria-current={selectedChapter === chapter.chapter ? "true" : undefined}
+      return <li key={chapter.chapter} className={index >= 10 ? "cv-auto-item" : undefined}>
+        <button
+          type="button"
+          onClick={() => onSelect(chapter.chapter)}
+          aria-current={selectedChapter === chapter.chapter ? "true" : undefined}
         className={`min-h-10 w-full min-w-0 border-l px-3 py-3 text-left text-fs-15 ${selectedChapter === chapter.chapter ? "border-[color:var(--ink)] text-[color:var(--ink)]" : "border-transparent text-[color:var(--ink2)]"}`}>
         <span className="block break-words"><span className="readout">第 {chapter.chapter} 章</span>　{displayNovelChapterTitle(chapter.title) || "待定章名"}</span>
         {flags.size > 0 && <span className="mt-1 flex flex-wrap gap-2">{[...flags].filter(flag => flagLabels[flag]).map(flag => {

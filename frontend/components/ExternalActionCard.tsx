@@ -40,10 +40,10 @@ export interface ExternalActionCardProps {
   card: ExternalActionCardInput;
 }
 
-function tagClassForTone(tone: BadgeTone): string {
-  if (tone === "danger") return "tag tag-rec";
-  if (tone === "amber") return "tag tag-amber";
-  return "tag";
+function statusTextClass(tone: BadgeTone): string {
+  if (tone === "danger") return "text-[color:var(--seal)]";
+  if (tone === "amber") return "text-[color:var(--ink)]";
+  return "text-[color:var(--ink2)]";
 }
 
 function formatExpiry(expiresAt: string | undefined): string {
@@ -227,23 +227,23 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
     }
   };
 
+  const hasFieldsSection = fields.length > 0 || omittedCount > 0;
+  const dotClass =
+    statusInfo.tone === "danger"
+      ? "card-glaze-dot card-glaze-dot-seal"
+      : "card-glaze-dot";
+
   return (
     <div className="ceramic-card w-[380px] max-w-full overflow-hidden">
-      <div
-        className="space-y-2 border-b px-4 py-3"
-        style={{ borderColor: "var(--carve)" }}
-      >
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="card-glaze-dot shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words text-fs-15 text-[color:var(--ink)]">
-              {titleText}
-            </span>
-          </div>
+      <div className="space-y-1.5 px-4 py-3.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="min-w-0 flex-1 break-words text-fs-15 leading-[1.5] text-[color:var(--ink)] text-balance">
+            {titleText}
+          </p>
           {cardId && (
             <button
               type="button"
-              className="btn btn-quiet h-7 shrink-0 px-2 text-fs-11 disabled:opacity-50"
+              className="btn btn-quiet h-auto min-h-7 shrink-0 px-1.5 py-0.5 text-fs-12 leading-[1.5] mobile:-my-2 disabled:opacity-50"
               disabled={busyAction !== null}
               onClick={() => void handleRefresh()}
             >
@@ -252,22 +252,26 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className={tagClassForTone(statusInfo.tone)}>{statusInfo.label}</span>
-          <span className={tagClassForTone(riskBadge.tone)}>{riskText}</span>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-fs-12 leading-[1.5] text-[color:var(--ink2)]">
+          <span className={dotClass} aria-hidden="true" />
+          <span className={statusTextClass(statusInfo.tone)}>{statusInfo.label}</span>
+          <span aria-hidden="true">·</span>
+          <span className={riskBadge.tone === "danger" ? "text-[color:var(--seal)]" : undefined}>
+            {riskText}
+          </span>
           {expiryText && (
-            <span className="readout text-fs-11 text-[color:var(--ink2)]">
-              有效期至 {expiryText}
-            </span>
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="readout text-fs-12 text-[color:var(--ink2)]">
+                有效期至 {expiryText}
+              </span>
+            </>
           )}
         </div>
       </div>
 
       {warnings.length > 0 && (
-        <div
-          className="space-y-1 border-b px-4 py-2.5 text-fs-12 leading-[1.7] text-[color:var(--seal)]"
-          style={{ borderColor: "var(--carve)" }}
-        >
+        <div className="space-y-1 border-t border-[color:var(--rule)] px-4 py-2.5 text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty">
           {warnings.map((warning, index) => (
             <p key={index} className="break-words">
               {warning}
@@ -276,33 +280,34 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
         </div>
       )}
 
-      {(fields.length > 0 || omittedCount > 0) && (
-        <div
-          className="space-y-1.5 border-b px-4 py-3"
-          style={{ borderColor: "var(--carve)" }}
-        >
-          <div className="rounded-[8px] border border-[color:var(--carve)] bg-[color:var(--mount)] px-3 py-2 space-y-1.5">
-            {fields.map((field, index) => (
-              <div
-                key={`${field.key}-${index}`}
-                className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-fs-12"
-              >
-                <span className="text-[color:var(--ink2)]">{field.key}</span>
-                <span className="min-w-0 break-all text-right text-[color:var(--ink)]">
-                  {field.value}
-                </span>
-              </div>
-            ))}
-          </div>
+      {hasFieldsSection && (
+        <div className="space-y-2 border-y border-[color:var(--rule)] bg-[color:var(--mount)] px-4 py-3">
+          {fields.length > 0 && (
+            <dl className="space-y-1.5">
+              {fields.map((field, index) => (
+                <div
+                  key={`${field.key}-${index}`}
+                  className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-fs-12 leading-[1.6]"
+                >
+                  <dt className="shrink-0 text-[color:var(--ink2)]">{field.key}</dt>
+                  <dd className="min-w-0 break-words text-right tabular-nums text-[color:var(--ink)]">
+                    {field.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {omittedCount > 0 && (
-            <p className="text-fs-11 text-[color:var(--ink2)]">
+            <p className="text-fs-12 text-[color:var(--ink2)]">
               另有 {omittedCount} 项参数未展开。
             </p>
           )}
         </div>
       )}
 
-      <div className="space-y-2.5 px-4 py-3">
+      <div
+        className={`space-y-2.5 px-4 py-3.5 ${hasFieldsSection ? "" : "border-t border-[color:var(--rule)]"}`}
+      >
         {statusInfo.actionable && cardId ? (
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -315,7 +320,7 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
             </button>
             <button
               type="button"
-              className="btn min-h-10 px-4 text-fs-13 disabled:opacity-50"
+              className="btn btn-quiet min-h-10 px-3 text-fs-13 disabled:opacity-50"
               disabled={busyAction !== null}
               onClick={() => void handleCancel()}
             >
@@ -323,11 +328,11 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
             </button>
           </div>
         ) : statusInfo.actionable && !cardId ? (
-          <p className="text-fs-12 text-[color:var(--ink2)]">
+          <p className="text-fs-12 leading-[1.65] text-[color:var(--ink2)] text-pretty">
             请刷新当前会话以同步确认卡编号后再操作。
           </p>
         ) : (
-          <p className="text-fs-12 text-[color:var(--ink2)]">
+          <p className="text-fs-12 leading-[1.65] text-[color:var(--ink2)] text-pretty">
             {effectiveStatus === "executed"
               ? "该外部操作已完成执行。"
               : effectiveStatus === "cancelled"
@@ -343,15 +348,15 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
         )}
 
         {shownResult && (
-          <div className="rounded-[8px] border border-[color:var(--carve)] bg-[color:var(--mount)] px-3 py-2 space-y-1.5">
-            <p className="text-fs-11 text-[color:var(--ink2)]">执行结果摘要</p>
-            <p className="whitespace-pre-wrap break-words text-fs-12 leading-[1.7] text-[color:var(--ink)]">
+          <div className="space-y-1.5 rounded-[8px] bg-[color:var(--mount)] px-3.5 py-2.5">
+            <p className="text-fs-12 text-[color:var(--ink2)]">执行结果摘要</p>
+            <p className="whitespace-pre-wrap break-words text-fs-12 leading-[1.7] text-[color:var(--ink)] text-pretty">
               {shownResult}
             </p>
             {isLongResult && (
               <button
                 type="button"
-                className="btn btn-quiet h-7 px-0 text-fs-11"
+                className="btn btn-quiet h-7 px-0 text-fs-12"
                 onClick={() => setResultExpanded(prev => !prev)}
               >
                 {resultExpanded ? "收起结果" : "展开全部"}
@@ -361,7 +366,10 @@ export default function ExternalActionCard({ card }: ExternalActionCardProps) {
         )}
 
         {actionError && (
-          <p role="alert" className="break-words text-fs-12 leading-[1.7] text-[color:var(--seal)]">
+          <p
+            role="alert"
+            className="break-words text-fs-12 leading-[1.7] text-[color:var(--seal)] text-pretty"
+          >
             {actionError}
           </p>
         )}

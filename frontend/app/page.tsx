@@ -183,17 +183,25 @@ function drawerStyle(open: boolean): React.CSSProperties {
   };
 }
 
-function groupByDate(msgs: Message[]) {
-  const groups: Record<string, Message[]> = {};
-  msgs.forEach((m) => {
+function groupByDate(msgs: Message[]): [string, Message[]][] {
+  const grouped = Object.groupBy(msgs, (m) => {
     const key = formatBeijingDateLong(m.timestamp);
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(m);
+    return key;
   });
   // Sort groups by the actual timestamp of the first message in each group
-  return Object.entries(groups).sort(
-    (a, b) => b[1][0].timestamp.getTime() - a[1][0].timestamp.getTime(),
-  );
+  return Object.entries(grouped)
+    .map(([date, items]): [string, Message[]] => [date, items ?? []])
+    .filter(([, items]) => items.length > 0)
+    .toSorted((a, b) => b[1][0].timestamp.getTime() - a[1][0].timestamp.getTime());
+}
+
+function syncTextareaHeight(el: HTMLTextAreaElement) {
+  if (typeof CSS !== "undefined" && CSS.supports("field-sizing", "content")) {
+    el.style.height = "";
+    return;
+  }
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 120) + "px";
 }
 
 // ── weather helpers ──
@@ -1429,8 +1437,7 @@ export default function ChatPage() {
     window.requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (!el) return;
-      el.style.height = "auto";
-      el.style.height = Math.min(el.scrollHeight, 120) + "px";
+      syncTextareaHeight(el);
     });
   }, [hydrated, username, currentConversation?.id]);
 
@@ -2370,8 +2377,7 @@ export default function ChatPage() {
       const el = textareaRef.current;
       if (!el) return;
       el.focus();
-      el.style.height = "auto";
-      el.style.height = Math.min(el.scrollHeight, 120) + "px";
+      syncTextareaHeight(el);
     });
   }, [currentConversationId, username]);
   useEffect(() => {
@@ -2418,8 +2424,7 @@ export default function ChatPage() {
         requestAnimationFrame(() => {
           const el = textareaRef.current;
           if (!el) return;
-          el.style.height = "auto";
-          el.style.height = Math.min(el.scrollHeight, 120) + "px";
+          syncTextareaHeight(el);
         });
       } else if (action === "close_mobile_sheet") {
         event.preventDefault();
@@ -2478,8 +2483,7 @@ export default function ChatPage() {
           requestAnimationFrame(() => {
             const el = textareaRef.current;
             if (!el) return;
-            el.style.height = "auto";
-            el.style.height = Math.min(el.scrollHeight, 120) + "px";
+            syncTextareaHeight(el);
           });
           return;
         }
@@ -2495,9 +2499,7 @@ export default function ChatPage() {
     promptHistoryRef.current = { cursor: -1, savedDraft: "" };
     setInput(e.target.value);
     try { saveDraft(window.localStorage, username, currentConversation?.id ?? "", e.target.value); } catch { /* 存储异常不影响输入 */ }
-    const el = e.target;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 120) + "px";
+    syncTextareaHeight(e.target);
   };
 
   const handlePickImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -2678,14 +2680,17 @@ export default function ChatPage() {
                   </button>
                 </div>
               </div>
-              <div className="flex-1 overflow-y-auto py-3 px-3">
+              <div className="flex-1 overflow-y-auto overscroll-contain py-3 px-3">
                 {hasMoreMessages && <p className="px-2 pb-3 text-fs-11 text-[color:var(--ink2)]">当前显示最近 500 条消息，完整记录可在历史页查看。</p>}
                 <div className="space-y-1">
                   {groupByDate(messages).map(([date, msgs]) => {
                     const isOpen = !collapsed[date];
                     return (
                       <div key={date}>
-                        <button onClick={() => setCollapsed((prev) => ({ ...prev, [date]: !prev[date] }))} className="w-full flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-[color:var(--slip)] transition-all text-left">
+                        <button
+                          onClick={() => setCollapsed((prev) => ({ ...prev, [date]: !prev[date] }))}
+                          className="w-full flex items-center gap-2 px-2 py-2 rounded-xl hover:bg-[color:var(--slip)] transition-colors text-left"
+                        >
                           {isOpen ? <ChevronDown size={13} className="text-[color:var(--ink2)] shrink-0" /> : <ChevronRight size={13} className="text-[color:var(--ink2)] shrink-0" />}
                           <span className="text-fs-11 text-[color:var(--ink2)] truncate">{date}</span>
                           <span className="text-fs-11 text-[color:var(--ink2)] ml-auto shrink-0">{msgs.length} 条</span>
@@ -2957,7 +2962,11 @@ export default function ChatPage() {
                       onCompositionStart={() => { isComposingRef.current = true; }}
                       onCompositionEnd={() => { isComposingRef.current = false; }}
                       placeholder={hasReferenceImages ? "描述修改要求，可用图1、图2、图3指定各图用途…" : imageMode ? "描述想生成的画面、风格和细节…" : pendingImage ? "说点什么…（可选）" : "说点什么…"} rows={1}
-                      className="min-w-0 flex-1 resize-none bg-transparent text-fs-16.5 text-[color:var(--ink)] placeholder:text-[color:var(--ink2)] outline-none py-1 leading-relaxed max-h-[120px] max-md:text-fs-16.5"
+                      className={cn(
+                        "min-w-0 w-full flex-1 resize-none bg-transparent text-fs-16.5 text-[color:var(--ink)]",
+                        "placeholder:text-[color:var(--ink2)] outline-none py-1 leading-relaxed",
+                        "max-h-[120px] max-md:text-fs-16.5 [field-sizing:content]",
+                      )}
                     />
                   </div>
                   <div className="composer-toolbar flex max-md:contents flex-wrap items-center justify-between gap-2">
